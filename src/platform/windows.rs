@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 
 use windows::core::{w, Interface, HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{HANDLE, HWND, SIZE, S_OK};
+use windows::Win32::Foundation::{HANDLE, HWND, SIZE};
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER,
     BI_RGB, DIB_RGB_COLORS, HBITMAP, HGDIOBJ,
@@ -78,7 +78,7 @@ pub fn scan_apps() -> Vec<RawApp> {
         loop {
             let mut slot: [Option<IShellItem>; 1] = [None];
             let mut fetched = 0u32;
-            if items.Next(&mut slot, Some(&mut fetched as *mut u32)) != S_OK || fetched == 0 {
+            if items.Next(&mut slot, Some(&mut fetched as *mut u32)).is_err() || fetched == 0 {
                 break;
             }
             let Some(item) = slot[0].take() else { break };
