@@ -2,9 +2,9 @@
 // Layouts: 0 Library, 1 Shelves, 2 Monolith, 3 Ribbon.
 // Icon styles: 0 Glass, 1 Frost tint, 2 Mono.   Motion: 0 Fluid, 1 Calm, 2 Off.
 
-import "fonts/Inter-400.ttf";
-import "fonts/Inter-500.ttf";
-import "fonts/Inter-600.ttf";
+import "fonts/Geist-400.ttf";
+import "fonts/Geist-500.ttf";
+import "fonts/Geist-600.ttf";
 import "fonts/Outfit-300.ttf";
 import "fonts/Outfit-400.ttf";
 
@@ -156,16 +156,18 @@ component Caption inherits Rectangle {
     in property <TextHorizontalAlignment> align: center;
     in property <brush> fg: #ffffff;
     in property <length> spacing: 0px;
-    in property <string> family: "Inter";
-    height: t.preferred-height + 2px;
+    in property <string> family: "Geist";
+    height: root.size * 1.45;
     for d[i] in [[0, 1], [0, 2], [1, 1], [-1, 1]]: Text {
-        x: d[0] * 1px; y: d[1] * 1px; width: root.width;
+        x: d[0] * 1px; y: d[1] * 1px; width: root.width; height: root.height;
+        vertical-alignment: top;
         text: root.text; font-size: root.size; font-weight: root.weight; horizontal-alignment: root.align;
         letter-spacing: root.spacing; font-family: root.family;
         color: #00000040;
     }
-    t := Text {
-        width: root.width;
+    Text {
+        x: 0; y: 0; width: root.width; height: root.height;
+        vertical-alignment: top;
         text: root.text; font-size: root.size; font-weight: root.weight; horizontal-alignment: root.align;
         letter-spacing: root.spacing; font-family: root.family;
         color: root.fg;
@@ -308,7 +310,7 @@ export component AppWindow inherits Window {
     title: "Tara";
     no-frame: true;
     background: Theme.bg == 2 ? transparent : #05060d;
-    default-font-family: "Inter";
+    default-font-family: "Geist";
     icon: @image-url("../assets/tara-256.png");
     forward-focus: search-input;
 
@@ -543,14 +545,18 @@ export component AppWindow inherits Window {
         property <length> lib-w: min(1080px, root.width - 200px);
         property <length> lib-x: (root.width - lib-w) / 2;
         property <length> tile-w: (lib-w - 72px) / 4;
+        property <int> lib-rows: ceil(root.lib-groups.length / 4);
+        // rows spread to fit the screen, never closer than the tile plus its label
+        property <length> row-step: max(214px, min(240px, (root.height - 150px - 212px - 24px) / max(1, lib-rows - 1)));
         for g[i] in root.lib-groups: Reveal {
             x: parent.lib-x + mod(i, 4) * (parent.tile-w + 24px);
-            y: 150px + floor(i / 4) * 222px;
+            y: 150px + floor(i / 4) * parent.row-step;
             width: parent.tile-w;
-            height: 200px;
+            height: 212px;
             shown: root.idle && root.layout == 0;
             order: i;
             tile := Frost {
+                x: 0; y: 0;
                 width: parent.width;
                 height: 168px;
                 radius: 32px;
