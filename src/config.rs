@@ -25,6 +25,20 @@ pub struct Config {
     pub hidden: Vec<String>,
     /// App name -> (launch count, last launch unix seconds) for "Next up" and ranking.
     pub usage: HashMap<String, (u32, u64)>,
+    /// Apps the user starred, in the order they were added.
+    pub favorites: Vec<String>,
+    /// Only show apps you actually use (plus favorites); the rest stay in search
+    /// and in "Everything else".
+    pub focus: bool,
+    /// "sky" (day/night sky that follows the clock), "wallpaper" (your desktop
+    /// picture, frosted) or "live" (see-through: whatever runs on the desktop shows).
+    pub background: String,
+    /// Groups the user created.
+    pub custom_groups: Vec<String>,
+    /// Built-in group name -> the name the user gave it.
+    pub renames: HashMap<String, String>,
+    /// Group names in the order the user arranged them.
+    pub group_order: Vec<String>,
 }
 
 impl Default for Config {
@@ -38,6 +52,12 @@ impl Default for Config {
             overrides: HashMap::new(),
             hidden: Vec::new(),
             usage: HashMap::new(),
+            favorites: Vec::new(),
+            focus: true,
+            background: "sky".into(),
+            custom_groups: Vec::new(),
+            renames: HashMap::new(),
+            group_order: Vec::new(),
         }
     }
 }

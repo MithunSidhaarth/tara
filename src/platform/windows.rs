@@ -8,7 +8,8 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 
 use windows::core::{w, Interface, HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{HANDLE, HWND, SIZE};
+use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE, HWND, RECT, SIZE};
+use windows::Win32::System::Registry::{RegCloseKey, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ};
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER,
     BI_RGB, DIB_RGB_COLORS, HBITMAP, HGDIOBJ,
@@ -30,7 +31,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, SetForegroundWindow,
     SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, GWLP_HWNDPARENT, GWL_EXSTYLE,
-    HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, MSG, SM_CXSCREEN, SM_CYSCREEN, SPI_GETDESKWALLPAPER,
+    HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, MSG, SM_CXSCREEN, SM_CYSCREEN, SPI_GETDESKWALLPAPER, SPI_GETWORKAREA,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOWNORMAL,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_HOTKEY, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
@@ -51,6 +52,82 @@ pub fn screen_size() -> (u32, u32) {
             GetSystemMetrics(SM_CYSCREEN).max(600) as u32,
         )
     }
+}
+
+/// The part of the screen not covered by the taskbar: (x, y, width, height).
+pub fn work_area() -> (i32, i32, u32, u32) {
+    let mut r = RECT::default();
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some(&mut r as *mut RECT as *mut c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+        .is_ok()
+    };
+    if ok && r.right > r.left && r.bottom > r.top {
+        (r.left, r.top, (r.right - r.left) as u32, (r.bottom - r.top) as u32)
+    } else {
+        let (w, h) = screen_size();
+        (0, 0, w, h)
+    }
+}
+
+/// How many times each program was started, from Windows' own records (UserAssist).
+/// Keys are lower-cased app ids, plus bare file names as a fallback.
+pub fn usage_counts() -> std::collections::HashMap<String, u32> {
+    let mut out = std::collections::HashMap::new();
+    const GUIDS: [&str; 2] = ["{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}", "{F4E57C4B-2036-45F0-A9AB-443BCFE33D9F}"];
+    for g in GUIDS {
+        let path = HSTRING::from(format!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist\\{g}\\Count"));
+        let mut key = HKEY::default();
+        unsafe {
+            if RegOpenKeyExW(HKEY_CURRENT_USER, &path, 0, KEY_READ, &mut key) != ERROR_SUCCESS {
+                continue;
+            }
+            let mut idx = 0u32;
+            loop {
+                let mut name = [0u16; 1024];
+                let mut nlen = name.len() as u32;
+                let mut data = [0u8; 128];
+                let mut dlen = data.len() as u32;
+                let r = RegEnumValueW(key, idx, PWSTR(name.as_mut_ptr()), &mut nlen, None, None, Some(data.as_mut_ptr()), Some(&mut dlen));
+                idx += 1;
+                if r == ERROR_MORE_DATA {
+                    continue;
+                }
+                if r != ERROR_SUCCESS {
+                    break;
+                }
+                if dlen < 8 {
+                    continue;
+                }
+                let count = u32::from_le_bytes([data[4], data[5], data[6], data[7]]);
+                if count == 0 {
+                    continue;
+                }
+                let decoded: String = String::from_utf16_lossy(&name[..nlen as usize])
+                    .chars()
+                    .map(|c| match c {
+                        'a'..='z' => (((c as u8 - b'a' + 13) % 26) + b'a') as char,
+                        'A'..='Z' => (((c as u8 - b'A' + 13) % 26) + b'A') as char,
+                        _ => c,
+                    })
+                    .collect::<String>()
+                    .to_lowercase();
+                let file = decoded.rsplit('\\').next().unwrap_or("").to_string();
+                let e = out.entry(decoded).or_insert(0);
+                *e = (*e).max(count);
+                if !file.is_empty() {
+                    let f = out.entry(file).or_insert(0);
+                    *f = (*f).max(count);
+                }
+            }
+            let _ = RegCloseKey(key);
+        }
+    }
+    out
 }
 
 fn take_pwstr(p: PWSTR) -> String {
@@ -177,7 +254,7 @@ pub fn wallpaper_path() -> Option<PathBuf> {
     let mut buf = [0u16; 520];
     unsafe {
         SystemParametersInfoW(
-            SPI_GETDESKWALLPAPER,
+            SPI_GETDESKWALLPAPER, SPI_GETWORKAREA,
             buf.len() as u32,
             Some(buf.as_mut_ptr() as *mut c_void),
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
@@ -206,8 +283,8 @@ pub fn configure_window(raw: isize, desktop_mode: bool) {
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
         let ex = (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
         SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
-        let (w, hh) = screen_size();
-        let _ = SetWindowPos(h, HWND::default(), 0, 0, w as i32, hh as i32, SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        let (x, y, w, hh) = work_area();
+        let _ = SetWindowPos(h, HWND::default(), x, y, w as i32, hh as i32, SWP_NOACTIVATE | SWP_FRAMECHANGED);
         if desktop_mode {
             if let Ok(progman) = FindWindowW(w!("Progman"), PCWSTR::null()) {
                 SetWindowLongPtrW(h, GWLP_HWNDPARENT, progman.0 as isize);

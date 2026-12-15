@@ -2,12 +2,24 @@
 // Layouts: 0 Library, 1 Shelves, 2 Monolith, 3 Ribbon.
 // Icon styles: 0 Glass, 1 Frost tint, 2 Mono.   Motion: 0 Fluid, 1 Calm, 2 Off.
 
+import "fonts/Inter-400.ttf";
+import "fonts/Inter-500.ttf";
+import "fonts/Inter-600.ttf";
+import "fonts/Outfit-300.ttf";
+import "fonts/Outfit-400.ttf";
+
 export struct AppItem {
     name: string,
     icon: image,
     tint: color,
     id: int,
+    fav: bool,
+    hidden: bool,
 }
+
+export struct StarDot { x: float, y: float, s: float, p: float }
+export struct GroupRow { name: string, count: int, custom: bool, index: int }
+export struct AppRow { app: AppItem, group: string, used: bool }
 
 export struct Group {
     name: string,
@@ -17,8 +29,32 @@ export struct Group {
 }
 
 export global Theme {
+    // 0 Sky, 1 Wallpaper, 2 Live desktop (see-through)
+    in-out property <int> bg: 0;
     in property <image> wall;
+    in property <image> wall-frost;
+    in property <float> wall-frost-w: 1;
+    in property <image> sky-frost;
+    in property <float> sky-frost-w: 1;
     in property <image> frost;
+    in property <color> sky-top: #1f5fd6;
+    in property <color> sky-mid: #5aa2f0;
+    in property <color> sky-bottom: #b8e0ff;
+    in property <color> cloud-color: #ffffff;
+    in property <color> cloud-shade: #c8d8ee;
+    in property <float> night: 0;
+    in property <bool> sun-on: true;
+    in property <float> sun-x: 0.5;
+    in property <float> sun-y: 0.8;
+    in property <bool> moon-on: false;
+    in property <float> moon-x: 0.5;
+    in property <float> moon-y: 0.5;
+    in property <image> cloud-far;
+    in property <image> cloud-far-light;
+    in property <image> cloud-near;
+    in property <image> cloud-near-light;
+    in property <[StarDot]> stars;
+    in-out property <float> tick: 0;
     // frost-image pixels per logical pixel
     in property <float> frost-ratio: 0.1;
     in property <bool> overlay: false;
@@ -36,12 +72,13 @@ component Frost inherits Rectangle {
     in property <length> radius: 28px;
     in property <bool> hot: false;
     in property <float> tint: 1.0;
+    in property <bool> lifted: false;
     border-radius: radius;
     clip: true;
     background: #0a0c1a10;
-    drop-shadow-blur: 44px;
-    drop-shadow-offset-y: 18px;
-    drop-shadow-color: #00000045;
+    drop-shadow-blur: lifted ? 30px : 0px;
+    drop-shadow-offset-y: lifted ? 14px : 0px;
+    drop-shadow-color: #00000050;
     Image {
         width: parent.width;
         height: parent.height;
@@ -52,6 +89,16 @@ component Frost inherits Rectangle {
         source-clip-y: max(0, root.absolute-position.y / 1px * Theme.frost-ratio);
         source-clip-width: max(1, root.width / 1px * Theme.frost-ratio);
         source-clip-height: max(1, root.height / 1px * Theme.frost-ratio);
+    }
+    Rectangle {
+        visible: Theme.bg == 2;
+        background: #1a1f33b0;
+    }
+    Rectangle {
+        // over a bright sky the glass takes a faint cool tint so white text stays readable
+        visible: Theme.bg == 0;
+        background: #0b1838;
+        opacity: 0.16 - Theme.night * 0.1;
     }
     Rectangle {
         background: @linear-gradient(145deg, #ffffff38 0%, #ffffff0e 55%, #ffffff20 100%);
@@ -102,6 +149,29 @@ component Reveal inherits Rectangle {
     }
 }
 
+component Caption inherits Rectangle {
+    in property <string> text;
+    in property <length> size: 13px;
+    in property <int> weight: 600;
+    in property <TextHorizontalAlignment> align: center;
+    in property <brush> fg: #ffffff;
+    in property <length> spacing: 0px;
+    in property <string> family: "Inter";
+    height: t.preferred-height + 2px;
+    for d[i] in [[0, 1], [0, 2], [1, 1], [-1, 1]]: Text {
+        x: d[0] * 1px; y: d[1] * 1px; width: root.width;
+        text: root.text; font-size: root.size; font-weight: root.weight; horizontal-alignment: root.align;
+        letter-spacing: root.spacing; font-family: root.family;
+        color: #00000040;
+    }
+    t := Text {
+        width: root.width;
+        text: root.text; font-size: root.size; font-weight: root.weight; horizontal-alignment: root.align;
+        letter-spacing: root.spacing; font-family: root.family;
+        color: root.fg;
+    }
+}
+
 // An app icon on a glass, tinted or mono plate. The real Windows icon sits on top.
 component AppIcon inherits Rectangle {
     in property <AppItem> app;
@@ -121,9 +191,6 @@ component AppIcon inherits Rectangle {
         width: root.size;
         height: root.size;
         border-radius: root.size * 0.27;
-        drop-shadow-blur: root.size * 0.3;
-        drop-shadow-offset-y: root.size * 0.1;
-        drop-shadow-color: Theme.icon-style == 1 ? root.app.tint.with-alpha(0.45) : #00000060;
         background: Theme.icon-style == 0
             ? @linear-gradient(160deg, root.app.tint.brighter(0.45) 0%, root.app.tint 50%, root.app.tint.darker(0.5) 100%)
             : Theme.icon-style == 1
@@ -144,6 +211,13 @@ component AppIcon inherits Rectangle {
             opacity: Theme.icon-style == 0 ? 0.75 : 0.45;
         }
         Rectangle {
+            y: parent.height * 0.55;
+            height: parent.height * 0.45;
+            border-radius: parent.border-radius;
+            background: @linear-gradient(180deg, #00000000 0%, #00000030 100%);
+            visible: Theme.icon-style == 0;
+        }
+        Rectangle {
             border-radius: parent.border-radius;
             border-width: 1px;
             border-color: root.highlight ? #ffffffd0 : #ffffff45;
@@ -158,15 +232,13 @@ component AppIcon inherits Rectangle {
             colorize: Theme.icon-style == 2 ? #ffffff : transparent;
         }
     }
-    if root.label: Text {
+    if root.label: Caption {
         y: root.size + 8px + root.lift;
         x: -22px;
         width: root.size + 44px;
-        horizontal-alignment: center;
         text: root.app.name;
-        color: Theme.text;
-        font-size: 12px;
-        overflow: elide;
+        size: 12px;
+        weight: 500;
     }
     ta := TouchArea {
         enabled: root.interactive;
@@ -235,8 +307,8 @@ component Pill inherits Rectangle {
 export component AppWindow inherits Window {
     title: "Tara";
     no-frame: true;
-    background: #05060d;
-    default-font-family: "Segoe UI Variable Text";
+    background: Theme.bg == 2 ? transparent : #05060d;
+    default-font-family: "Inter";
     icon: @image-url("../assets/tara-256.png");
     forward-focus: search-input;
 
@@ -261,7 +333,20 @@ export component AppWindow inherits Window {
     callback to-desktop();
     callback quit();
     callback move-app(int, int);
-    callback hide-app(int);
+    callback toggle-hidden(int);
+    callback set-background(int);
+    callback set-focus(bool);
+    callback cz-search(string);
+    callback group-rename(int, string);
+    callback group-new();
+    callback group-delete(int);
+    callback group-move(int, int);
+    in property <[GroupRow]> cz-groups;
+    in property <[AppRow]> cz-apps;
+    in property <string> cz-note;
+    in-out property <bool> focus-mode: true;
+    property <bool> cz-open: false;
+    callback toggle-fav(int);
 
     property <bool> ready: welcome >= 4;
     property <bool> idle: ready && query == "";
@@ -295,7 +380,7 @@ export component AppWindow inherits Window {
 
     // ---------- where the search bar sits for each layout ----------
     property <length> sx: layout == 0 ? (root.width - 580px) / 2 : layout == 1 ? 36px : layout == 2 ? 64px : 108px;
-    property <length> sy: layout == 0 ? 52px : layout == 1 ? 36px : layout == 2 ? 64px : root.height - 72px - 214px + 20px;
+    property <length> sy: layout == 0 ? 52px : layout == 1 ? 36px : layout == 2 ? 64px : root.height - 36px - 214px + 20px;
     property <length> sw: layout == 0 ? 580px : layout == 1 ? 400px : layout == 2 ? 552px : 248px;
     property <length> sh: layout == 2 ? 64px : layout == 1 ? 50px : layout == 3 ? 44px : 52px;
     // centre of the star glyph inside the search bar (the welcome star docks here)
@@ -329,7 +414,7 @@ export component AppWindow inherits Window {
     function open-menu(a: AppItem, x: length, y: length) {
         root.menu-app = a;
         root.menu-x = min(x, root.width - 260px);
-        root.menu-y = min(y, root.height - 470px);
+        root.menu-y = max(12px, min(y, root.height - 168px - root.cat-names.length * 30px));
         root.menu-open = true;
     }
     function clear-search() {
@@ -339,6 +424,7 @@ export component AppWindow inherits Window {
     }
     function dismiss() {
         if (root.menu-open) { root.menu-open = false; }
+        else if (root.cz-open) { root.cz-open = false; }
         else if (root.folder >= 0) { root.close-folder(); }
         else if (root.look-open) { root.look-open = false; }
         else if (root.query != "") { root.clear-search(); }
@@ -365,6 +451,7 @@ export component AppWindow inherits Window {
         property <float> zoom: root.welcome < 2 ? 1.08 : 1.0;
         animate zoom { duration: Theme.motion == 2 ? 0ms : 2400ms; easing: ease-out-quint; }
         Image {
+            visible: Theme.bg == 1;
             source: Theme.overlay ? Theme.frost : Theme.wall;
             width: root.width * parent.zoom;
             height: root.height * parent.zoom;
@@ -373,7 +460,84 @@ export component AppWindow inherits Window {
             image-fit: cover;
             image-rendering: smooth;
         }
-        Rectangle { background: #05060d; opacity: Theme.overlay ? 0.35 : 0; }
+        // ---------------- Sky ----------------
+        if Theme.bg == 0: Rectangle {
+            width: root.width * parent.zoom;
+            height: root.height * parent.zoom;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: @linear-gradient(180deg, Theme.sky-top 0%, Theme.sky-mid 58%, Theme.sky-bottom 100%);
+            animate background { duration: 4000ms; }
+            // stars
+            for st in Theme.stars: Rectangle {
+                x: st.x * parent.width;
+                y: st.y * parent.height;
+                width: st.s * 1px; height: self.width; border-radius: self.width / 2;
+                background: #ffffff;
+                opacity: Theme.night * (0.55 + 0.45 * sin((Theme.tick * 1.3 + st.p) * 1rad));
+                visible: Theme.night > 0.05;
+            }
+            // sun: wide glow, soft corona, bright disc
+            if Theme.sun-on: Rectangle {
+                property <length> cx: Theme.sun-x * parent.width;
+                property <length> cy: parent.height * (0.86 - 0.7 * Theme.sun-y);
+                Rectangle {
+                    x: parent.cx - 520px; y: parent.cy - 520px; width: 1040px; height: 1040px; border-radius: 520px;
+                    background: @radial-gradient(circle, #fff3d6a0 0%, #ffd9a040 22%, #ffffff00 60%);
+                }
+                Rectangle {
+                    x: parent.cx - 70px; y: parent.cy - 70px; width: 140px; height: 140px; border-radius: 70px;
+                    background: @radial-gradient(circle, #fffdf4 0%, #fff1c8e0 30%, #ffe2a000 70%);
+                }
+                Rectangle {
+                    x: parent.cx - 30px; y: parent.cy - 30px; width: 60px; height: 60px; border-radius: 30px;
+                    background: #fffdf6;
+                }
+            }
+            // moon with a soft halo and a crescent shadow
+            if Theme.moon-on: Rectangle {
+                property <length> cx: Theme.moon-x * parent.width;
+                property <length> cy: parent.height * (0.86 - 0.7 * Theme.moon-y);
+                Rectangle {
+                    x: parent.cx - 160px; y: parent.cy - 160px; width: 320px; height: 320px; border-radius: 160px;
+                    background: @radial-gradient(circle, #dfe6ff40 0%, #ffffff00 65%);
+                }
+                Rectangle {
+                    x: parent.cx - 26px; y: parent.cy - 26px; width: 52px; height: 52px; border-radius: 26px;
+                    background: @linear-gradient(150deg, #fbfbff 0%, #d9def0 100%);
+                    clip: true;
+                    Rectangle { x: 14px; y: -8px; width: 52px; height: 52px; border-radius: 26px; background: Theme.sky-top.mix(Theme.sky-mid, 0.6); opacity: 0.92; }
+                }
+            }
+            // far clouds: small, slow, softer
+            property <length> far-w: self.width * 1.3;
+            property <length> far-x: -mod(Theme.tick * 5, self.far-w / 1px) * 1px;
+            for k in [0, 1]: Rectangle {
+                x: parent.far-x + k * parent.far-w;
+                y: parent.height * 0.04;
+                width: parent.far-w; height: parent.height * 0.34;
+                opacity: 0.85 - Theme.night * 0.45;
+                Image { width: parent.width; height: parent.height; source: Theme.cloud-far; colorize: Theme.cloud-shade; image-fit: fill; image-rendering: smooth; }
+                Image { width: parent.width; height: parent.height; source: Theme.cloud-far-light; colorize: Theme.cloud-color; image-fit: fill; image-rendering: smooth; }
+            }
+            // near clouds: bigger, a little faster
+            property <length> near-w: self.width * 1.7;
+            property <length> near-x: -mod(Theme.tick * 11, self.near-w / 1px) * 1px;
+            for k in [0, 1]: Rectangle {
+                x: parent.near-x + k * parent.near-w;
+                y: parent.height * 0.28;
+                width: parent.near-w; height: parent.height * 0.5;
+                opacity: 0.95 - Theme.night * 0.5;
+                Image { width: parent.width; height: parent.height; source: Theme.cloud-near; colorize: Theme.cloud-shade; image-fit: fill; image-rendering: smooth; }
+                Image { width: parent.width; height: parent.height; source: Theme.cloud-near-light; colorize: Theme.cloud-color; image-fit: fill; image-rendering: smooth; }
+            }
+            // horizon haze
+            Rectangle {
+                y: parent.height * 0.7; height: parent.height * 0.3;
+                background: @linear-gradient(180deg, #ffffff00 0%, Theme.sky-bottom.with-alpha(0.55) 100%);
+            }
+        }
+        Rectangle { background: #05060d; opacity: Theme.overlay && Theme.bg != 2 ? 0.35 : 0; }
 
         // ---------------- Library ----------------
         property <length> lib-w: min(1080px, root.width - 200px);
@@ -403,14 +567,10 @@ export component AppWindow inherits Window {
                     clicked => { root.open-folder(g.index, tile.absolute-position.x, tile.absolute-position.y, tile.width, tile.height); }
                 }
             }
-            Text {
+            Caption {
                 y: 178px;
                 width: parent.width;
-                horizontal-alignment: center;
                 text: g.name;
-                color: Theme.text;
-                font-size: 13px;
-                font-weight: 600;
             }
         }
 
@@ -420,7 +580,7 @@ export component AppWindow inherits Window {
             shown: root.idle && root.layout == 1; order: i;
             Frost {
                 radius: 24px;
-                Text { x: 18px; y: 12px; text: g.name; color: Theme.text; font-size: 13px; font-weight: 600; }
+                Caption { x: 18px; y: 12px; width: 240px; text: g.name; align: left; }
                 Text {
                     x: parent.width - self.width - 18px; y: 12px;
                     text: "All " + g.count; color: Theme.muted; font-size: 12px;
@@ -439,7 +599,7 @@ export component AppWindow inherits Window {
             shown: root.idle && root.layout == 1; order: i + 1;
             Frost {
                 radius: 24px;
-                Text { x: 18px; y: 12px; text: g.name; color: Theme.text; font-size: 13px; font-weight: 600; }
+                Caption { x: 18px; y: 12px; width: 240px; text: g.name; align: left; }
                 if g.index >= 0: Text {
                     x: parent.width - self.width - 18px; y: 12px;
                     text: "All " + g.count; color: Theme.muted; font-size: 12px;
@@ -456,10 +616,11 @@ export component AppWindow inherits Window {
 
         // ---------------- Monolith ----------------
         Reveal {
-            x: 40px; y: 40px; width: 600px; height: root.height - 136px;
+            x: 40px; y: 40px; width: 600px; height: root.height - 80px;
             shown: root.ready && root.layout == 2; order: 0;
             mono := Frost {
                 radius: 34px;
+                lifted: true;
                 Rectangle { x: 36px; y: 112px; width: parent.width - 72px; height: 1px; background: @linear-gradient(90deg, #ffffff66 0%, #ffffff00 100%); }
                 for g[i] in root.groups: Rectangle {
                     x: 26px; y: 134px + i * 44px; width: 180px; height: 40px;
@@ -494,10 +655,11 @@ export component AppWindow inherits Window {
 
         // ---------------- Ribbon ----------------
         Reveal {
-            x: 80px; y: root.height - 72px - 214px; width: root.width - 160px; height: 214px;
+            x: 80px; y: root.height - 36px - 214px; width: root.width - 160px; height: 214px;
             shown: root.ready && root.layout == 3; order: 0;
             Frost {
                 radius: 34px;
+                lifted: true;
                 HorizontalLayout {
                     x: 380px; y: 24px; height: 36px; spacing: 6px; alignment: start;
                     Chip { text: "For you"; active: root.rib-cat < 0; clicked => { root.rib-next = -1; root.rib-in = false; rib-timer.running = true; } }
@@ -524,7 +686,6 @@ export component AppWindow inherits Window {
             Frost {
                 radius: root.layout == 2 ? 16px : root.sh / 2;
                 opacity: root.layout == 2 ? 0 : 1;
-                drop-shadow-blur: 30px;
                 animate opacity { duration: Theme.d; }
             }
             Star { x: 18px; y: (parent.height - 20px) / 2; width: 20px; height: 20px; }
@@ -541,7 +702,7 @@ export component AppWindow inherits Window {
             Text {
                 x: 50px; height: parent.height; vertical-alignment: center;
                 visible: search-input.text == "";
-                text: root.layout == 2 ? "Type anything" : "Search apps, or what you want to do";
+                text: root.layout == 2 ? "Type anything" : root.layout == 3 ? "Search" : "Search apps, or what you want to do";
                 color: #ffffff9e;
                 font-size: search-input.font-size;
                 font-weight: search-input.font-weight;
@@ -551,12 +712,13 @@ export component AppWindow inherits Window {
         // ---------------- Results ----------------
         property <length> res-w: 660px;
         property <length> res-x: root.layout == 2 ? 700px : (root.width - res-w) / 2;
-        property <length> res-y: root.layout == 3 ? root.height - 72px - 214px - 24px - (64px + ceil(root.results.length / 4) * 124px) : root.layout == 2 ? 64px : 136px;
+        property <length> res-y: root.layout == 3 ? root.height - 36px - 214px - 24px - (64px + ceil(root.results.length / 4) * 124px) : root.layout == 2 ? 64px : 136px;
         Reveal {
             x: parent.res-x; y: parent.res-y; width: parent.res-w; height: 64px + ceil(root.results.length / 4) * 124px;
             shown: root.ready && root.query != "";
             Frost {
                 radius: 30px;
+                lifted: true;
                 Text {
                     x: 24px; y: 18px;
                     text: root.results.length == 0 ? "Nothing here yet. Try a name, initials like \"vsc\", or what you want to do." : "Enter opens the first one";
@@ -591,6 +753,7 @@ export component AppWindow inherits Window {
             }
             Frost {
                 radius: root.folder-open ? 38px : 30px;
+                lifted: true;
                 x: root.folder-open ? (root.width - root.folder-w) / 2 : root.fo-x;
                 y: root.folder-open ? max(60px, (root.height - root.folder-h) / 2 - 40px) : root.fo-y;
                 width: root.folder-open ? root.folder-w : root.fo-w;
@@ -649,19 +812,20 @@ export component AppWindow inherits Window {
             x: root.width - 132px; y: 36px; width: 96px; height: 40px;
             opacity: root.ready ? 1 : 0;
             animate opacity { duration: Theme.d; }
-            Frost { radius: 20px; hot: look-ta.has-hover; drop-shadow-blur: 20px; }
+            Frost { radius: 20px; hot: look-ta.has-hover; }
             Star { x: 18px; y: 11px; width: 18px; height: 18px; }
             Text { x: 46px; height: parent.height; vertical-alignment: center; text: "Look"; color: Theme.text; font-size: 13px; font-weight: 500; }
             look-ta := TouchArea { mouse-cursor: pointer; clicked => { root.look-open = !root.look-open; root.menu-open = false; } }
         }
         Rectangle {
-            x: root.width - 396px; y: root.look-open ? 88px : 78px; width: 360px; height: 392px;
+            x: root.width - 396px; y: root.look-open ? 88px : 78px; width: 360px; height: 556px;
             opacity: root.look-open ? 1 : 0;
             visible: self.opacity > 0.01;
             animate opacity { duration: Theme.d * 0.7; easing: ease-out-quint; }
             animate y { duration: Theme.d; easing: ease-out-back; }
             Frost {
                 radius: 24px;
+                lifted: true;
                 TouchArea { }
                 VerticalLayout {
                     padding: 18px;
@@ -681,7 +845,19 @@ export component AppWindow inherits Window {
                         spacing: 3px;
                         for t[i] in ["Fluid", "Calm", "Off"]: Seg { text: t; active: Theme.motion == i; clicked => { root.set-motion(i); } }
                     }
+                    Text { text: "Background"; color: Theme.muted; font-size: 12px; }
+                    HorizontalLayout {
+                        spacing: 3px;
+                        for t[i] in ["Sky", "Wallpaper", "Live desktop"]: Seg { text: t; active: Theme.bg == i; clicked => { root.set-background(i); } }
+                    }
+                    Text { text: "Show"; color: Theme.muted; font-size: 12px; }
+                    HorizontalLayout {
+                        spacing: 3px;
+                        Seg { text: "Apps I use"; active: root.focus-mode; clicked => { root.set-focus(true); } }
+                        Seg { text: "Everything"; active: !root.focus-mode; clicked => { root.set-focus(false); } }
+                    }
                     Rectangle { height: 4px; }
+                    Pill { text: "Customize apps and groups"; clicked => { root.look-open = false; root.cz-open = true; } }
                     Pill { text: "Replay welcome"; clicked => { root.look-open = false; root.replay(); } }
                     HorizontalLayout {
                         spacing: 8px;
@@ -692,12 +868,123 @@ export component AppWindow inherits Window {
             }
         }
 
+        // ---------------- Customize: every app and group, your way ----------------
+        if root.cz-open: Rectangle {
+            Rectangle {
+                background: #04050c;
+                opacity: 0.45;
+                TouchArea { clicked => { root.cz-open = false; } }
+            }
+            Frost {
+                x: (root.width - self.width) / 2; y: 40px;
+                width: min(1100px, root.width - 80px); height: root.height - 80px;
+                radius: 30px;
+                lifted: true;
+                TouchArea { }
+                Text { x: 32px; y: 26px; text: "Customize"; color: Theme.text; font-size: 26px; font-weight: 600; }
+                Text { x: 32px; y: 64px; width: parent.width - 260px; text: root.cz-note; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                Rectangle {
+                    x: parent.width - 60px; y: 24px; width: 36px; height: 36px; border-radius: 18px;
+                    background: czx.has-hover ? #ffffff30 : #ffffff18;
+                    Text { text: "✕"; color: Theme.text; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                    czx := TouchArea { mouse-cursor: pointer; clicked => { root.cz-open = false; } }
+                }
+                HorizontalLayout {
+                    x: parent.width - 300px; y: 70px; width: 228px; height: 32px; spacing: 3px;
+                    Seg { text: "Apps I use"; active: root.focus-mode; clicked => { root.set-focus(true); } }
+                    Seg { text: "Everything"; active: !root.focus-mode; clicked => { root.set-focus(false); } }
+                }
+
+                // groups column
+                Text { x: 32px; y: 118px; text: "Groups"; color: Theme.muted; font-size: 12px; }
+                Rectangle {
+                    x: 32px; y: 142px; width: 320px; height: parent.height - 220px;
+                    clip: true;
+                    Flickable {
+                        content-height: root.cz-groups.length * 50px + 10px;
+                        for g[i] in root.cz-groups: Rectangle {
+                            y: i * 50px; height: 44px; width: 312px;
+                            border-radius: 12px;
+                            background: #ffffff10;
+                            name-in := TextInput {
+                                x: 14px; width: 150px; height: parent.height;
+                                vertical-alignment: center;
+                                text: g.name; color: Theme.text; font-size: 14px; single-line: true;
+                                accepted => { root.group-rename(g.index, self.text); }
+                                edited => { name-commit.running = false; name-commit.running = true; }
+                                name-commit := Timer { interval: 900ms; running: false; triggered => { self.running = false; root.group-rename(g.index, name-in.text); } }
+                            }
+                            Text { x: 170px; height: parent.height; vertical-alignment: center; text: g.count; color: Theme.muted; font-size: 12px; }
+                            HorizontalLayout {
+                                x: parent.width - 116px; width: 108px; height: parent.height; padding-top: 7px; padding-bottom: 7px; spacing: 4px;
+                                Pill { text: "↑"; height: 30px; clicked => { root.group-move(g.index, -1); } }
+                                Pill { text: "↓"; height: 30px; clicked => { root.group-move(g.index, 1); } }
+                                Pill { text: g.custom ? "✕" : ""; height: 30px; opacity: g.custom ? 1 : 0; clicked => { if (g.custom) { root.group-delete(g.index); } } }
+                            }
+                        }
+                    }
+                }
+                Pill { x: 32px; y: parent.height - 66px; width: 320px; text: "+ New group"; clicked => { root.group-new(); } }
+
+                // apps column
+                Rectangle {
+                    x: 384px; y: 112px; width: parent.width - 416px; height: 40px;
+                    border-radius: 20px; background: #ffffff14;
+                    Star { x: 14px; y: 11px; width: 18px; height: 18px; }
+                    cz-in := TextInput {
+                        x: 44px; width: parent.width - 60px; height: parent.height; vertical-alignment: center;
+                        color: Theme.text; font-size: 14px; single-line: true;
+                        edited => { root.cz-search(self.text); }
+                    }
+                    Text { x: 44px; height: parent.height; vertical-alignment: center; visible: cz-in.text == ""; text: "Find an app"; color: #ffffff8a; font-size: 14px; }
+                }
+                Text { x: 384px; y: 160px; text: "Click a group to move an app. Star it for Favorites. The eye shows or hides it."; color: Theme.muted; font-size: 12px; }
+                Rectangle {
+                    x: 384px; y: 184px; width: parent.width - 416px; height: parent.height - 208px;
+                    clip: true;
+                    Flickable {
+                        content-height: root.cz-apps.length * 52px + 10px;
+                        for r[i] in root.cz-apps: Rectangle {
+                            y: i * 52px; height: 48px; width: parent.width - 8px;
+                            border-radius: 12px;
+                            background: row-ta.has-hover ? #ffffff14 : transparent;
+                            opacity: r.app.hidden ? 0.45 : 1;
+                            row-ta := TouchArea { }
+                            Image { x: 10px; y: 8px; width: 32px; height: 32px; source: r.app.icon; image-rendering: smooth; }
+                            Text { x: 54px; width: parent.width - 380px; height: parent.height; vertical-alignment: center; text: r.app.name; color: Theme.text; font-size: 14px; overflow: elide; }
+                            Text { x: parent.width - 320px; height: parent.height; vertical-alignment: center; text: r.used ? "used" : ""; color: Theme.muted; font-size: 11px; }
+                            Rectangle {
+                                x: parent.width - 260px; y: 8px; width: 160px; height: 32px; border-radius: 10px;
+                                background: grp-ta.has-hover ? #ffffff2a : #ffffff14;
+                                Text { x: 12px; width: parent.width - 30px; height: parent.height; vertical-alignment: center; text: r.group; color: Theme.text; font-size: 12px; overflow: elide; }
+                                Text { x: parent.width - 20px; height: parent.height; vertical-alignment: center; text: "▾"; color: Theme.muted; font-size: 11px; }
+                                grp-ta := TouchArea { mouse-cursor: pointer; clicked => { root.open-menu(r.app, self.absolute-position.x, self.absolute-position.y + 34px); } }
+                            }
+                            Rectangle {
+                                x: parent.width - 90px; y: 8px; width: 36px; height: 32px; border-radius: 10px;
+                                background: fav-ta.has-hover ? #ffffff2a : transparent;
+                                Star { x: 9px; y: 7px; width: 18px; height: 18px; opacity: r.app.fav ? 1 : 0.28; }
+                                fav-ta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-fav(r.app.id); } }
+                            }
+                            Rectangle {
+                                x: parent.width - 48px; y: 8px; width: 36px; height: 32px; border-radius: 10px;
+                                background: eye-ta.has-hover ? #ffffff2a : transparent;
+                                Text { text: r.app.hidden ? "◌" : "◉"; color: Theme.text; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+                                eye-ta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-hidden(r.app.id); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // ---------------- Right-click menu ----------------
         if root.menu-open: Rectangle {
             TouchArea { clicked => { root.menu-open = false; } }
             Frost {
-                x: root.menu-x; y: root.menu-y; width: 240px; height: 120px + root.cat-names.length * 30px;
+                x: root.menu-x; y: root.menu-y; width: 240px; height: 156px + root.cat-names.length * 30px;
                 radius: 18px;
+                lifted: true;
                 TouchArea { }
                 VerticalLayout {
                     padding: 12px;
@@ -711,14 +998,15 @@ export component AppWindow inherits Window {
                         Text { x: 10px; vertical-alignment: center; text: c; color: Theme.text; font-size: 13px; }
                         mv-ta := TouchArea { mouse-cursor: pointer; clicked => { root.move-app(root.menu-app.id, i); root.menu-open = false; } }
                     }
-                    Pill { text: "Hide from Tara"; height: 32px; clicked => { root.hide-app(root.menu-app.id); root.menu-open = false; } }
+                    Pill { text: root.menu-app.fav ? "Remove from Favorites" : "Add to Favorites"; height: 32px; clicked => { root.toggle-fav(root.menu-app.id); root.menu-open = false; } }
+                    Pill { text: root.menu-app.hidden ? "Show in Tara" : "Hide from Tara"; height: 32px; clicked => { root.toggle-hidden(root.menu-app.id); root.menu-open = false; } }
                 }
             }
         }
 
         // ---------------- Status (while apps load) ----------------
         Text {
-            x: 36px; y: root.height - 84px;
+            x: 36px; y: root.height - 40px;
             text: root.status;
             color: Theme.muted; font-size: 12px;
             opacity: root.status != "" && root.ready ? 1 : 0;
@@ -808,9 +1096,9 @@ export component AppWindow inherits Window {
             // wordmark, letter by letter
             HorizontalLayout {
                 x: (root.width - self.preferred-width) / 2;
-                y: parent.cy + 84px;
-                height: 96px;
-                spacing: 2px;
+                y: parent.cy + 80px;
+                height: 116px;
+                spacing: 6px;
                 for ch[i] in ["t", "a", "r", "a"]: Rectangle {
                     width: letter.preferred-width;
                     property <length> off: root.welcome == 3 ? 0px : root.welcome < 3 ? 28px : -18px;
@@ -820,17 +1108,20 @@ export component AppWindow inherits Window {
                         y: parent.off;
                         text: ch;
                         color: #ffffff;
-                        font-size: 76px;
-                        font-weight: 200;
+                        font-family: "Outfit";
+                        font-size: 92px;
+                        font-weight: 300;
                     }
                 }
             }
-            Text {
-                x: (root.width - self.width) / 2; y: parent.cy + 190px;
-                text: "every app, always on display";
-                color: #ffffffcc;
-                font-size: 15px;
-                letter-spacing: 1.5px;
+            Caption {
+                x: 0; width: root.width; y: parent.cy + 210px;
+                text: "EVERY APP, ALWAYS ON DISPLAY";
+                fg: #ffffffe8;
+                family: "Outfit";
+                size: 13px;
+                weight: 500;
+                spacing: 5px;
                 opacity: root.welcome == 3 ? 1 : 0;
                 animate opacity { duration: root.welcome == 3 ? 700ms : 220ms; delay: root.welcome == 3 ? 420ms : 0ms; }
             }

@@ -52,6 +52,19 @@ fn demo_icon(c: [u8; 3]) -> IconPixels {
     IconPixels { w: s, h: s, rgba_premul: px }
 }
 
+pub fn work_area() -> (i32, i32, u32, u32) {
+    (0, 0, 1440, 852)
+}
+
+pub fn usage_counts() -> std::collections::HashMap<String, u32> {
+    ["visual studio code", "notion", "google chrome", "spotify", "discord", "anki", "file explorer",
+     "figma", "windows terminal", "whatsapp", "steam", "photos", "obsidian", "settings"]
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.to_string(), 40 - i as u32 * 2))
+        .collect()
+}
+
 pub fn launch(id: &str) {
     println!("Tara (demo): would launch {id}");
 }

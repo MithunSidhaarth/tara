@@ -10,14 +10,18 @@ slint = { version = "1.19", features = ["raw-window-handle-06"] }
 raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "bmp", "webp"] }
 
 [target.'cfg(windows)'.dependencies]
+# Skia draws through Direct3D on Windows: smoother animation than the OpenGL renderer.
+slint = { version = "1.19", features = ["renderer-skia"] }
 windows = { version = "0.58", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_System_Com",
   "Win32_System_LibraryLoader",
+  "Win32_System_Registry",
   "Win32_System_Threading",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",

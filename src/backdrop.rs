@@ -18,11 +18,18 @@ pub struct Backdrop {
 
 const FROST_DIV: u32 = 10;
 
-pub fn build(path: Option<PathBuf>, w: u32, h: u32) -> Backdrop {
-    let sharp = path
+/// `screen` is the full monitor (the wallpaper fills it); `area` is the part Tara
+/// covers (everything above the taskbar), so the two line up exactly.
+pub fn build(path: Option<PathBuf>, screen: (u32, u32), area: (i32, i32, u32, u32)) -> Backdrop {
+    let (sw, sh) = screen;
+    let full = path
         .and_then(|p| image::open(p).ok())
-        .map(|img| cover(&img.to_rgba8(), w, h))
-        .unwrap_or_else(|| orbs(w, h));
+        .map(|img| cover(&img.to_rgba8(), sw, sh))
+        .unwrap_or_else(|| orbs(sw, sh));
+    let (ax, ay) = (area.0.max(0) as u32, area.1.max(0) as u32);
+    let (w, h) = (area.2.min(sw - ax.min(sw - 1)), area.3.min(sh - ay.min(sh - 1)));
+    let sharp = imageops::crop_imm(&full, ax, ay, w, h).to_image();
+    drop(full);
     let fw = (w / FROST_DIV).max(32);
     let fh = (h / FROST_DIV).max(18);
     let mut frost = imageops::resize(&sharp, fw, fh, FilterType::Triangle);

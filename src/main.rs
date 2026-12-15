@@ -6,10 +6,12 @@ mod categorize;
 mod config;
 mod platform;
 mod search;
+mod sky;
 
 use config::Config;
-use slint::{Color, ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::time::Duration;
@@ -20,10 +22,12 @@ slint::include_modules!();
 struct App {
     name: String,
     id: String,
-    cat: usize,
+    auto_cat: usize,
     tint: [u8; 3],
     image: Image,
     tags: String,
+    /// launches Windows has recorded for it (UserAssist)
+    os_uses: u32,
 }
 
 struct State {
@@ -31,12 +35,13 @@ struct State {
     cfg: Config,
     scanned: bool,
     welcome_waiting: bool,
+    cz_query: String,
+    area_w: u32,
 }
 
 static HWND: AtomicIsize = AtomicIsize::new(0);
 static IN_FRONT: AtomicBool = AtomicBool::new(false);
 
-/// Sent from the scanning thread to the UI thread.
 struct ScannedApp {
     name: String,
     id: String,
@@ -44,51 +49,102 @@ struct ScannedApp {
     icon: Option<SharedPixelBuffer<Rgba8Pixel>>,
 }
 
+struct CloudBufs {
+    far: sky::CloudLayer,
+    near: sky::CloudLayer,
+}
+
+fn bg_index(s: &str) -> i32 {
+    match s {
+        "wallpaper" => 1,
+        "live" => 2,
+        _ => 0,
+    }
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     platform::init_process();
     let cfg = Config::load();
+    let live = cfg.background == "live";
+
+    // Skia (Direct3D) on Windows is the smoothest. The see-through "Live desktop" mode
+    // needs per-pixel transparency, which the OpenGL renderer handles reliably.
+    let renderer = if live || !cfg!(windows) { "femtovg" } else { "skia" };
+    let _ = slint::BackendSelector::new().renderer_name(renderer.into()).select();
+
     let ui = AppWindow::new()?;
-    let (sw, sh) = platform::screen_size();
-    let overlay = cfg.mode == "overlay";
+    let screen = platform::screen_size();
+    let area = platform::work_area();
 
     {
         let t = ui.global::<Theme>();
         t.set_motion(cfg.motion);
         t.set_icon_style(cfg.icon_style);
-        t.set_overlay(overlay);
+        t.set_overlay(cfg.mode == "overlay");
+        t.set_bg(bg_index(&cfg.background));
+        t.set_stars(ModelRc::new(VecModel::from(
+            sky::stars(140).into_iter().map(|(x, y, s, p)| StarDot { x, y, s, p }).collect::<Vec<_>>(),
+        )));
     }
     ui.set_layout(cfg.layout);
-    ui.set_cat_names(ModelRc::new(VecModel::from(
-        categorize::all_names().into_iter().map(SharedString::from).collect::<Vec<_>>(),
-    )));
+    ui.set_focus_mode(cfg.focus);
     ui.set_status("Finding your apps…".into());
-    ui.window().set_position(slint::PhysicalPosition::new(0, 0));
-    ui.window().set_size(slint::PhysicalSize::new(sw, sh));
+    ui.window().set_position(slint::PhysicalPosition::new(area.0, area.1));
+    ui.window().set_size(slint::PhysicalSize::new(area.2, area.3));
 
-    let state = Rc::new(RefCell::new(State { apps: Vec::new(), cfg, scanned: false, welcome_waiting: false }));
+    let state = Rc::new(RefCell::new(State {
+        apps: Vec::new(),
+        cfg,
+        scanned: false,
+        welcome_waiting: false,
+        cz_query: String::new(),
+        area_w: area.2,
+    }));
 
-    // Wallpaper and frost, prepared once off the UI thread.
+    // Wallpaper frost, prepared once off the UI thread (used by the Wallpaper background).
     {
         let weak = ui.as_weak();
         std::thread::spawn(move || {
-            let bd = backdrop::build(platform::wallpaper_path(), sw, sh);
+            let bd = backdrop::build(platform::wallpaper_path(), screen, area);
             let _ = weak.upgrade_in_event_loop(move |ui| {
                 let t = ui.global::<Theme>();
-                let logical_w = sw as f32 / ui.window().scale_factor().max(0.5);
-                t.set_frost_ratio(bd.frost_w as f32 / logical_w);
                 t.set_wall(Image::from_rgba8(bd.sharp));
-                t.set_frost(Image::from_rgba8(bd.frost));
+                t.set_wall_frost(Image::from_rgba8(bd.frost));
+                t.set_wall_frost_w(bd.frost_w as f32);
+                refresh_frost(&ui);
             });
         });
     }
 
-    // App list, also off the UI thread. The welcome animation plays meanwhile.
+    // Clouds for the Sky background, also generated once off the UI thread.
     {
         let weak = ui.as_weak();
-        let wake = ui.as_weak();
-        let state = state.clone();
-        let (tx, rx) = std::sync::mpsc::channel::<Vec<ScannedApp>>();
+        let (tx, rx) = std::sync::mpsc::channel::<CloudBufs>();
         std::thread::spawn(move || {
+            let far = sky::clouds(2048, 480, 9, 0.42, 11);
+            let near = sky::clouds(2048, 620, 5, 0.48, 23);
+            let _ = tx.send(CloudBufs { far, near });
+        });
+        poll(Duration::from_millis(120), move || {
+            let Ok(c) = rx.try_recv() else { return false };
+            if let Some(ui) = weak.upgrade() {
+                let t = ui.global::<Theme>();
+                t.set_cloud_far(Image::from_rgba8_premultiplied(c.far.body));
+                t.set_cloud_far_light(Image::from_rgba8_premultiplied(c.far.light));
+                t.set_cloud_near(Image::from_rgba8_premultiplied(c.near.body));
+                t.set_cloud_near_light(Image::from_rgba8_premultiplied(c.near.light));
+            }
+            true
+        });
+    }
+
+    // App list and Windows' own usage history, off the UI thread too.
+    {
+        let weak = ui.as_weak();
+        let state = state.clone();
+        let (tx, rx) = std::sync::mpsc::channel::<(Vec<ScannedApp>, HashMap<String, u32>)>();
+        std::thread::spawn(move || {
+            let uses = platform::usage_counts();
             let found = platform::scan_apps()
                 .into_iter()
                 .map(|r| {
@@ -101,28 +157,49 @@ fn main() -> Result<(), slint::PlatformError> {
                     ScannedApp { name: r.name, id: r.id, tint, icon }
                 })
                 .collect();
-            let _ = tx.send(found);
-            let _ = wake.upgrade_in_event_loop(|_| {});
+            let _ = tx.send((found, uses));
         });
-        // Poll for the result on the UI thread (images must be created there).
-        let timer = Rc::new(slint::Timer::default());
-        let t2 = timer.clone();
-        timer.start(slint::TimerMode::Repeated, Duration::from_millis(60), move || {
-            if let Ok(found) = rx.try_recv() {
-                t2.stop();
-                if let Some(ui) = weak.upgrade() {
-                    ingest(&ui, &state, found);
+        poll(Duration::from_millis(60), move || {
+            let Ok((found, uses)) = rx.try_recv() else { return false };
+            if let Some(ui) = weak.upgrade() {
+                ingest(&ui, &state, found, uses);
+            }
+            true
+        });
+    }
+
+    // Sky: colours follow the clock (checked every minute), clouds drift (10 steps a second).
+    update_sky(&ui, &state);
+    {
+        let weak = ui.as_weak();
+        let state = state.clone();
+        let t = slint::Timer::default();
+        t.start(slint::TimerMode::Repeated, Duration::from_secs(60), move || {
+            if let Some(ui) = weak.upgrade() {
+                update_sky(&ui, &state);
+            }
+        });
+        std::mem::forget(t);
+    }
+    {
+        let weak = ui.as_weak();
+        let t = slint::Timer::default();
+        t.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
+            if let Some(ui) = weak.upgrade() {
+                let th = ui.global::<Theme>();
+                if th.get_bg() == 0 && th.get_motion() != 2 {
+                    th.set_tick(th.get_tick() + 0.1);
                 }
             }
         });
-        std::mem::forget(timer);
+        std::mem::forget(t);
     }
 
     wire_callbacks(&ui, &state);
 
-    // Window placement and the global hotkey need the native window: do it once it exists.
     {
         let weak = ui.as_weak();
+        let overlay = state.borrow().cfg.mode == "overlay";
         slint::Timer::single_shot(Duration::from_millis(80), move || {
             if let Some(ui) = weak.upgrade() {
                 let h = native_handle(&ui);
@@ -149,6 +226,18 @@ fn main() -> Result<(), slint::PlatformError> {
     slint::run_event_loop_until_quit()
 }
 
+/// Calls `f` every `every` until it returns true.
+fn poll<F: FnMut() -> bool + 'static>(every: Duration, mut f: F) {
+    let timer = Rc::new(slint::Timer::default());
+    let t2 = timer.clone();
+    timer.start(slint::TimerMode::Repeated, every, move || {
+        if f() {
+            t2.stop();
+        }
+    });
+    std::mem::forget(timer);
+}
+
 fn native_handle(ui: &AppWindow) -> isize {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let wh = ui.window().window_handle();
@@ -158,7 +247,6 @@ fn native_handle(ui: &AppWindow) -> isize {
     }
 }
 
-/// Alt+Space: bring Tara forward with the search focused, or send it back.
 fn toggle_front(ui: AppWindow) {
     let h = HWND.load(Ordering::SeqCst);
     let overlay = ui.global::<Theme>().get_overlay();
@@ -182,6 +270,60 @@ fn go_back(ui: &AppWindow) {
         platform::send_back(HWND.load(Ordering::SeqCst));
     }
 }
+
+// ---------------- backgrounds ----------------
+
+fn local_hour() -> f32 {
+    use chrono::Timelike;
+    let now = chrono::Local::now();
+    now.hour() as f32 + now.minute() as f32 / 60.0
+}
+
+fn update_sky(ui: &AppWindow, state: &Rc<RefCell<State>>) {
+    let s = sky::at(local_hour());
+    let t = ui.global::<Theme>();
+    t.set_sky_top(sky::color(s.top));
+    t.set_sky_mid(sky::color(s.mid));
+    t.set_sky_bottom(sky::color(s.bottom));
+    t.set_cloud_color(sky::color(s.cloud));
+    t.set_cloud_shade(sky::color(s.cloud_shade));
+    t.set_night(s.night);
+    t.set_sun_on(s.sun.is_some());
+    let (sx, sy) = s.sun.unwrap_or((0.5, 0.0));
+    t.set_sun_x(sx);
+    t.set_sun_y(sy);
+    t.set_moon_on(s.moon.is_some());
+    let (mx, my) = s.moon.unwrap_or((0.5, 0.0));
+    t.set_moon_x(mx);
+    t.set_moon_y(my);
+    let w = (state.borrow().area_w / 10).max(32);
+    let h = (w * 9 / 16).max(18);
+    t.set_sky_frost(Image::from_rgba8(sky::frost(&s, w, h)));
+    t.set_sky_frost_w(w as f32);
+    refresh_frost(ui);
+}
+
+/// Points the glass panels at the frost picture for the current background.
+fn refresh_frost(ui: &AppWindow) {
+    let t = ui.global::<Theme>();
+    let logical_w = ui.window().size().width as f32 / ui.window().scale_factor().max(0.5);
+    let logical_w = logical_w.max(320.0);
+    match t.get_bg() {
+        0 => {
+            t.set_frost(t.get_sky_frost());
+            t.set_frost_ratio(t.get_sky_frost_w() / logical_w);
+        }
+        1 => {
+            t.set_frost(t.get_wall_frost());
+            t.set_frost_ratio(t.get_wall_frost_w() / logical_w);
+        }
+        _ => {
+            t.set_frost(Image::default());
+        }
+    }
+}
+
+// ---------------- welcome ----------------
 
 fn motion_scale(motion: i32) -> Option<f32> {
     match motion {
@@ -216,20 +358,17 @@ fn start_welcome(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     step(ui, at(60.0), 1);
     step(ui, at(820.0), 2);
     step(ui, at(1400.0), 3);
-    // Phase 4 reveals the apps, so wait for the scan if it is still running.
-    {
-        let weak = ui.as_weak();
-        let state = state.clone();
-        slint::Timer::single_shot(at(2500.0), move || {
-            if let Some(ui) = weak.upgrade() {
-                if state.borrow().scanned {
-                    finish_welcome(&ui, k);
-                } else {
-                    state.borrow_mut().welcome_waiting = true;
-                }
+    let weak = ui.as_weak();
+    let state = state.clone();
+    slint::Timer::single_shot(at(2500.0), move || {
+        if let Some(ui) = weak.upgrade() {
+            if state.borrow().scanned {
+                finish_welcome(&ui, k);
+            } else {
+                state.borrow_mut().welcome_waiting = true;
             }
-        });
-    }
+        }
+    });
 }
 
 fn finish_welcome(ui: &AppWindow, k: f32) {
@@ -245,19 +384,28 @@ fn finish_welcome(ui: &AppWindow, k: f32) {
     });
 }
 
-fn ingest(ui: &AppWindow, state: &Rc<RefCell<State>>, found: Vec<ScannedApp>) {
+// ---------------- apps & groups ----------------
+
+fn ingest(ui: &AppWindow, state: &Rc<RefCell<State>>, found: Vec<ScannedApp>, uses: HashMap<String, u32>) {
     {
         let mut s = state.borrow_mut();
         let mut seen = std::collections::HashSet::new();
         let mut apps = Vec::new();
         for f in found {
-            if !seen.insert(f.name.to_lowercase()) || s.cfg.hidden.contains(&f.name) {
+            if !seen.insert(f.name.to_lowercase()) {
                 continue;
             }
-            let cat = categorize::categorise(&f.name, &s.cfg.overrides);
+            let auto_cat = categorize::categorise(&f.name, &HashMap::new());
             let image = f.icon.map(Image::from_rgba8_premultiplied).unwrap_or_default();
-            let tags = format!("{} {}", f.name.to_lowercase(), categorize::intents(cat));
-            apps.push(App { name: f.name, id: f.id, cat, tint: f.tint, image, tags });
+            let tags = format!("{} {}", f.name.to_lowercase(), categorize::intents(auto_cat));
+            let id_l = f.id.to_lowercase();
+            let file = id_l.rsplit(['\\', '/']).next().unwrap_or("").to_string();
+            let os_uses = *uses
+                .get(&id_l)
+                .or_else(|| uses.get(&file))
+                .or_else(|| uses.get(&f.name.to_lowercase()))
+                .unwrap_or(&0);
+            apps.push(App { name: f.name, id: f.id, auto_cat, tint: f.tint, image, tags, os_uses });
         }
         apps.sort_by_key(|a| a.name.to_lowercase());
         s.apps = apps;
@@ -273,12 +421,46 @@ fn ingest(ui: &AppWindow, state: &Rc<RefCell<State>>, found: Vec<ScannedApp>) {
     }
 }
 
-fn item(i: usize, a: &App) -> AppItem {
+/// Every group name (built-in and the user's own), in the user's order.
+fn ordered_groups(cfg: &Config) -> Vec<String> {
+    let mut all = categorize::all_names();
+    all.extend(cfg.custom_groups.iter().cloned());
+    let mut out: Vec<String> = cfg.group_order.iter().filter(|g| all.contains(g)).cloned().collect();
+    for g in all {
+        if !out.contains(&g) {
+            out.push(g);
+        }
+    }
+    out
+}
+
+fn display_name(cfg: &Config, g: &str) -> String {
+    cfg.renames.get(g).cloned().unwrap_or_else(|| g.to_string())
+}
+
+fn group_of(cfg: &Config, a: &App, groups: &[String]) -> String {
+    match cfg.overrides.get(&a.name) {
+        Some(g) if groups.contains(g) => g.clone(),
+        _ => categorize::all_names()[a.auto_cat].clone(),
+    }
+}
+
+fn used(cfg: &Config, a: &App) -> bool {
+    a.os_uses > 0 || cfg.usage.contains_key(&a.name) || cfg.favorites.contains(&a.name)
+}
+
+fn rank_weight(cfg: &Config, a: &App) -> f32 {
+    cfg.frecency(&a.name) + (a.os_uses as f32).ln_1p() * 0.6
+}
+
+fn item(cfg: &Config, i: usize, a: &App) -> AppItem {
     AppItem {
         name: a.name.clone().into(),
         icon: a.image.clone(),
-        tint: Color::from_rgb_u8(a.tint[0], a.tint[1], a.tint[2]),
+        tint: slint::Color::from_rgb_u8(a.tint[0], a.tint[1], a.tint[2]),
         id: i as i32,
+        fav: cfg.favorites.contains(&a.name),
+        hidden: cfg.hidden.contains(&a.name),
     }
 }
 
@@ -286,193 +468,342 @@ fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
 }
 
-/// Rebuilds every list the UI shows from the current apps and settings.
+/// Rebuilds every list the UI shows from the apps and settings.
 fn rebuild(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     let s = state.borrow();
-    let names = categorize::all_names();
+    let cfg = &s.cfg;
+    let order = ordered_groups(cfg);
+    let used_count = s.apps.iter().filter(|a| used(cfg, a)).count();
+    let focus_on = cfg.focus && used_count >= 8;
+    let shown = |a: &App| !cfg.hidden.contains(&a.name) && (!focus_on || used(cfg, a));
+
     let mut groups: Vec<Group> = Vec::new();
-    for (ci, name) in names.iter().enumerate() {
-        let apps: Vec<AppItem> = s.apps.iter().enumerate().filter(|(_, a)| a.cat == ci).map(|(i, a)| item(i, a)).collect();
+    let mut push = |groups: &mut Vec<Group>, name: String, apps: Vec<AppItem>| {
         if apps.is_empty() {
-            continue;
+            return;
         }
         let index = groups.len() as i32;
         groups.push(Group { name: name.into(), count: apps.len() as i32, apps: model(apps), index });
+    };
+
+    // Favorites first, in the order they were starred.
+    let favs: Vec<AppItem> = cfg
+        .favorites
+        .iter()
+        .filter_map(|n| s.apps.iter().position(|a| &a.name == n))
+        .filter(|&i| !cfg.hidden.contains(&s.apps[i].name))
+        .map(|i| item(cfg, i, &s.apps[i]))
+        .collect();
+    push(&mut groups, "Favorites".into(), favs);
+    for g in &order {
+        let mut apps: Vec<(usize, &App)> = s.apps.iter().enumerate().filter(|(_, a)| shown(a) && &group_of(cfg, a, &order) == g).collect();
+        if focus_on {
+            apps.sort_by(|x, y| rank_weight(cfg, y.1).partial_cmp(&rank_weight(cfg, x.1)).unwrap_or(std::cmp::Ordering::Equal));
+        }
+        push(&mut groups, display_name(cfg, g), apps.into_iter().map(|(i, a)| item(cfg, i, a)).collect());
     }
+    if focus_on {
+        let rest: Vec<AppItem> = s
+            .apps
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| !cfg.hidden.contains(&a.name) && !used(cfg, a))
+            .map(|(i, a)| item(cfg, i, a))
+            .collect();
+        push(&mut groups, "Everything else".into(), rest);
+    }
+
     let first = |g: &Group, n: usize| -> Group {
-        use slint::Model;
         let apps: Vec<AppItem> = g.apps.iter().take(n).collect();
         Group { name: g.name.clone(), apps: model(apps), count: g.count, index: g.index }
     };
 
-    // Frequently and recently opened apps; before there is any history, one from each group.
-    let mut ranked: Vec<(usize, f32)> = s.apps.iter().enumerate().map(|(i, a)| (i, s.cfg.frecency(&a.name))).filter(|(_, f)| *f > 0.0).collect();
+    // Most used: Tara's own launches plus Windows' history.
+    let mut ranked: Vec<(usize, f32)> = s
+        .apps
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| !cfg.hidden.contains(&a.name))
+        .map(|(i, a)| (i, rank_weight(cfg, a)))
+        .filter(|(_, w)| *w > 0.0)
+        .collect();
     ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     let mut picks: Vec<usize> = ranked.iter().map(|(i, _)| *i).collect();
-    for ci in 0..names.len() {
-        if let Some((i, _)) = s.apps.iter().enumerate().find(|(i, a)| a.cat == ci && !picks.contains(i)) {
-            picks.push(i);
+    if picks.len() < 12 {
+        for g in &order {
+            if let Some((i, _)) = s.apps.iter().enumerate().find(|(i, a)| shown(a) && &group_of(cfg, a, &order) == g && !picks.contains(i)) {
+                picks.push(i);
+            }
         }
     }
-    let for_you: Vec<AppItem> = picks.iter().take(12).map(|&i| item(i, &s.apps[i])).collect();
-    let next_up = Group { name: "Next up".into(), count: 5, apps: model(for_you.iter().take(5).cloned().collect()), index: -1 };
+    let for_you: Vec<AppItem> = picks.iter().take(12).map(|&i| item(cfg, i, &s.apps[i])).collect();
+    let next_up = Group { name: "Most used".into(), count: 5, apps: model(for_you.iter().take(5).cloned().collect()), index: -1 };
 
-    let lib: Vec<Group> = groups.iter().take(8).map(|g| first(g, 4)).collect();
+    let lib: Vec<Group> = groups.iter().take(12).map(|g| first(g, 4)).collect();
     let left: Vec<Group> = groups.iter().take(4).map(|g| first(g, 5)).collect();
     let mut right: Vec<Group> = vec![next_up];
     right.extend(groups.iter().skip(4).take(3).map(|g| first(g, 5)));
+
+    // Customize sheet
+    let cz_groups: Vec<GroupRow> = order
+        .iter()
+        .enumerate()
+        .map(|(gi, g)| GroupRow {
+            name: display_name(cfg, g).into(),
+            count: s.apps.iter().filter(|a| !cfg.hidden.contains(&a.name) && &group_of(cfg, a, &order) == g).count() as i32,
+            custom: cfg.custom_groups.contains(g),
+            index: gi as i32,
+        })
+        .collect();
+    let q = s.cz_query.trim().to_lowercase();
+    let cz_apps: Vec<AppRow> = s
+        .apps
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| q.is_empty() || a.name.to_lowercase().contains(&q))
+        .map(|(i, a)| AppRow { app: item(cfg, i, a), group: display_name(cfg, &group_of(cfg, a, &order)).into(), used: used(cfg, a) })
+        .collect();
 
     ui.set_lib_groups(model(lib));
     ui.set_shelf_left(model(left));
     ui.set_shelf_right(model(right));
     ui.set_for_you(model(for_you));
     ui.set_groups(model(groups));
+    ui.set_cat_names(model(order.iter().map(|g| SharedString::from(display_name(cfg, g))).collect()));
+    ui.set_cz_groups(model(cz_groups));
+    ui.set_cz_apps(model(cz_apps));
+    ui.set_cz_note(
+        if cfg.focus && !focus_on {
+            "Not enough history yet, so everything is shown. Star apps or open a few from Tara.".into()
+        } else if focus_on {
+            format!("Showing the {used_count} apps you use. The rest are in Everything else and in search.").into()
+        } else {
+            "Showing every app.".into()
+        },
+    );
 }
 
 fn run_search(ui: &AppWindow, state: &Rc<RefCell<State>>, q: &str) {
     let s = state.borrow();
-    let items: Vec<search::Searchable> = s
-        .apps
+    let idx: Vec<usize> = (0..s.apps.len()).filter(|&i| !s.cfg.hidden.contains(&s.apps[i].name)).collect();
+    let items: Vec<search::Searchable> = idx
         .iter()
-        .map(|a| search::Searchable { name: &a.name, tags: &a.tags, frecency: s.cfg.frecency(&a.name) })
+        .map(|&i| {
+            let a = &s.apps[i];
+            search::Searchable { name: &a.name, tags: &a.tags, frecency: rank_weight(&s.cfg, a) }
+        })
         .collect();
-    let hits: Vec<AppItem> = search::rank(q, &items, 8).into_iter().map(|i| item(i, &s.apps[i])).collect();
+    let hits: Vec<AppItem> = search::rank(q, &items, 8).into_iter().map(|k| item(&s.cfg, idx[k], &s.apps[idx[k]])).collect();
     ui.set_results(model(hits));
 }
 
+fn save_and_rebuild(ui: &AppWindow, state: &Rc<RefCell<State>>) {
+    state.borrow().cfg.save();
+    rebuild(ui, state);
+}
+
+fn restart() {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new(exe).spawn();
+    }
+    let _ = slint::quit_event_loop();
+}
+
 fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
-    {
-        let weak = ui.as_weak();
-        let state = state.clone();
-        ui.on_query_edited(move |q| {
-            if let Some(ui) = weak.upgrade() {
-                run_search(&ui, &state, &q);
-            }
-        });
-    }
-    {
-        let weak = ui.as_weak();
-        let state = state.clone();
-        ui.on_launch(move |idx| {
-            let Some(ui) = weak.upgrade() else { return };
-            let (id, name) = {
-                let s = state.borrow();
-                match s.apps.get(idx as usize) {
-                    Some(a) => (a.id.clone(), a.name.clone()),
-                    None => return,
-                }
-            };
-            platform::launch(&id);
-            {
-                let mut s = state.borrow_mut();
-                s.cfg.record_launch(&name);
-                s.cfg.save();
-            }
-            // Let the bloom play, then step aside for the app.
-            let weak2 = ui.as_weak();
-            let state2 = state.clone();
-            slint::Timer::single_shot(Duration::from_millis(700), move || {
-                if let Some(ui) = weak2.upgrade() {
-                    rebuild(&ui, &state2);
-                    go_back(&ui);
-                }
+    macro_rules! on {
+        ($setter:ident, |$ui:ident, $st:ident $(, $arg:ident : $ty:ty)*| $body:block) => {{
+            let weak = ui.as_weak();
+            let $st = state.clone();
+            ui.$setter(move |$($arg),*| {
+                #[allow(unused_variables)]
+                let Some($ui) = weak.upgrade() else { return };
+                $body
             });
-        });
+        }};
     }
-    {
-        let weak = ui.as_weak();
-        let state = state.clone();
-        ui.on_set_layout(move |l| {
-            if let Some(ui) = weak.upgrade() {
-                ui.set_layout(l);
-                let mut s = state.borrow_mut();
-                s.cfg.layout = l;
-                s.cfg.save();
+
+    on!(on_query_edited, |ui, st, q: SharedString| {
+        run_search(&ui, &st, &q);
+    });
+    on!(on_launch, |ui, st, idx: i32| {
+        let (id, name) = {
+            let s = st.borrow();
+            match s.apps.get(idx as usize) {
+                Some(a) => (a.id.clone(), a.name.clone()),
+                None => return,
             }
-        });
-    }
-    {
-        let weak = ui.as_weak();
-        let state = state.clone();
-        ui.on_set_icons(move |v| {
-            if let Some(ui) = weak.upgrade() {
-                ui.global::<Theme>().set_icon_style(v);
-                let mut s = state.borrow_mut();
-                s.cfg.icon_style = v;
-                s.cfg.save();
-            }
-        });
-    }
-    {
-        let weak = ui.as_weak();
-        let state = state.clone();
-        ui.on_set_motion(move |v| {
-            if let Some(ui) = weak.upgrade() {
-                ui.global::<Theme>().set_motion(v);
-                let mut s = state.borrow_mut();
-                s.cfg.motion = v;
-                s.cfg.save();
-            }
-        });
-    }
-    {
-        let weak = ui.as_weak();
-        let state = state.clone();
-        ui.on_replay(move || {
-            if let Some(ui) = weak.upgrade() {
-                let was = state.borrow().cfg.welcome;
-                state.borrow_mut().cfg.welcome = true;
-                start_welcome(&ui, &state);
-                state.borrow_mut().cfg.welcome = was;
-            }
-        });
-    }
-    {
-        let weak = ui.as_weak();
-        ui.on_to_desktop(move || {
-            if let Some(ui) = weak.upgrade() {
+        };
+        platform::launch(&id);
+        {
+            let mut s = st.borrow_mut();
+            s.cfg.record_launch(&name);
+            s.cfg.save();
+        }
+        let weak2 = ui.as_weak();
+        let st2 = st.clone();
+        slint::Timer::single_shot(Duration::from_millis(700), move || {
+            if let Some(ui) = weak2.upgrade() {
+                rebuild(&ui, &st2);
                 go_back(&ui);
             }
         });
-    }
+    });
+    on!(on_set_layout, |ui, st, l: i32| {
+        ui.set_layout(l);
+        st.borrow_mut().cfg.layout = l;
+        st.borrow().cfg.save();
+    });
+    on!(on_set_icons, |ui, st, v: i32| {
+        ui.global::<Theme>().set_icon_style(v);
+        st.borrow_mut().cfg.icon_style = v;
+        st.borrow().cfg.save();
+    });
+    on!(on_set_motion, |ui, st, v: i32| {
+        ui.global::<Theme>().set_motion(v);
+        st.borrow_mut().cfg.motion = v;
+        st.borrow().cfg.save();
+    });
+    on!(on_set_background, |ui, st, v: i32| {
+        let name = ["sky", "wallpaper", "live"][v.clamp(0, 2) as usize].to_string();
+        let was_live = st.borrow().cfg.background == "live";
+        st.borrow_mut().cfg.background = name;
+        st.borrow().cfg.save();
+        if was_live || v == 2 {
+            // switching in or out of see-through needs a fresh window
+            restart();
+        } else {
+            ui.global::<Theme>().set_bg(v);
+            refresh_frost(&ui);
+        }
+    });
+    on!(on_set_focus, |ui, st, v: bool| {
+        st.borrow_mut().cfg.focus = v;
+        ui.set_focus_mode(v);
+        save_and_rebuild(&ui, &st);
+    });
+    on!(on_replay, |ui, st| {
+        let was = st.borrow().cfg.welcome;
+        st.borrow_mut().cfg.welcome = true;
+        start_welcome(&ui, &st);
+        st.borrow_mut().cfg.welcome = was;
+    });
+    on!(on_to_desktop, |ui, st| {
+        go_back(&ui);
+    });
     ui.on_quit(|| {
         let _ = slint::quit_event_loop();
     });
-    {
-        let weak = ui.as_weak();
-        let state = state.clone();
-        ui.on_move_app(move |idx, cat| {
-            let Some(ui) = weak.upgrade() else { return };
-            {
-                let mut s = state.borrow_mut();
-                let names = categorize::all_names();
-                let Some(cat_name) = names.get(cat as usize).cloned() else { return };
-                let Some(app) = s.apps.get_mut(idx as usize) else { return };
-                app.cat = cat as usize;
-                app.tags = format!("{} {}", app.name.to_lowercase(), categorize::intents(cat as usize));
-                let name = app.name.clone();
-                s.cfg.overrides.insert(name, cat_name);
-                s.cfg.save();
+    on!(on_move_app, |ui, st, idx: i32, gi: i32| {
+        {
+            let mut s = st.borrow_mut();
+            let order = ordered_groups(&s.cfg);
+            let Some(g) = order.get(gi as usize).cloned() else { return };
+            let Some(name) = s.apps.get(idx as usize).map(|a| a.name.clone()) else { return };
+            s.cfg.overrides.insert(name, g);
+        }
+        save_and_rebuild(&ui, &st);
+    });
+    on!(on_toggle_hidden, |ui, st, idx: i32| {
+        {
+            let mut s = st.borrow_mut();
+            let Some(name) = s.apps.get(idx as usize).map(|a| a.name.clone()) else { return };
+            if let Some(p) = s.cfg.hidden.iter().position(|h| h == &name) {
+                s.cfg.hidden.remove(p);
+            } else {
+                s.cfg.hidden.push(name);
             }
-            rebuild(&ui, &state);
-        });
-    }
-    {
-        let weak = ui.as_weak();
-        let state = state.clone();
-        ui.on_hide_app(move |idx| {
-            let Some(ui) = weak.upgrade() else { return };
-            {
-                let mut s = state.borrow_mut();
-                if (idx as usize) < s.apps.len() {
-                    let app = s.apps.remove(idx as usize);
-                    s.cfg.hidden.push(app.name);
-                    s.cfg.save();
+        }
+        save_and_rebuild(&ui, &st);
+        let q = ui.get_query();
+        run_search(&ui, &st, &q);
+    });
+    on!(on_toggle_fav, |ui, st, idx: i32| {
+        {
+            let mut s = st.borrow_mut();
+            let Some(name) = s.apps.get(idx as usize).map(|a| a.name.clone()) else { return };
+            if let Some(p) = s.cfg.favorites.iter().position(|f| f == &name) {
+                s.cfg.favorites.remove(p);
+            } else {
+                s.cfg.favorites.push(name);
+            }
+        }
+        save_and_rebuild(&ui, &st);
+    });
+    on!(on_cz_search, |ui, st, q: SharedString| {
+        st.borrow_mut().cz_query = q.to_string();
+        rebuild(&ui, &st);
+    });
+    on!(on_group_rename, |ui, st, gi: i32, text: SharedString| {
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        {
+            let mut s = st.borrow_mut();
+            let order = ordered_groups(&s.cfg);
+            let Some(g) = order.get(gi as usize).cloned() else { return };
+            if s.cfg.custom_groups.contains(&g) {
+                if order.contains(&text) {
+                    return;
                 }
+                for c in s.cfg.custom_groups.iter_mut().filter(|c| **c == g) {
+                    *c = text.clone();
+                }
+                for v in s.cfg.overrides.values_mut().filter(|v| **v == g) {
+                    *v = text.clone();
+                }
+                for o in s.cfg.group_order.iter_mut().filter(|o| **o == g) {
+                    *o = text.clone();
+                }
+            } else {
+                s.cfg.renames.insert(g, text);
             }
-            rebuild(&ui, &state);
-            let q = ui.get_query();
-            run_search(&ui, &state, &q);
-        });
-    }
+        }
+        save_and_rebuild(&ui, &st);
+    });
+    on!(on_group_new, |ui, st| {
+        {
+            let mut s = st.borrow_mut();
+            let order = ordered_groups(&s.cfg);
+            let mut n = 1;
+            let name = loop {
+                let c = if n == 1 { "New group".to_string() } else { format!("New group {n}") };
+                if !order.contains(&c) {
+                    break c;
+                }
+                n += 1;
+            };
+            s.cfg.group_order = order;
+            s.cfg.group_order.insert(0, name.clone());
+            s.cfg.custom_groups.push(name);
+        }
+        save_and_rebuild(&ui, &st);
+    });
+    on!(on_group_delete, |ui, st, gi: i32| {
+        {
+            let mut s = st.borrow_mut();
+            let order = ordered_groups(&s.cfg);
+            let Some(g) = order.get(gi as usize).cloned() else { return };
+            if !s.cfg.custom_groups.contains(&g) {
+                return;
+            }
+            s.cfg.custom_groups.retain(|c| c != &g);
+            s.cfg.overrides.retain(|_, v| v != &g);
+            s.cfg.group_order.retain(|o| o != &g);
+        }
+        save_and_rebuild(&ui, &st);
+    });
+    on!(on_group_move, |ui, st, gi: i32, dir: i32| {
+        {
+            let mut s = st.borrow_mut();
+            let mut order = ordered_groups(&s.cfg);
+            let (a, b) = (gi, gi + dir);
+            if a < 0 || b < 0 || a as usize >= order.len() || b as usize >= order.len() {
+                return;
+            }
+            order.swap(a as usize, b as usize);
+            s.cfg.group_order = order;
+        }
+        save_and_rebuild(&ui, &st);
+    });
 }

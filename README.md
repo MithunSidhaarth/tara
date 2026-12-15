@@ -25,6 +25,21 @@ engine, no background polling, no web results.
   - Glass: glossy coloured plates.
   - Frost tint: clear glass lit by the app's colour.
   - Mono: white symbols.
+- **Favorites**: right-click any app and choose Add to Favorites. Favorites is
+  always the first group.
+- **Only the apps you use**: Tara reads how often you've opened each app (from
+  Windows' own records, plus launches from Tara) and shows just those. Everything
+  else stays in search and in "Everything else". Switch it in Look → Show.
+- **Customize** (Look → Customize apps and groups):
+  - show or hide any app, and star favorites;
+  - move apps between groups;
+  - create, rename, reorder and delete your own groups.
+- **Backgrounds** (Look → Background):
+  - Sky: follows your clock through dawn, day, sunset and night, with sun, moon,
+    stars and drifting clouds.
+  - Wallpaper: your desktop picture, frosted.
+  - Live desktop: see-through, so an animated wallpaper you already run shows behind
+    the glass.
 - **Search** by name, by initials ("vsc" for VS Code), by letters in order
   ("phshp"), or by what you want to do ("edit a photo"). Apps you use often rank higher.
 - **Motion**: an opening sequence, folders that zoom out of their tile, a search bar
@@ -78,8 +93,11 @@ instead of living on the desktop.
   blurred copy is made (about a tenth of the screen size). Each glass pane draws its
   patch of that copy, so it looks like frosted glass over your wallpaper, but nothing
   is blurred while Tara runs.
-- **Nothing runs while idle.** Slint only redraws when something changes. There is no
-  timer or polling while Tara sits on the desktop.
+- **Little runs while idle.** Slint only redraws when something changes. The Sky's
+  clouds move 10 times a second and its colours update once a minute. Set Motion to
+  Off to freeze them, or use the Wallpaper background for zero idle work.
+- **Drawn on the graphics card.** On Windows, Tara uses Slint's Skia renderer
+  (Direct3D).
 - **Icons** are read once at 96 px. A few hundred apps take a few MB.
 
 ## Project layout
@@ -101,3 +119,4 @@ instead of living on the desktop.
   it, Tara prints a note and works without it. You can still click it on the desktop.
 - On a second monitor, Tara uses the main screen only.
 - The wallpaper is read at start-up. Restart Tara after changing it.
+- Switching to or from Live desktop restarts Tara (it needs a see-through window).
