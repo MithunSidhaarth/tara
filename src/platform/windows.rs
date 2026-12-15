@@ -254,7 +254,7 @@ pub fn wallpaper_path() -> Option<PathBuf> {
     let mut buf = [0u16; 520];
     unsafe {
         SystemParametersInfoW(
-            SPI_GETDESKWALLPAPER, SPI_GETWORKAREA,
+            SPI_GETDESKWALLPAPER,
             buf.len() as u32,
             Some(buf.as_mut_ptr() as *mut c_void),
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
