@@ -483,6 +483,7 @@ unsafe fn is_above(upper: HWND, lower: HWND) -> bool {
 /// "Show desktop" (Win+D) lifts the desktop over every window. Widgets belong on the
 /// desktop, so they come up with it, and go back down when an app takes over again.
 pub fn keep_on_desktop() {
+    diag();
     let widgets: Vec<(isize, Win)> =
         WINS.with(|m| m.borrow().iter().filter(|(_, w)| w.pinned).map(|(k, w)| (*k, *w)).collect());
     if widgets.is_empty() {
@@ -519,6 +520,40 @@ pub fn keep_on_desktop() {
                 } else {
                     pin(h);
                 }
+            }
+        }
+    }
+}
+
+fn diag() {
+    let Ok(path) = std::env::var("TARA_DEBUG") else { return };
+    thread_local! { static LAST: RefCell<String> = RefCell::new(String::new()); }
+    unsafe {
+        let desk = desktop_window().unwrap_or_default();
+        let front = GetForegroundWindow();
+        let mut line = format!("front={}:{:?} desk={}:{:?} |", class_of(front), front.0, class_of(desk), desk.0);
+        let mut all: Vec<(isize, Win)> = WINS.with(|m| m.borrow().iter().map(|(k, w)| (*k, *w)).collect());
+        all.sort_by_key(|x| x.0);
+        for (raw, win) in all {
+            let h = hwnd(raw);
+            let mut buf = [0u16; 64];
+            let n = windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(h, &mut buf).max(0) as usize;
+            line += &format!(
+                " [{} {:x} vis={} pin={} raised={} top={} under_desk={}]",
+                String::from_utf16_lossy(&buf[..n]),
+                raw,
+                IsWindowVisible(h).as_bool() as u8,
+                win.pinned as u8,
+                win.raised as u8,
+                (GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0) as u8,
+                is_above(desk, h) as u8
+            );
+        }
+        if LAST.with(|l| *l.borrow() != line) {
+            LAST.with(|l| *l.borrow_mut() = line.clone());
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+                let _ = writeln!(f, "{} {}", GetTickCount(), line);
             }
         }
     }
