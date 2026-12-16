@@ -508,6 +508,9 @@ pub fn keep_on_desktop() {
                     let _ = SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
                     update(raw, |w| w.raised = false);
                     pin(h);
+                } else if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 {
+                    // "Show desktop" pushes down whichever window had the focus, even after we raised it
+                    let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
                 }
             } else if is_above(desk, h) {
                 if no_app {
