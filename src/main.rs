@@ -285,14 +285,11 @@ fn main() -> Result<(), slint::PlatformError> {
 
 /// Calls `f` every `every` until it returns true.
 fn poll<F: FnMut() -> bool + 'static>(every: Duration, mut f: F) {
-    let timer = Rc::new(slint::Timer::default());
-    let t2 = timer.clone();
-    timer.start(slint::TimerMode::Repeated, every, move || {
-        if f() {
-            t2.stop();
+    slint::Timer::single_shot(every, move || {
+        if !f() {
+            poll(every, f);
         }
     });
-    std::mem::forget(timer);
 }
 
 fn native_handle(ui: &AppWindow) -> isize {

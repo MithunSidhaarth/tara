@@ -48,7 +48,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, GWLP_WNDPROC, GWL_EXSTYLE, GWL_STYLE,
     GW_HWNDPREV, HTCAPTION, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, MSG, SM_CXSCREEN, SM_CYSCREEN,
     SPI_GETWORKAREA, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOWPOS, WM_EXITSIZEMOVE, WM_HOTKEY, WM_LBUTTONUP,
+    SW_SHOWNORMAL, SET_WINDOW_POS_FLAGS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOWPOS, WM_EXITSIZEMOVE, WM_HOTKEY, WM_LBUTTONUP,
     WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NCPAINT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
     WNDPROC, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE,
     WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
@@ -480,6 +480,17 @@ unsafe fn is_above(upper: HWND, lower: HWND) -> bool {
     false
 }
 
+/// Puts a window on top of everything. The one window that had the focus when "Show desktop"
+/// was pressed ignores a plain HWND_TOPMOST until its topmost state has been reset once.
+unsafe fn raise(h: HWND, extra: SET_WINDOW_POS_FLAGS) {
+    let flags = SWP_NOMOVE | SWP_NOSIZE | extra;
+    let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
+    if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 {
+        let _ = SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+        let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
+    }
+}
+
 /// "Show desktop" (Win+D) lifts the desktop over every window. Widgets belong on the
 /// desktop, so they come up with it, and go back down when an app takes over again.
 pub fn keep_on_desktop() {
@@ -509,13 +520,12 @@ pub fn keep_on_desktop() {
                     update(raw, |w| w.raised = false);
                     pin(h);
                 } else if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 {
-                    // "Show desktop" pushes down whichever window had the focus, even after we raised it
-                    let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
+                    raise(h, SWP_NOACTIVATE);
                 }
             } else if is_above(desk, h) {
                 if no_app {
                     update(raw, |w| w.raised = true);
-                    let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
+                    raise(h, SWP_NOACTIVATE);
                 } else {
                     pin(h);
                 }
@@ -686,7 +696,7 @@ pub fn bring_front(raw: isize) {
     // while "Show desktop" has the widgets on top, the drawer has to stay on top of them
     let raised = WINS.with(|m| m.borrow().values().any(|w| w.raised));
     unsafe {
-        let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        raise(h, SWP_SHOWWINDOW);
         if !raised {
             let _ = SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
         }
