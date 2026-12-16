@@ -61,6 +61,39 @@ function Windows-Of($procId) {
     $z++
   }
 }
+function Rect-Of($procId, $title) {
+  foreach ($h in [W]::All()) {
+    $p = [uint32]0
+    [W]::GetWindowThreadProcessId($h, [ref]$p) | Out-Null
+    if ($p -eq $procId -and [W]::IsWindowVisible($h) -and [W]::Txt($h) -eq $title) {
+      $r = New-Object W+RECT
+      [W]::GetWindowRect($h, [ref]$r) | Out-Null
+      return $r
+    }
+  }
+  return $null
+}
+function Dwm-Ms { $d = Get-Process dwm -ErrorAction SilentlyContinue | Select-Object -First 1; if ($d) { $d.TotalProcessorTime.TotalMilliseconds } else { 0 } }
+function Emit-Shots {
+  $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+  $ps = New-Object System.Drawing.Imaging.EncoderParameters 1
+  $ps.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), ([long]62)
+  foreach ($f in Get-ChildItem "$out\*.png") {
+    $src = [System.Drawing.Image]::FromFile($f.FullName)
+    $w = 1280; $h = [int]($src.Height * $w / $src.Width)
+    $small = New-Object System.Drawing.Bitmap $w, $h
+    $g = [System.Drawing.Graphics]::FromImage($small)
+    $g.InterpolationMode = 'HighQualityBicubic'
+    $g.DrawImage($src, 0, 0, $w, $h)
+    $ms = New-Object System.IO.MemoryStream
+    $small.Save($ms, $enc, $ps)
+    $b64 = [Convert]::ToBase64String($ms.ToArray())
+    for ($k = 0; $k -lt $b64.Length; $k += 4000) {
+      Write-Host ("IMG|{0}|{1}" -f $f.BaseName, $b64.Substring($k, [Math]::Min(4000, $b64.Length - $k)))
+    }
+    $g.Dispose(); $small.Dispose(); $src.Dispose(); $ms.Dispose()
+  }
+}
 function Click($x, $y) {
   [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400
   [W]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 120
@@ -108,7 +141,7 @@ Say 'windows after start:'; Windows-Of $proc.Id
 Shot '01-idle'
 
 # how much work does it do while the mouse moves over the clock?
-$proc.Refresh(); $c0 = $proc.TotalProcessorTime.TotalMilliseconds
+$proc.Refresh(); $c0 = $proc.TotalProcessorTime.TotalMilliseconds; $d0 = Dwm-Ms
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $i = 0
 while ($sw.Elapsed.TotalSeconds -lt 15) {
@@ -117,7 +150,7 @@ while ($sw.Elapsed.TotalSeconds -lt 15) {
   Start-Sleep -Milliseconds 16; $i++
 }
 $proc.Refresh(); $c1 = $proc.TotalProcessorTime.TotalMilliseconds
-Say ("CPU while hovering the clock for 15s: {0:N0} ms" -f ($c1 - $c0))
+Say ("CPU while hovering the clock for 15s: {0:N0} ms   (dwm: {1:N0} ms)" -f ($c1 - $c0), ((Dwm-Ms) - $d0))
 Shot '02-hover'
 
 [W]::SetCursorPos(($b.Width - 5), [int]($b.Height / 2)) | Out-Null
@@ -140,6 +173,24 @@ Start-Sleep 4
 Say 'windows after dragging the clock:'; Windows-Of $proc.Id
 Shot '04-dragged'
 Say ('config: ' + (Get-Content "$env:APPDATA\Tara\config.json" -Raw))
+
+$r = Rect-Of $proc.Id 'Tara clock'
+if ($r) {
+  Drag ($r.R - 9) ($r.B - 9) ($r.R + 120) ($r.B + 70)
+  Start-Sleep 4
+  Say 'windows after resizing the clock:'; Windows-Of $proc.Id
+  Shot '04b-resized'
+  Say ('config: ' + (Get-Content "$env:APPDATA\Tara\config.json" -Raw))
+}
+$r = Rect-Of $proc.Id 'Tara find'
+if ($r) {
+  Click ($r.L + 250) ([int](($r.T + $r.B) / 2))
+  Start-Sleep 6
+  Say 'windows after clicking the find bar:'; Windows-Of $proc.Id
+  Shot '04c-find-clicked'
+  Key 0x1B
+  Start-Sleep 4
+}
 
 Key 0x20 -alt
 Start-Sleep 6
@@ -172,4 +223,5 @@ Shot '09-show-desktop-over-notepad'
 Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue
 Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
 Say 'done'
+Emit-Shots
 exit 0
