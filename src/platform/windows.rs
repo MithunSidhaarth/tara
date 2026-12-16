@@ -48,7 +48,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, GWLP_WNDPROC, GWL_EXSTYLE, GWL_STYLE,
     GW_HWNDPREV, HTCAPTION, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, MSG, SM_CXSCREEN, SM_CYSCREEN,
     SPI_GETWORKAREA, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOWPOS, WM_EXITSIZEMOVE, WM_HOTKEY, WM_LBUTTONUP,
+    SW_SHOWNORMAL, SET_WINDOW_POS_FLAGS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOWPOS, WM_EXITSIZEMOVE, WM_HOTKEY, WM_LBUTTONUP,
     WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NCPAINT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
     WNDPROC, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE,
     WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
@@ -480,10 +480,20 @@ unsafe fn is_above(upper: HWND, lower: HWND) -> bool {
     false
 }
 
+/// Puts a window on top of everything. The one window that had the focus when "Show desktop"
+/// was pressed ignores a plain HWND_TOPMOST until its topmost state has been reset once.
+unsafe fn raise(h: HWND, extra: SET_WINDOW_POS_FLAGS) {
+    let flags = SWP_NOMOVE | SWP_NOSIZE | extra;
+    let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
+    if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 {
+        let _ = SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+        let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
+    }
+}
+
 /// "Show desktop" (Win+D) lifts the desktop over every window. Widgets belong on the
 /// desktop, so they come up with it, and go back down when an app takes over again.
 pub fn keep_on_desktop() {
-    diag();
     let widgets: Vec<(isize, Win)> =
         WINS.with(|m| m.borrow().iter().filter(|(_, w)| w.pinned).map(|(k, w)| (*k, *w)).collect());
     if widgets.is_empty() {
@@ -499,7 +509,6 @@ pub fn keep_on_desktop() {
             || is_ours(front)
             || matches!(class_of(front).as_str(), "WorkerW" | "Progman" | "Shell_TrayWnd");
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-        let others = widgets.clone();
         for (raw, win) in widgets {
             let h = hwnd(raw);
             if !IsWindowVisible(h).as_bool() {
@@ -511,89 +520,17 @@ pub fn keep_on_desktop() {
                     update(raw, |w| w.raised = false);
                     pin(h);
                 } else if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 {
-                    try_raise(h, &others);
+                    raise(h, SWP_NOACTIVATE);
                 }
             } else if is_above(desk, h) {
                 if no_app {
                     update(raw, |w| w.raised = true);
-                    let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
+                    raise(h, SWP_NOACTIVATE);
                 } else {
                     pin(h);
                 }
             }
         }
-    }
-}
-
-fn diag() {
-    let Ok(path) = std::env::var("TARA_DEBUG") else { return };
-    thread_local! { static LAST: RefCell<String> = RefCell::new(String::new()); }
-    unsafe {
-        let desk = desktop_window().unwrap_or_default();
-        let front = GetForegroundWindow();
-        let mut line = format!("front={}:{:?} desk={}:{:?} |", class_of(front), front.0, class_of(desk), desk.0);
-        let mut all: Vec<(isize, Win)> = WINS.with(|m| m.borrow().iter().map(|(k, w)| (*k, *w)).collect());
-        all.sort_by_key(|x| x.0);
-        for (raw, win) in all {
-            let h = hwnd(raw);
-            let mut buf = [0u16; 64];
-            let n = windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(h, &mut buf).max(0) as usize;
-            line += &format!(
-                " [{} {:x} vis={} pin={} raised={} top={} under_desk={}]",
-                String::from_utf16_lossy(&buf[..n]),
-                raw,
-                IsWindowVisible(h).as_bool() as u8,
-                win.pinned as u8,
-                win.raised as u8,
-                (GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0) as u8,
-                is_above(desk, h) as u8
-            );
-        }
-        if LAST.with(|l| *l.borrow() != line) {
-            LAST.with(|l| *l.borrow_mut() = line.clone());
-            use std::io::Write;
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-                let _ = writeln!(f, "{} {}", GetTickCount(), line);
-            }
-        }
-    }
-}
-
-fn note(line: &str) {
-    let Ok(path) = std::env::var("TARA_DEBUG") else { return };
-    use std::io::Write;
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = writeln!(f, "{} {}", unsafe { GetTickCount() }, line);
-    }
-}
-
-unsafe fn try_raise(h: HWND, others: &[(isize, Win)]) {
-    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNA};
-    static TRIES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let n = TRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-    let top = |h: HWND| GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
-    let r = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
-    let mut log = format!("try{} {:?} A ok={:?} top={}", n, h.0, r.is_ok(), top(h));
-    if !top(h) {
-        if let Some((o, _)) = others.iter().find(|(o, _)| *o != h.0 as isize && top(hwnd(*o))) {
-            let r = SetWindowPos(h, hwnd(*o), 0, 0, 0, 0, flags);
-            log += &format!(" | B after {:x} ok={:?} top={}", o, r.is_ok(), top(h));
-        }
-    }
-    if !top(h) {
-        let _ = SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
-        let r = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
-        log += &format!(" | D ok={:?} top={}", r.is_ok(), top(h));
-    }
-    if !top(h) {
-        let _ = ShowWindow(h, SW_HIDE);
-        let _ = ShowWindow(h, SW_SHOWNA);
-        let r = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
-        log += &format!(" | C ok={:?} top={}", r.is_ok(), top(h));
-    }
-    if n < 40 {
-        note(&log);
     }
 }
 
@@ -759,7 +696,7 @@ pub fn bring_front(raw: isize) {
     // while "Show desktop" has the widgets on top, the drawer has to stay on top of them
     let raised = WINS.with(|m| m.borrow().values().any(|w| w.raised));
     unsafe {
-        let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        raise(h, SWP_SHOWWINDOW);
         if !raised {
             let _ = SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
         }

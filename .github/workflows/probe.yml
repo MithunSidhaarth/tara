@@ -25,8 +25,8 @@ jobs:
           Get-ChildItem C:\msys64\mingw64\bin\*.dll | Where-Object { $_.Name -match 'opengl|gallium' } | ForEach-Object { $_.Name }
       - name: Run it and look
         shell: pwsh
-        timeout-minutes: 15
-        run: ./.github/probe/diag.ps1
+        timeout-minutes: 25
+        run: ./.github/probe/full.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
