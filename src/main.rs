@@ -535,9 +535,13 @@ fn rect_of(w: &Wins, id: &str) -> Rect {
     Rect { x, y, w: width, h: height }
 }
 
+/// Room around a widget, inside its window, for its shadow. Matches `T.pad` in the UI.
+const PAD: f32 = 16.0;
+
 /// Gives a widget's window the size and place of the widget.
 fn put_window(w: &Wins, state: &Shared, id: &str) {
-    let r = rect_of(w, id);
+    let mut r = rect_of(w, id);
+    r = Rect { x: r.x - PAD, y: r.y - PAD, w: r.w + 2.0 * PAD, h: r.h + 2.0 * PAD };
     let s = w.scale();
     let (ax, ay, _, _) = state.borrow().area;
     let win = w.of(id).window();
@@ -644,7 +648,7 @@ fn drag_end(w: &Wins, state: &Shared, id: &'static str) {
         let p = w.of(id).window().position();
         let s = w.scale();
         let (ax, ay, _, _) = state.borrow().area;
-        w.spots.borrow_mut().insert(id, ((p.x - ax) as f32 / s, (p.y - ay) as f32 / s));
+        w.spots.borrow_mut().insert(id, ((p.x - ax) as f32 / s + PAD, (p.y - ay) as f32 / s + PAD));
     }
     let (sw, sh) = screen(w, state);
     let cfg = state.borrow().cfg.clone();
@@ -987,8 +991,9 @@ fn open_menu_for(w: &Ui, state: &Shared, id: &str, app: i32, x: f32, y: f32) {
     let ui = &w.overlay;
     show_overlay(w, state);
     ui.set_menu_app(found);
-    ui.set_menu_x(r.x + x);
-    ui.set_menu_y(r.y + y);
+    // x and y are measured from the corner of the widget's window
+    ui.set_menu_x(r.x - PAD + x);
+    ui.set_menu_y(r.y - PAD + y);
     ui.set_menu_open(true);
 }
 
