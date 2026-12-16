@@ -1,5 +1,5 @@
 //! Settings that persist between runs, stored as JSON in
-//! %APPDATA%\Tara\config.json (or ~/.config/tara/config.json elsewhere).
+//! %APPDATA%\Tara\config.json (or ~/.config/Tara/config.json elsewhere).
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -8,56 +8,84 @@ use std::path::PathBuf;
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Config {
-    /// 0 Library, 1 Shelves, 2 Monolith, 3 Ribbon
-    pub layout: i32,
-    /// 0 Glass, 1 Frost tint, 2 Mono
+    /// 0 Glass, 1 Neon, 2 Bare
     pub icon_style: i32,
     /// 0 Fluid, 1 Calm, 2 Off
     pub motion: i32,
-    /// Play the welcome animation when Tara starts.
+    /// Accent colour as "#rrggbb".
+    pub accent: String,
+    /// Opacity of the widget glass, 0.3 to 1.
+    pub glass: f32,
+    /// Corner radius of the widgets, 0 to 32.
+    pub corners: f32,
+    pub glow: bool,
+    /// Widgets can't be moved or resized.
+    pub locked: bool,
+    /// 0 Neon, 1 Terminal, 2 Clean
+    pub clock_style: i32,
+    pub clock_12h: bool,
+    pub clock_seconds: bool,
+    pub fav_cols: i32,
+    pub used_rows: i32,
+    /// Icon size in the drawer: 0 Small, 1 Medium, 2 Large
+    pub icon_size: i32,
+    /// The name in the prompt: "<name>@os ~ %". Empty means "tara".
+    pub prompt_name: String,
+    /// Text of the sticky note widget.
+    pub note: String,
+    /// Widget id -> how much the user scaled it.
+    pub widget_zoom: HashMap<String, f32>,
+    /// Play the intro when Tara starts.
     pub welcome: bool,
-    /// "desktop": lives on the desktop under your windows.
-    /// "overlay": hidden until the hotkey is pressed.
-    pub mode: String,
-    /// App name -> category the user moved it to.
+    /// App name -> group the user moved it to.
     pub overrides: HashMap<String, String>,
     /// App names the user hid.
     pub hidden: Vec<String>,
-    /// App name -> (launch count, last launch unix seconds) for "Next up" and ranking.
+    /// App name -> (launch count, last launch unix seconds).
     pub usage: HashMap<String, (u32, u64)>,
     /// Apps the user starred, in the order they were added.
     pub favorites: Vec<String>,
-    /// Only show apps you actually use (plus favorites); the rest stay in search
-    /// and in "Everything else".
-    pub focus: bool,
-    /// "sky" (day/night sky that follows the clock), "wallpaper" (your desktop
-    /// picture, frosted) or "live" (see-through: whatever runs on the desktop shows).
-    pub background: String,
     /// Groups the user created.
     pub custom_groups: Vec<String>,
     /// Built-in group name -> the name the user gave it.
     pub renames: HashMap<String, String>,
     /// Group names in the order the user arranged them.
     pub group_order: Vec<String>,
+    /// Widget id -> top-left corner the user dragged it to, as a fraction of the screen.
+    pub widget_pos: HashMap<String, (f32, f32)>,
+    /// Widgets the user switched off.
+    pub widgets_off: Vec<String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            layout: 0,
             icon_style: 0,
             motion: 0,
+            accent: "#ff3524".into(),
+            glass: 0.86,
+            corners: 20.0,
+            glow: true,
+            locked: false,
+            clock_style: 0,
+            clock_12h: false,
+            clock_seconds: false,
+            fav_cols: 4,
+            used_rows: 5,
+            icon_size: 1,
+            prompt_name: String::new(),
+            note: String::new(),
+            widget_zoom: HashMap::new(),
             welcome: true,
-            mode: "desktop".into(),
             overrides: HashMap::new(),
             hidden: Vec::new(),
             usage: HashMap::new(),
             favorites: Vec::new(),
-            focus: true,
-            background: "sky".into(),
             custom_groups: Vec::new(),
             renames: HashMap::new(),
             group_order: Vec::new(),
+            widget_pos: HashMap::new(),
+            widgets_off: vec!["note".into()],
         }
     }
 }
@@ -83,8 +111,12 @@ impl Config {
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
+        // Write beside the file, then swap, so a crash can't leave half a config.
         if let Ok(s) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(p, s);
+            let tmp = p.with_extension("json.tmp");
+            if std::fs::write(&tmp, s).is_ok() {
+                let _ = std::fs::rename(&tmp, &p);
+            }
         }
     }
 

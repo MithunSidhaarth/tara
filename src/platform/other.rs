@@ -2,13 +2,8 @@
 //! Returns a fixed list of demo apps with simple generated icons.
 
 use super::{IconPixels, RawApp};
-use std::path::PathBuf;
 
 pub fn init_process() {}
-
-pub fn screen_size() -> (u32, u32) {
-    (1440, 900)
-}
 
 pub fn scan_apps() -> Vec<RawApp> {
     const DEMO: [(&str, [u8; 3]); 40] = [
@@ -69,11 +64,19 @@ pub fn launch(id: &str) {
     println!("Tara (demo): would launch {id}");
 }
 
-pub fn wallpaper_path() -> Option<PathBuf> {
-    None
+pub fn single_instance() -> bool {
+    true
 }
-
-pub fn configure_window(_raw: isize, _desktop_mode: bool) {}
+pub fn configure_window(_raw: isize) {}
+pub fn set_region(_raw: isize, _rects: Option<&[(i32, i32, i32, i32, i32)]>) {}
+pub fn is_foreground(_raw: isize) -> bool {
+    true
+}
 pub fn send_back(_raw: isize) {}
 pub fn bring_front(_raw: isize) {}
-pub fn spawn_hotkey<F: Fn() + Send + 'static>(_on_press: F) {}
+pub fn spawn_hotkey<F, G>(_on_press: F, _on_ready: G)
+where
+    F: Fn() + Send + 'static,
+    G: FnOnce(&'static str) + Send + 'static,
+{
+}

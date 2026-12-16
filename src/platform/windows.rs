@@ -1,18 +1,18 @@
-//! Windows implementation: app list, icons, launching, wallpaper, desktop pinning, hotkey.
+//! Windows implementation: app list, icons, launching, desktop pinning, window shape, hotkey.
 //!
 //! Apps come from the same virtual folder the Start menu uses (shell:AppsFolder),
 //! which covers classic programs and Store/MSIX apps in one pass.
 
 use super::{is_junk, IconPixels, RawApp};
 use std::ffi::c_void;
-use std::path::PathBuf;
 
 use windows::core::{w, Interface, HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE, HWND, RECT, SIZE};
+use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE, HWND, RECT, SIZE};
+use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::System::Registry::{RegCloseKey, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ};
 use windows::Win32::Graphics::Gdi::{
-    DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER,
-    BI_RGB, DIB_RGB_COLORS, HBITMAP, HGDIOBJ,
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC,
+    SetWindowRgn, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HGDIOBJ, HRGN, RGN_OR,
 };
 use windows::Win32::System::Com::{
     CoInitializeEx, CoTaskMemFree, IBindCtx, COINIT_APARTMENTTHREADED,
@@ -21,7 +21,7 @@ use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, MOD_ALT, MOD_NOREPEAT, VK_SPACE,
+    RegisterHotKey, MOD_ALT, MOD_NOREPEAT, MOD_SHIFT, VK_SPACE,
 };
 use windows::Win32::UI::Shell::{
     BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, IShellItemImageFactory,
@@ -29,14 +29,15 @@ use windows::Win32::UI::Shell::{
     SIGDN_PARENTRELATIVEPARSING, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, SetForegroundWindow,
+    FindWindowW, GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, SetForegroundWindow,
     SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, GWLP_HWNDPARENT, GWL_EXSTYLE,
-    HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, MSG, SM_CXSCREEN, SM_CYSCREEN, SPI_GETDESKWALLPAPER, SPI_GETWORKAREA,
+    HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, MSG, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOWNORMAL,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_HOTKEY, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
-const ICON_PX: i32 = 96;
+/// Asked for large and scaled down once in `icons.rs`, so icons stay crisp.
+const ICON_PX: i32 = 256;
 
 /// Call once, before any window exists, so sizes are in real pixels.
 pub fn init_process() {
@@ -45,12 +46,22 @@ pub fn init_process() {
     }
 }
 
-pub fn screen_size() -> (u32, u32) {
+fn screen_size() -> (u32, u32) {
     unsafe {
         (
             GetSystemMetrics(SM_CXSCREEN).max(800) as u32,
             GetSystemMetrics(SM_CYSCREEN).max(600) as u32,
         )
+    }
+}
+
+/// False if another Tara is already running (say, one from startup).
+pub fn single_instance() -> bool {
+    unsafe {
+        match CreateMutexW(None, false, w!("Local\\TaraDesktopWidgets")) {
+            Ok(_) => GetLastError() != ERROR_ALREADY_EXISTS,
+            Err(_) => true,
+        }
     }
 }
 
@@ -250,34 +261,13 @@ pub fn launch(id: &str) {
     }
 }
 
-pub fn wallpaper_path() -> Option<PathBuf> {
-    let mut buf = [0u16; 520];
-    unsafe {
-        SystemParametersInfoW(
-            SPI_GETDESKWALLPAPER,
-            buf.len() as u32,
-            Some(buf.as_mut_ptr() as *mut c_void),
-            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
-        )
-        .ok()?;
-    }
-    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    let s = String::from_utf16_lossy(&buf[..len]);
-    if s.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(s))
-    }
-}
-
 fn hwnd(raw: isize) -> HWND {
     HWND(raw as *mut c_void)
 }
 
-/// Borderless, full-screen, kept off the taskbar and Alt-Tab.
-/// In desktop mode it is owned by the desktop window, so it sits right above the
-/// wallpaper, stays under your other windows and survives "Show desktop".
-pub fn configure_window(raw: isize, desktop_mode: bool) {
+/// Borderless, kept off the taskbar and Alt-Tab, and owned by the desktop window, so it
+/// sits right above the wallpaper, stays under your other windows and survives "Show desktop".
+pub fn configure_window(raw: isize) {
     let h = hwnd(raw);
     unsafe {
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
@@ -285,11 +275,36 @@ pub fn configure_window(raw: isize, desktop_mode: bool) {
         SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
         let (x, y, w, hh) = work_area();
         let _ = SetWindowPos(h, HWND::default(), x, y, w as i32, hh as i32, SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        if desktop_mode {
-            if let Ok(progman) = FindWindowW(w!("Progman"), PCWSTR::null()) {
-                SetWindowLongPtrW(h, GWLP_HWNDPARENT, progman.0 as isize);
-            }
-            send_back(raw);
+        if let Ok(progman) = FindWindowW(w!("Progman"), PCWSTR::null()) {
+            SetWindowLongPtrW(h, GWLP_HWNDPARENT, progman.0 as isize);
+        }
+        send_back(raw);
+    }
+}
+
+pub fn is_foreground(raw: isize) -> bool {
+    raw != 0 && unsafe { GetForegroundWindow() } == hwnd(raw)
+}
+
+/// Cuts the window down to the given rounded rectangles (x, y, width, height, radius, in
+/// real pixels). Anything outside is not part of the window at all: clicks go to the
+/// desktop underneath. `None` gives the window its full size back.
+pub fn set_region(raw: isize, rects: Option<&[(i32, i32, i32, i32, i32)]>) {
+    let h = hwnd(raw);
+    unsafe {
+        let Some(rects) = rects else {
+            SetWindowRgn(h, HRGN::default(), true);
+            return;
+        };
+        let all = CreateRectRgn(0, 0, 0, 0);
+        for &(x, y, w, hh, r) in rects {
+            let part = CreateRoundRectRgn(x, y, x + w + 1, y + hh + 1, r * 2, r * 2);
+            CombineRgn(all, all, part, RGN_OR);
+            let _ = DeleteObject(HGDIOBJ(part.0));
+        }
+        // Windows owns the region once this succeeds.
+        if SetWindowRgn(h, all, true) == 0 {
+            let _ = DeleteObject(HGDIOBJ(all.0));
         }
     }
 }
@@ -309,11 +324,24 @@ pub fn bring_front(raw: isize) {
     }
 }
 
-/// Alt+Space anywhere calls `on_press` (from a background thread).
-pub fn spawn_hotkey<F: Fn() + Send + 'static>(on_press: F) {
+/// Alt+Space anywhere calls `on_press` (from a background thread). If another app owns
+/// that, Alt+Shift+Space is tried. `on_ready` is told which one stuck.
+pub fn spawn_hotkey<F, G>(on_press: F, on_ready: G)
+where
+    F: Fn() + Send + 'static,
+    G: FnOnce(&'static str) + Send + 'static,
+{
     std::thread::spawn(move || unsafe {
-        if RegisterHotKey(HWND::default(), 1, MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32).is_err() {
-            eprintln!("Tara: Alt+Space is taken by another app; hotkey disabled.");
+        let key = VK_SPACE.0 as u32;
+        let label = if RegisterHotKey(HWND::default(), 1, MOD_ALT | MOD_NOREPEAT, key).is_ok() {
+            "alt space"
+        } else if RegisterHotKey(HWND::default(), 1, MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, key).is_ok() {
+            "alt shift space"
+        } else {
+            "click"
+        };
+        on_ready(label);
+        if label == "click" {
             return;
         }
         let mut msg = MSG::default();

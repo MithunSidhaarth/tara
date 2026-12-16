@@ -2,8 +2,6 @@
 //! `windows.rs` is the real implementation; `other.rs` is a small stand-in so the
 //! UI can be developed and checked on Linux/macOS with demo apps.
 
-use std::path::PathBuf;
-
 /// An icon as 32-bit RGBA with premultiplied alpha.
 pub struct IconPixels {
     pub w: u32,
@@ -40,9 +38,4 @@ pub fn is_junk(name: &str, id: &str) -> bool {
     ];
     const BAD_EXT: [&str; 8] = [".url", ".chm", ".txt", ".pdf", ".html", ".htm", ".rtf", ".ini"];
     BAD_WORDS.iter().any(|w| n.contains(w)) || BAD_EXT.iter().any(|e| i.ends_with(e))
-}
-
-#[allow(dead_code)]
-pub fn wallpaper_fallback() -> Option<PathBuf> {
-    None
 }

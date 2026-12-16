@@ -2,7 +2,7 @@
 name = "tara"
 version = "0.1.0"
 edition = "2021"
-description = "Tara — a frosted-glass app drawer that lives on your Windows desktop"
+description = "Tara: glass widgets and an app drawer for your Windows desktop"
 license = "MIT"
 
 [dependencies]
@@ -11,14 +11,13 @@ raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "bmp", "webp"] }
+image = { version = "0.25", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-# Skia draws through Direct3D on Windows: smoother animation than the OpenGL renderer.
-slint = { version = "1.19", features = ["renderer-skia"] }
 windows = { version = "0.58", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
+  "Win32_Security",
   "Win32_System_Com",
   "Win32_System_LibraryLoader",
   "Win32_System_Registry",
