@@ -25,6 +25,8 @@ export struct GroupRow { key: string, name: string, count: int, custom: bool }
 export struct AppRow { app: AppItem, group: string }
 
 export struct CalDay { text: string, today: bool, dim: bool }
+export struct ScreenDay { label: string, frac: float, today: bool }
+export struct ScreenApp { app: AppItem, time: string, frac: float }
 
 export global T {
     // Everything here is user-changeable from Settings, and everything else derives from it.
@@ -745,6 +747,14 @@ export component AppWindow inherits Window {
     in-out property <float> note-zoom: 1;
     in property <bool> show-cal: true;
     in property <bool> show-note: false;
+    in-out property <float> screen-zoom: 1;
+    in property <bool> show-screen: true;
+    in property <string> screen-total: "0m";
+    in property <string> screen-note: "today so far";
+    in property <[ScreenDay]> screen-days;
+    in property <[ScreenApp]> screen-apps;
+    out property <length> screen-w: screen.width;
+    out property <length> screen-h: screen.height;
     in property <string> sec-text;
     in property <string> ampm-text;
     in property <string> cal-title;
@@ -1181,6 +1191,155 @@ export component AppWindow inherits Window {
                     font-size: 12.5px;
                     font-weight: c.today ? 500 : 400;
                     color: c.today ? T.on-accent : c.dim ? #f3e9e030 : T.ink;
+                }
+            }
+        }
+
+        screen := Card {
+            base-w: 300px;
+            base-h: 354px;
+            zoom <=> root.screen-zoom;
+            max-zoom: root.max-zoom;
+            shown: root.mode == "screen" && root.arrived;
+            drag-begin => { root.drag-begin(); }
+            drag-move(x, y) => { root.drag-move(x, y); }
+            drag-end => { root.drag-end(); }
+            resize-begin => { root.resize-begin(); }
+            resize-step => { root.resize-step(); }
+            resized => { root.resize-end(); }
+            order: 3;
+            Head { text: "~/screen-time"; }
+            for k in [4, 3, 2, 1]: Text {
+                x: 20px + k * 0.7px;
+                y: 34px + k * 0.9px;
+                text: root.screen-total;
+                font-family: T.display;
+                font-size: 66px;
+                color: T.accent.mix(#120102, 0.58 - k * 0.09);
+            }
+            Text {
+                x: 20px;
+                y: 34px;
+                text: root.screen-total;
+                font-family: T.display;
+                font-size: 66px;
+                color: T.metal;
+            }
+            Text {
+                x: 22px;
+                y: 120px;
+                width: 256px;
+                text: root.screen-note;
+                font-family: T.mono;
+                font-size: 11px;
+                color: T.muted;
+                overflow: elide;
+            }
+            // the last seven days, today on the right
+            for d[i] in root.screen-days: Rectangle {
+                x: 22px + i * 37px;
+                y: 144px;
+                width: 34px;
+                height: 82px;
+                track := Rectangle {
+                    x: 7px;
+                    y: 0;
+                    width: 20px;
+                    height: 62px;
+                    border-radius: 7px;
+                    background: #00000060;
+                    border-width: 1px;
+                    border-color: #ffffff12;
+                    Rectangle {
+                        x: 0;
+                        y: parent.height - self.height;
+                        width: parent.width;
+                        height: d.frac > 0 ? max(9px, parent.height * d.frac) : 0px;
+                        border-radius: 7px;
+                        background: d.today ? T.metal
+                            : @linear-gradient(180deg, T.accent.with-alpha(0.55) 0%, T.accent.with-alpha(0.22) 100%);
+                    }
+                }
+                Text {
+                    x: 0;
+                    y: 66px;
+                    width: parent.width;
+                    horizontal-alignment: center;
+                    text: d.label;
+                    font-family: T.mono;
+                    font-size: 10px;
+                    font-weight: d.today ? 500 : 400;
+                    color: d.today ? T.accent : T.dim;
+                }
+            }
+            Rectangle {
+                x: 22px;
+                y: 236px;
+                width: 256px;
+                height: 1px;
+                background: #ffffff12;
+            }
+            if root.screen-apps.length == 0: Text {
+                x: 22px;
+                y: 246px;
+                width: 256px;
+                height: 90px;
+                text: "your top apps today\nshow up here.";
+                font-family: T.mono;
+                font-size: 12px;
+                color: T.dim;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            for r[i] in root.screen-apps: Rectangle {
+                x: 22px;
+                y: 246px + i * 34px;
+                width: 256px;
+                height: 32px;
+                Tile {
+                    x: 0;
+                    y: 3px;
+                    size: 26px;
+                    app: r.app;
+                }
+                Text {
+                    x: 36px;
+                    y: 1px;
+                    width: 156px;
+                    height: 18px;
+                    vertical-alignment: center;
+                    text: r.app.name;
+                    color: T.ink;
+                    font-family: T.ui;
+                    font-size: 12.5px;
+                    font-weight: 500;
+                    overflow: elide;
+                }
+                Text {
+                    x: parent.width - self.width;
+                    y: 1px;
+                    height: 18px;
+                    vertical-alignment: center;
+                    text: r.time;
+                    font-family: T.mono;
+                    font-size: 10.5px;
+                    color: T.muted;
+                }
+                Rectangle {
+                    x: 36px;
+                    y: 22px;
+                    width: parent.width - 36px;
+                    height: 5px;
+                    border-radius: 2.5px;
+                    background: #00000070;
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: max(5px, parent.width * r.frac);
+                        height: 5px;
+                        border-radius: 2.5px;
+                        background: T.metal;
+                    }
                 }
             }
         }
@@ -1979,6 +2138,11 @@ export component AppWindow inherits Window {
                             text: "Calendar";
                             on: root.show-cal;
                             flip => { root.toggle-widget("cal"); }
+                        }
+                        ToggleRow {
+                            text: "Screen time";
+                            on: root.show-screen;
+                            flip => { root.toggle-widget("screen"); }
                         }
                         ToggleRow {
                             text: "Favorites";

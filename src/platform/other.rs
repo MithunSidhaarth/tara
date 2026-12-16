@@ -67,6 +67,9 @@ pub fn launch(id: &str) {
 pub fn single_instance() -> bool {
     true
 }
+pub fn activity() -> super::Activity {
+    super::Activity::Active(Some("Google Chrome".into()))
+}
 pub fn system_scale() -> f32 {
     1.0
 }

@@ -6,6 +6,7 @@ mod config;
 mod icons;
 mod layout;
 mod platform;
+mod screentime;
 mod search;
 
 use config::Config;
@@ -43,6 +44,7 @@ struct State {
     cal_offset: i32,
     /// kept alive so rows can be updated in place while the list is on screen
     groups: Rc<VecModel<GroupRow>>,
+    screen: screentime::Log,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -179,7 +181,9 @@ fn main() -> Result<(), slint::PlatformError> {
         opened_at: Instant::now(),
         cal_offset: 0,
         groups,
+        screen: screentime::Log::load(),
     }));
+    track_screen_time(&w, &state);
 
     // App list, icons and Windows' own usage history, off the UI thread.
     {
@@ -305,6 +309,104 @@ fn adopt_windows(w: &Wins) {
         if w.is_shown(id) {
             platform::adopt(native_handle(ui), id != "overlay");
         }
+    }
+}
+
+// ---------------- screen time ----------------
+
+/// Every few seconds: if the user is at the computer, add the time to today.
+fn track_screen_time(w: &Ui, state: &Shared) {
+    show_screen_time(w, state);
+    let weak = Rc::downgrade(w);
+    let state = state.clone();
+    let last = Cell::new(Instant::now());
+    let unsaved = Cell::new(0u64);
+    let t = slint::Timer::default();
+    t.start(slint::TimerMode::Repeated, Duration::from_secs(5), move || {
+        let Some(w) = weak.upgrade() else { return };
+        let now = Instant::now();
+        // capped, because after sleep or hibernate the gap can be hours
+        let secs = now.duration_since(last.replace(now)).as_secs_f32().round().min(6.0) as u64;
+        if let platform::Activity::Active(app) = platform::activity() {
+            let mut s = state.borrow_mut();
+            s.screen.add(chrono::Local::now().date_naive(), secs, app.as_deref());
+            unsaved.set(unsaved.get() + secs);
+            if unsaved.get() >= 30 {
+                s.screen.save();
+                unsaved.set(0);
+            }
+        }
+        show_screen_time(&w, &state);
+    });
+    std::mem::forget(t);
+}
+
+/// An app from the screen time log, with its icon if it is one of the scanned apps.
+fn screen_app(s: &State, name: &str) -> AppItem {
+    let lower = name.to_lowercase();
+    let exact = s.apps.iter().enumerate().find(|(_, a)| a.name.to_lowercase() == lower);
+    let found = exact.or_else(|| {
+        s.apps.iter().enumerate().find(|(_, a)| {
+            let n = a.name.to_lowercase();
+            n.len() >= 4 && lower.len() >= 4 && (lower.contains(&n) || n.contains(&lower))
+        })
+    });
+    match found {
+        Some((i, a)) => AppItem { name: name.into(), ..item(&s.cfg, i, a) },
+        None => {
+            let [r, g, b] = icons::tint_from_name(name);
+            AppItem { name: name.into(), tint: slint::Color::from_rgb_u8(r, g, b), id: -1, ..Default::default() }
+        }
+    }
+}
+
+fn same<X: Clone + PartialEq + 'static>(have: &ModelRc<X>, want: &[X]) -> bool {
+    have.row_count() == want.len() && have.iter().eq(want.iter().cloned())
+}
+
+/// Puts the numbers on the widget. Only touches what changed, so it redraws about once a minute.
+fn show_screen_time(w: &Wins, state: &Shared) {
+    use chrono::Datelike;
+    let today = chrono::Local::now().date_naive();
+    let (total, note, days, apps) = {
+        let s = state.borrow();
+        let week = s.screen.week(today);
+        let most = week.iter().map(|d| d.1).max().unwrap_or(0).max(3600);
+        let step = |x: f32| (x * 50.0).round() / 50.0;
+        let days: Vec<ScreenDay> = week
+            .iter()
+            .map(|(d, secs)| ScreenDay {
+                label: ["m", "t", "w", "t", "f", "s", "s"][d.weekday().num_days_from_monday() as usize].into(),
+                frac: step(*secs as f32 / most as f32),
+                today: *d == today,
+            })
+            .collect();
+        let top = s.screen.top(today, 3);
+        let longest = top.first().map_or(1, |t| t.1).max(1);
+        let apps: Vec<ScreenApp> = top
+            .iter()
+            .map(|(name, secs)| ScreenApp {
+                app: screen_app(&s, name),
+                time: screentime::pretty(*secs).into(),
+                frac: step(*secs as f32 / longest as f32),
+            })
+            .collect();
+        let now = s.screen.total(today);
+        let before = s.screen.total(today.pred_opt().unwrap_or(today));
+        (screentime::pretty(now), screentime::compared(now, before), days, apps)
+    };
+    let ui = w.of("screen");
+    if ui.get_screen_total() != total.as_str() {
+        ui.set_screen_total(total.into());
+    }
+    if ui.get_screen_note() != note.as_str() {
+        ui.set_screen_note(note.into());
+    }
+    if !same(&ui.get_screen_days(), &days) {
+        ui.set_screen_days(model(days));
+    }
+    if !same(&ui.get_screen_apps(), &apps) {
+        ui.set_screen_apps(model(apps));
     }
 }
 
@@ -490,7 +592,7 @@ fn save_soon(state: &Shared) {
 // ---------------- widgets on the desktop ----------------
 
 /// In the order they claim their spot.
-const WIDGETS: [&str; 6] = ["find", "clock", "favs", "used", "cal", "note"];
+const WIDGETS: [&str; 7] = ["find", "clock", "favs", "used", "cal", "screen", "note"];
 
 fn visible(cfg: &Config, id: &str) -> bool {
     id == "find" || !cfg.widgets_off.iter().any(|w| w == id)
@@ -508,6 +610,7 @@ fn show_widgets(w: &Wins, state: &Shared) {
     ui.set_show_clock(visible(&cfg, "clock"));
     ui.set_show_favs(visible(&cfg, "favs"));
     ui.set_show_used(visible(&cfg, "used"));
+    ui.set_show_screen(visible(&cfg, "screen"));
 }
 
 /// The work area in logical pixels.
@@ -524,6 +627,7 @@ fn size_of(w: &Wins, id: &str) -> (f32, f32) {
         "favs" => (ui.get_favs_w(), ui.get_favs_h()),
         "used" => (ui.get_used_w(), ui.get_used_h()),
         "cal" => (ui.get_cal_w(), ui.get_cal_h()),
+        "screen" => (ui.get_screen_w(), ui.get_screen_h()),
         "note" => (ui.get_note_w(), ui.get_note_h()),
         _ => (ui.get_find_w(), ui.get_find_h()),
     }
@@ -561,6 +665,7 @@ fn zoom_of(w: &Wins, id: &str) -> f32 {
         "favs" => ui.get_favs_zoom(),
         "used" => ui.get_used_zoom(),
         "cal" => ui.get_cal_zoom(),
+        "screen" => ui.get_screen_zoom(),
         "note" => ui.get_note_zoom(),
         _ => ui.get_find_zoom(),
     }
@@ -574,6 +679,7 @@ fn set_zoom(w: &Wins, id: &str, z: f32) {
         "favs" => ui.set_favs_zoom(z),
         "used" => ui.set_used_zoom(z),
         "cal" => ui.set_cal_zoom(z),
+        "screen" => ui.set_screen_zoom(z),
         "note" => ui.set_note_zoom(z),
         _ => ui.set_find_zoom(z),
     }
@@ -609,6 +715,15 @@ fn place_widgets(w: &Wins, state: &Shared) {
                     "clock" => (m, m),
                     "favs" => (sw - m - r.w, m),
                     "cal" => (m, m + clock.h + 16.0),
+                    "screen" => {
+                        let cal = rect_of(w, "cal");
+                        let below = if visible(&cfg, "cal") { cal.y + cal.h + 16.0 } else { m + clock.h + 16.0 };
+                        if below + r.h <= sh - 8.0 {
+                            (m, below)
+                        } else {
+                            (m + clock.w + 16.0, m)
+                        }
+                    }
                     "note" => (m + clock.w + 16.0, m),
                     _ => {
                         let right = if visible(&cfg, "favs") { m + favs.h + 16.0 } else { m };
@@ -727,6 +842,7 @@ fn ingest(w: &Ui, state: &Shared, found: Vec<ScannedApp>, uses: HashMap<String, 
         s.scanned = true;
     }
     refresh(w, state);
+    show_screen_time(w, state);
     place_widgets(w, state);
 }
 
@@ -1300,6 +1416,7 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
     });
     on!(on_quit, |w, st| {
         st.borrow().cfg.save();
+        st.borrow().screen.save();
         let _ = slint::quit_event_loop();
     });
 }
