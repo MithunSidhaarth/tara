@@ -3,17 +3,26 @@
 //! Apps come from the same virtual folder the Start menu uses (shell:AppsFolder),
 //! which covers classic programs and Store/MSIX apps in one pass.
 
-use super::{is_junk, IconPixels, RawApp};
+use super::{is_junk, Activity, IconPixels, RawApp};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{c_void, CStr};
 
 use windows::core::{w, Interface, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    GetLastError, ERROR_ALREADY_EXISTS, ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE,
-    WPARAM,
+    CloseHandle, GetLastError, BOOL, ERROR_ALREADY_EXISTS, ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE, HWND, LPARAM, LRESULT,
+    POINT, RECT, SIZE, WPARAM,
 };
-use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
+use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+use windows::Win32::System::SystemInformation::GetTickCount;
+use windows::Win32::System::Threading::{
+    CreateMutexW, GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows::Win32::UI::Shell::{
+    SHQueryUserNotificationState, QUNS_ACCEPTS_NOTIFICATIONS, QUNS_BUSY, QUNS_NOT_PRESENT, QUNS_PRESENTATION_MODE,
+    QUNS_RUNNING_D3D_FULL_SCREEN,
+};
 use windows::Win32::System::Registry::{RegCloseKey, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ};
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
@@ -26,7 +35,7 @@ use windows::Win32::UI::HiDpi::{
     GetDpiForSystem, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, ReleaseCapture, MOD_ALT, MOD_NOREPEAT, MOD_SHIFT, VK_SPACE,
+    GetLastInputInfo, RegisterHotKey, ReleaseCapture, LASTINPUTINFO, MOD_ALT, MOD_NOREPEAT, MOD_SHIFT, VK_SPACE,
 };
 use windows::Win32::UI::Shell::{
     BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, IShellItemImageFactory,
@@ -34,7 +43,7 @@ use windows::Win32::UI::Shell::{
     SIGDN_PARENTRELATIVEPARSING, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, DefWindowProcW, FindWindowExW, FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow,
+    CallWindowProcW, DefWindowProcW, EnumChildWindows, FindWindowExW, FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow,
     GetMessageW, GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, GWLP_WNDPROC, GWL_EXSTYLE, GWL_STYLE,
     GW_HWNDPREV, HTCAPTION, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, MSG, SM_CXSCREEN, SM_CYSCREEN,
@@ -482,7 +491,12 @@ pub fn keep_on_desktop() {
     unsafe {
         let Some(desk) = desktop_window() else { return };
         let front = GetForegroundWindow();
-        let on_desktop = front.is_invalid() || front == desk || matches!(class_of(front).as_str(), "WorkerW" | "Progman");
+        // No app has the focus: it's the desktop, the taskbar, or one of our own windows.
+        // (After using the search bar, it is the search bar that still has it.)
+        let no_app = front.is_invalid()
+            || front == desk
+            || is_ours(front)
+            || matches!(class_of(front).as_str(), "WorkerW" | "Progman" | "Shell_TrayWnd");
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
         for (raw, win) in widgets {
             let h = hwnd(raw);
@@ -490,13 +504,13 @@ pub fn keep_on_desktop() {
                 continue;
             }
             if win.raised {
-                if !on_desktop && !is_ours(front) {
+                if !no_app {
                     let _ = SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
                     update(raw, |w| w.raised = false);
                     pin(h);
                 }
             } else if is_above(desk, h) {
-                if on_desktop {
+                if no_app {
                     update(raw, |w| w.raised = true);
                     let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
                 } else {
@@ -538,15 +552,141 @@ pub fn disable_vsync(get_proc_address: &dyn Fn(&CStr) -> *const c_void) {
     }
 }
 
+// ---------------- screen time ----------------
+
+/// No keyboard or mouse for this long, with nothing full-screen, means the user stepped away.
+const AWAY_AFTER_MS: u32 = 3 * 60 * 1000;
+
+pub fn activity() -> Activity {
+    unsafe {
+        let shell = SHQueryUserNotificationState().unwrap_or(QUNS_ACCEPTS_NOTIFICATIONS);
+        if shell == QUNS_NOT_PRESENT {
+            return Activity::Away; // locked, or the screensaver is on
+        }
+        // a film or a lecture in full screen counts, even with no input
+        let full_screen = shell == QUNS_BUSY || shell == QUNS_RUNNING_D3D_FULL_SCREEN || shell == QUNS_PRESENTATION_MODE;
+        let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        if !full_screen && GetLastInputInfo(&mut last).as_bool() && GetTickCount().wrapping_sub(last.dwTime) > AWAY_AFTER_MS {
+            return Activity::Away;
+        }
+        let front = GetForegroundWindow();
+        if front.is_invalid() || is_ours(front) || matches!(class_of(front).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
+            return Activity::Active(None);
+        }
+        let Some(mut path) = exe_of(front) else { return Activity::Active(None) };
+        if file_name(&path) == "applicationframehost.exe" {
+            // Store apps live inside a shared frame; the app itself owns a window inside it
+            match hosted_exe(front) {
+                Some(inner) => path = inner,
+                None => return Activity::Active(None),
+            }
+        }
+        match file_name(&path).as_str() {
+            "lockapp.exe" | "logonui.exe" => Activity::Away,
+            "searchhost.exe" | "searchapp.exe" | "shellexperiencehost.exe" | "startmenuexperiencehost.exe" | "textinputhost.exe" => {
+                Activity::Active(None)
+            }
+            "explorer.exe" => Activity::Active(Some("File Explorer".into())),
+            _ => Activity::Active(Some(app_name(&path))),
+        }
+    }
+}
+
+fn file_name(path: &str) -> String {
+    path.rsplit('\\').next().unwrap_or(path).to_lowercase()
+}
+
+unsafe fn exe_of(h: HWND) -> Option<String> {
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(h, Some(&mut pid));
+    if pid == 0 {
+        return None;
+    }
+    let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    let found = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
+    let _ = CloseHandle(process);
+    found.ok()?;
+    Some(String::from_utf16_lossy(&buf[..len as usize]))
+}
+
+unsafe fn hosted_exe(frame: HWND) -> Option<String> {
+    unsafe extern "system" fn look(child: HWND, out: LPARAM) -> BOOL {
+        let out = &mut *(out.0 as *mut Option<String>);
+        if let Some(path) = exe_of(child) {
+            if file_name(&path) != "applicationframehost.exe" {
+                *out = Some(path);
+                return false.into();
+            }
+        }
+        true.into()
+    }
+    let mut out: Option<String> = None;
+    let _ = EnumChildWindows(frame, Some(look), LPARAM(&mut out as *mut Option<String> as isize));
+    out
+}
+
+/// What the program calls itself ("Google Chrome"), or its file name if it doesn't say.
+fn app_name(path: &str) -> String {
+    thread_local! {
+        static NAMES: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+    }
+    if let Some(name) = NAMES.with(|m| m.borrow().get(path).cloned()) {
+        return name;
+    }
+    let name = unsafe { file_description(path) }.unwrap_or_else(|| {
+        let file = path.rsplit('\\').next().unwrap_or(path);
+        file.strip_suffix(".exe").unwrap_or(file).to_string()
+    });
+    NAMES.with(|m| m.borrow_mut().insert(path.to_string(), name.clone()));
+    name
+}
+
+unsafe fn file_description(path: &str) -> Option<String> {
+    let file = HSTRING::from(path);
+    let size = GetFileVersionInfoSizeW(&file, None);
+    if size == 0 {
+        return None;
+    }
+    let mut data = vec![0u16; size as usize / 2 + 1];
+    GetFileVersionInfoW(&file, 0, size, data.as_mut_ptr().cast()).ok()?;
+    let block = data.as_ptr() as *const c_void;
+    let mut p: *mut c_void = std::ptr::null_mut();
+    let mut len = 0u32;
+    let mut langs: Vec<(u16, u16)> = Vec::new();
+    if VerQueryValueW(block, w!("\\VarFileInfo\\Translation"), &mut p, &mut len).as_bool() && !p.is_null() {
+        let words = std::slice::from_raw_parts(p as *const u16, len as usize / 2);
+        langs = words.chunks_exact(2).map(|c| (c[0], c[1])).collect();
+    }
+    langs.extend([(0x0409, 0x04b0), (0x0409, 0x04e4), (0x0000, 0x04b0)]);
+    for (lang, page) in langs {
+        let key = HSTRING::from(format!("\\StringFileInfo\\{lang:04x}{page:04x}\\FileDescription"));
+        len = 0;
+        if VerQueryValueW(block, &key, &mut p, &mut len).as_bool() && !p.is_null() && len > 0 {
+            let text = String::from_utf16_lossy(std::slice::from_raw_parts(p as *const u16, len as usize));
+            let text = text.trim_end_matches('\0').trim();
+            if !text.is_empty() {
+                return Some(text.to_string());
+            }
+        }
+    }
+    None
+}
+
 pub fn is_foreground(raw: isize) -> bool {
     raw != 0 && unsafe { GetForegroundWindow() } == hwnd(raw)
 }
 
 pub fn bring_front(raw: isize) {
     let h = hwnd(raw);
+    // while "Show desktop" has the widgets on top, the drawer has to stay on top of them
+    let raised = WINS.with(|m| m.borrow().values().any(|w| w.raised));
     unsafe {
         let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-        let _ = SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        if !raised {
+            let _ = SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        }
         let _ = SetForegroundWindow(h);
     }
 }

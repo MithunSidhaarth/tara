@@ -17,6 +17,15 @@ pub struct RawApp {
     pub icon: Option<IconPixels>,
 }
 
+/// What the user is doing right now, as far as screen time is concerned.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub enum Activity {
+    /// Locked, or no keyboard or mouse for a while.
+    Away,
+    /// At the computer. Holds the name of the app in front, when there is one.
+    Active(Option<String>),
+}
+
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
