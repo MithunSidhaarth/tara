@@ -102,6 +102,10 @@ function RightClick($x, $y) {
 function Type-Keys($text) {
   foreach ($ch in $text.ToUpper().ToCharArray()) { Key ([byte][char]$ch); Start-Sleep -Milliseconds 250 }
 }
+function Front {
+  $h = [W]::GetForegroundWindow()
+  Say ("  foreground: {0} '{1}'" -f [W]::Cls($h), [W]::Txt($h))
+}
 function Click($x, $y) {
   [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400
   [W]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 120
@@ -239,17 +243,32 @@ Shot '06-drawer-closed'
 [W]::keybd_event(0x44, 0, 2, [IntPtr]::Zero)
 [W]::keybd_event(0x5B, 0, 2, [IntPtr]::Zero)
 Start-Sleep 5
+Say 'windows after Win+D:'; Front; Windows-Of $proc.Id
 Shot '07-show-desktop'
+Key 0x20 -alt
+Start-Sleep 6
+Shot '07b-drawer-on-show-desktop'
+Key 0x1B
+Start-Sleep 4
 
 $np = Start-Process notepad -PassThru
 Start-Sleep 6
 Say 'windows with notepad open:'; Windows-Of $proc.Id
 Shot '08-notepad-over'
+# stay in notepad for a while, moving the mouse now and then, and see if it gets counted
+for ($i = 0; $i -lt 17; $i++) {
+  [W]::SetCursorPos(500 + $i * 9, 400) | Out-Null
+  [W]::mouse_event(1, 0, 0, 0, [IntPtr]::Zero)
+  Start-Sleep 5
+}
+Front
+Say ('screentime: ' + (Get-Content "$env:APPDATA\Tara\screentime.json" -Raw))
 [W]::keybd_event(0x5B, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 100
 [W]::keybd_event(0x44, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 100
 [W]::keybd_event(0x44, 0, 2, [IntPtr]::Zero)
 [W]::keybd_event(0x5B, 0, 2, [IntPtr]::Zero)
 Start-Sleep 5
+Say 'windows after Win+D over notepad:'; Front; Windows-Of $proc.Id
 Shot '09-show-desktop-over-notepad'
 
 Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue
