@@ -173,25 +173,29 @@ component AppCell inherits Rectangle {
 
 // A pane of smoked glass. Drag it by any empty part; drag its bottom-right corner to resize it.
 component Card inherits Rectangle {
-    in-out property <length> px;
-    in-out property <length> py;
     in-out property <float> zoom: 1;
+    in property <float> max-zoom: 1.6;
     in property <length> base-w;
     in property <length> base-h;
-    in property <length> screen-w;
-    in property <length> screen-h;
     in property <bool> shown: true;
     in property <int> order: 0;
     out property <bool> dragging: false;
     out property <bool> resizing: false;
     callback tapped();
-    callback dropped();
+    callback drag-begin();
+    callback drag-move(length, length);
+    callback drag-end();
+    callback resize-begin();
+    callback resize-step();
     callback resized();
+    property <float> start-zoom;
+    property <length> start-x;
     property <bool> hot: drag.has-hover || dragging || resizing || grip.has-hover;
+    // the card fills its own window
+    x: 0;
+    y: 0;
     width: base-w * zoom;
     height: base-h * zoom;
-    x: px;
-    y: py + (shown ? 0px : 14px);
     border-radius: T.radius * zoom;
     background: T.card;
     border-width: 1px;
@@ -199,7 +203,6 @@ component Card inherits Rectangle {
     opacity: shown ? 1 : 0;
     visible: self.opacity > 0.01;
     animate opacity { duration: T.d; delay: shown ? T.step * order : 0ms; easing: ease-out; }
-    animate x, y { duration: dragging || resizing ? 0ms : T.d; easing: ease-out-quint; }
     Rectangle {
         x: 0;
         y: 0;
@@ -237,10 +240,10 @@ component Card inherits Rectangle {
                 if (self.pressed && !T.locked) {
                     if (!root.dragging && (abs((self.mouse-x - self.pressed-x) / 1px) > 4 || abs((self.mouse-y - self.pressed-y) / 1px) > 4)) {
                         root.dragging = true;
+                        root.drag-begin();
                     }
                     if (root.dragging) {
-                        root.px = clamp(root.px + (self.mouse-x - self.pressed-x) * root.zoom, 0px, max(0px, root.screen-w - root.width));
-                        root.py = clamp(root.py + (self.mouse-y - self.pressed-y) * root.zoom, 0px, max(0px, root.screen-h - root.height));
+                        root.drag-move((self.mouse-x - self.pressed-x) * root.zoom, (self.mouse-y - self.pressed-y) * root.zoom);
                     }
                 }
             }
@@ -248,7 +251,7 @@ component Card inherits Rectangle {
                 if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
                     if (root.dragging) {
                         root.dragging = false;
-                        root.dropped();
+                        root.drag-end();
                     } else if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left && self.has-hover) {
                         root.tapped();
                     }
@@ -276,9 +279,15 @@ component Card inherits Rectangle {
         mouse-cursor: T.locked ? MouseCursor.default : MouseCursor.nwse-resize;
         moved => {
             if (self.pressed) {
-                root.resizing = true;
-                root.zoom = clamp(root.zoom + (self.mouse-x - self.pressed-x) / root.base-w, 0.7,
-                    max(0.7, min(1.6, min((root.screen-w - root.px) / root.base-w, (root.screen-h - root.py) / root.base-h))));
+                if (!root.resizing) {
+                    root.resizing = true;
+                    root.start-zoom = root.zoom;
+                    root.start-x = self.absolute-position.x + self.pressed-x;
+                    root.resize-begin();
+                }
+                root.zoom = clamp(root.start-zoom + (self.absolute-position.x + self.mouse-x - root.start-x) / root.base-w,
+                    0.7, max(0.7, root.max-zoom));
+                root.resize-step();
             }
         }
         pointer-event(e) => {
@@ -612,12 +621,17 @@ component MenuRow inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
-    title: "Tara";
+    title: root.mode == "overlay" ? "Tara" : "Tara " + root.mode;
     no-frame: true;
     background: transparent;
     default-font-family: "Host Grotesk";
     icon: @image-url("../assets/tara-256.png");
     forward-focus: keys;
+
+    // Which window this is: "overlay" (drawer, menu, intro) or the id of the one widget it shows.
+    in property <string> mode: "overlay";
+    in property <bool> arrived: true;
+    in property <float> max-zoom: 1.6;
 
     // ---------- data from Rust ----------
     in property <[AppItem]> favorites;
@@ -643,18 +657,6 @@ export component AppWindow inherits Window {
     in property <bool> show-favs: true;
     in property <bool> show-used: true;
 
-    in-out property <length> clock-x;
-    in-out property <length> clock-y;
-    in-out property <length> favs-x;
-    in-out property <length> favs-y;
-    in-out property <length> used-x;
-    in-out property <length> used-y;
-    in-out property <length> find-x;
-    in-out property <length> find-y;
-    in-out property <length> cal-x;
-    in-out property <length> cal-y;
-    in-out property <length> note-x;
-    in-out property <length> note-y;
     in-out property <float> clock-zoom: 1;
     in-out property <float> favs-zoom: 1;
     in-out property <float> used-zoom: 1;
@@ -691,14 +693,20 @@ export component AppWindow inherits Window {
     in-out property <int> intro: 3;
     in-out property <int> frame: 0;
 
-    // True while anything besides the resting widgets is on screen.
-    // On Windows the window is clipped to the widgets whenever this is false.
-    out property <bool> busy: drawer-open || drawer.visible || menu-open || intro < 3
-        || clock.dragging || favs.dragging || used.dragging || find.dragging || cal.dragging || note.dragging
-        || clock.resizing || favs.resizing || used.resizing || find.resizing || cal.resizing || note.resizing;
-    changed busy => { root.region-changed(); }
+    changed drawer-open => { root.overlay-changed(); }
+    changed menu-open => { root.overlay-changed(); }
+    changed intro => { root.intro-changed(); }
 
-    callback region-changed();
+    callback overlay-changed();
+    callback intro-changed();
+    callback drag-begin();
+    callback drag-move(length, length);
+    callback drag-end();
+    callback resize-begin();
+    callback resize-step();
+    callback resize-end();
+    callback menu-requested(int, length, length);
+    callback prefs-live();
     callback launch(int);
     callback query-edited(string);
     callback open-drawer(string);
@@ -715,8 +723,6 @@ export component AppWindow inherits Window {
     callback set-motion(int);
     callback toggle-widget(string);
     callback reset-widgets();
-    callback widget-dropped(string);
-    callback widget-resized(string);
     callback prefs-changed();
     callback cal-shift(int);
     callback note-edited(string);
@@ -724,9 +730,9 @@ export component AppWindow inherits Window {
     callback replay();
     callback quit();
 
-    property <AppItem> menu-app;
-    property <length> menu-x;
-    property <length> menu-y;
+    in-out property <AppItem> menu-app;
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
 
     property <length> dw: min(1040px, root.width - 32px);
     property <length> dh: min(640px, root.height - 32px);
@@ -746,10 +752,15 @@ export component AppWindow inherits Window {
         root.launch(id);
     }
     function open-menu(a: AppItem, x: length, y: length) {
-        root.menu-app = a;
-        root.menu-x = x;
-        root.menu-y = y;
-        root.menu-open = true;
+        if (root.mode == "overlay") {
+            root.menu-app = a;
+            root.menu-x = x;
+            root.menu-y = y;
+            root.menu-open = true;
+        } else {
+            // a widget's window is too small to hold a menu, so the overlay shows it
+            root.menu-requested(a.id, x, y);
+        }
     }
     function move-sel(n: int) {
         if (root.drawer-apps.length > 0) {
@@ -821,15 +832,16 @@ export component AppWindow inherits Window {
         clock := Card {
             base-w: 372px;
             base-h: 210px;
-            px <=> root.clock-x;
-            py <=> root.clock-y;
             zoom <=> root.clock-zoom;
-            screen-w: root.width;
-            screen-h: root.height;
-            shown: root.intro >= 2 && root.show-clock;
+            max-zoom: root.max-zoom;
+            shown: root.mode == "clock" && root.arrived;
+            drag-begin => { root.drag-begin(); }
+            drag-move(x, y) => { root.drag-move(x, y); }
+            drag-end => { root.drag-end(); }
+            resize-begin => { root.resize-begin(); }
+            resize-step => { root.resize-step(); }
+            resized => { root.resize-end(); }
             order: 1;
-            dropped => { root.widget-dropped("clock"); }
-            resized => { root.widget-resized("clock"); }
 
             // Neon
             if T.clock-style == 0: Rectangle {
@@ -973,15 +985,16 @@ export component AppWindow inherits Window {
         cal := Card {
             base-w: 300px;
             base-h: 300px;
-            px <=> root.cal-x;
-            py <=> root.cal-y;
             zoom <=> root.cal-zoom;
-            screen-w: root.width;
-            screen-h: root.height;
-            shown: root.intro >= 2 && root.show-cal;
+            max-zoom: root.max-zoom;
+            shown: root.mode == "cal" && root.arrived;
+            drag-begin => { root.drag-begin(); }
+            drag-move(x, y) => { root.drag-move(x, y); }
+            drag-end => { root.drag-end(); }
+            resize-begin => { root.resize-begin(); }
+            resize-step => { root.resize-step(); }
+            resized => { root.resize-end(); }
             order: 2;
-            dropped => { root.widget-dropped("cal"); }
-            resized => { root.widget-resized("cal"); }
             Head {
                 text: "~/" + root.cal-title;
                 sup: root.cal-year;
@@ -1046,15 +1059,16 @@ export component AppWindow inherits Window {
         favs := Card {
             base-w: 20px + T.fav-cols * 88px;
             base-h: 44px + max(1, ceil(root.favorites.length / T.fav-cols)) * 104px + 8px;
-            px <=> root.favs-x;
-            py <=> root.favs-y;
             zoom <=> root.favs-zoom;
-            screen-w: root.width;
-            screen-h: root.height;
-            shown: root.intro >= 2 && root.show-favs;
+            max-zoom: root.max-zoom;
+            shown: root.mode == "favs" && root.arrived;
+            drag-begin => { root.drag-begin(); }
+            drag-move(x, y) => { root.drag-move(x, y); }
+            drag-end => { root.drag-end(); }
+            resize-begin => { root.resize-begin(); }
+            resize-step => { root.resize-step(); }
+            resized => { root.resize-end(); }
             order: 3;
-            dropped => { root.widget-dropped("favs"); }
-            resized => { root.widget-resized("favs"); }
             Head {
                 text: "~/favorites";
                 sup: root.fav-count > 0 ? root.fav-count : "";
@@ -1101,15 +1115,16 @@ export component AppWindow inherits Window {
         used := Card {
             base-w: 372px;
             base-h: 44px + max(2, root.used-rows.length) * 46px + 10px;
-            px <=> root.used-x;
-            py <=> root.used-y;
             zoom <=> root.used-zoom;
-            screen-w: root.width;
-            screen-h: root.height;
-            shown: root.intro >= 2 && root.show-used;
+            max-zoom: root.max-zoom;
+            shown: root.mode == "used" && root.arrived;
+            drag-begin => { root.drag-begin(); }
+            drag-move(x, y) => { root.drag-move(x, y); }
+            drag-end => { root.drag-end(); }
+            resize-begin => { root.resize-begin(); }
+            resize-step => { root.resize-step(); }
+            resized => { root.resize-end(); }
             order: 4;
-            dropped => { root.widget-dropped("used"); }
-            resized => { root.widget-resized("used"); }
             Head { text: "~/most-used"; }
             if root.used-rows.length == 0: Text {
                 x: 22px;
@@ -1201,15 +1216,16 @@ export component AppWindow inherits Window {
         note := Card {
             base-w: 300px;
             base-h: 220px;
-            px <=> root.note-x;
-            py <=> root.note-y;
             zoom <=> root.note-zoom;
-            screen-w: root.width;
-            screen-h: root.height;
-            shown: root.intro >= 2 && root.show-note;
+            max-zoom: root.max-zoom;
+            shown: root.mode == "note" && root.arrived;
+            drag-begin => { root.drag-begin(); }
+            drag-move(x, y) => { root.drag-move(x, y); }
+            drag-end => { root.drag-end(); }
+            resize-begin => { root.resize-begin(); }
+            resize-step => { root.resize-step(); }
+            resized => { root.resize-end(); }
             order: 5;
-            dropped => { root.widget-dropped("note"); }
-            resized => { root.widget-resized("note"); }
             Head { text: "~/note"; }
             note-fl := Flickable {
                 x: 22px;
@@ -1255,15 +1271,16 @@ export component AppWindow inherits Window {
         find := Card {
             base-w: 460px;
             base-h: 58px;
-            px <=> root.find-x;
-            py <=> root.find-y;
             zoom <=> root.find-zoom;
-            screen-w: root.width;
-            screen-h: root.height;
-            shown: root.intro >= 2;
+            max-zoom: root.max-zoom;
+            shown: root.mode == "find" && root.arrived;
+            drag-begin => { root.drag-begin(); }
+            drag-move(x, y) => { root.drag-move(x, y); }
+            drag-end => { root.drag-end(); }
+            resize-begin => { root.resize-begin(); }
+            resize-step => { root.resize-step(); }
+            resized => { root.resize-end(); }
             order: 6;
-            dropped => { root.widget-dropped("find"); }
-            resized => { root.widget-resized("find"); }
             tapped => { root.open-drawer(""); }
             fp := Text {
                 x: 20px;
@@ -1313,7 +1330,7 @@ export component AppWindow inherits Window {
         Rectangle {
             background: #050102;
             opacity: root.drawer-open ? 0.58 : 0;
-            visible: self.opacity > 0.01;
+            visible: root.mode == "overlay" && self.opacity > 0.01;
             animate opacity { duration: T.d; easing: ease-out; }
             TouchArea {
                 clicked => { root.close-drawer(); }
@@ -1330,7 +1347,7 @@ export component AppWindow inherits Window {
             border-width: 1px;
             border-color: T.accent.with-alpha(0.42);
             opacity: root.drawer-open ? 1 : 0;
-            visible: self.opacity > 0.01;
+            visible: root.mode == "overlay" && self.opacity > 0.01;
             animate opacity { duration: T.d; easing: ease-out; }
             animate y { duration: T.d; easing: ease-out-quint; }
             TouchArea { }
@@ -1766,19 +1783,19 @@ export component AppWindow inherits Window {
                             value: T.accent.to-hsv().hue / 360;
                             fill: false;
                             track: @linear-gradient(90deg, #ff2424 0%, #ffff24 17%, #24ff24 33%, #24ffff 50%, #2424ff 67%, #ff24ff 83%, #ff2424 100%);
-                            moved-to(v) => { T.accent = hsv(min(v, 0.999) * 360, 0.86, 1); }
+                            moved-to(v) => { T.accent = hsv(min(v, 0.999) * 360, 0.86, 1); root.prefs-live(); }
                             released => { root.prefs-changed(); }
                         }
                         Label { text: "glass   " + round(T.glass * 100) + "%"; }
                         Slider {
                             value: (T.glass - 0.3) / 0.7;
-                            moved-to(v) => { T.glass = 0.3 + v * 0.7; }
+                            moved-to(v) => { T.glass = 0.3 + v * 0.7; root.prefs-live(); }
                             released => { root.prefs-changed(); }
                         }
                         Label { text: "corners   " + T.corners; }
                         Slider {
                             value: T.corners / 32;
-                            moved-to(v) => { T.corners = round(v * 32); }
+                            moved-to(v) => { T.corners = round(v * 32); root.prefs-live(); }
                             released => { root.prefs-changed(); }
                         }
                         ToggleRow {

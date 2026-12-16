@@ -67,12 +67,17 @@ pub fn launch(id: &str) {
 pub fn single_instance() -> bool {
     true
 }
-pub fn configure_window(_raw: isize) {}
-pub fn set_region(_raw: isize, _rects: Option<&[(i32, i32, i32, i32, i32)]>) {}
+pub fn system_scale() -> f32 {
+    1.0
+}
+pub fn adopt(_raw: isize, _pinned: bool) {}
+pub fn keep_on_desktop() {}
+pub fn start_drag(_raw: isize) -> bool {
+    false
+}
 pub fn is_foreground(_raw: isize) -> bool {
     true
 }
-pub fn send_back(_raw: isize) {}
 pub fn bring_front(_raw: isize) {}
 pub fn spawn_hotkey<F, G>(_on_press: F, _on_ready: G)
 where

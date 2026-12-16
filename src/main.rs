@@ -11,10 +11,9 @@ mod search;
 use config::Config;
 use layout::Rect;
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
 
 slint::include_modules!();
@@ -48,25 +47,60 @@ struct State {
 
 type Shared = Rc<RefCell<State>>;
 
-static HWND: AtomicIsize = AtomicIsize::new(0);
-
-thread_local! {
-    /// the window shape last handed to Windows, so it is only set when it changes
-    static REGION: RefCell<Option<Option<Vec<(i32, i32, i32, i32, i32)>>>> = const { RefCell::new(None) };
-    /// until this moment a widget may still be gliding, so the window stays whole
-    static HOLD: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+/// Every window Tara has. Each widget is its own small window, exactly the size of the
+/// widget, so using one only ever redraws that one. The overlay (app drawer, right-click
+/// menu, intro) covers the screen, so it is only shown while one of those is up.
+struct Wins {
+    overlay: AppWindow,
+    widgets: Vec<(&'static str, AppWindow)>,
+    /// where each widget is, in logical pixels from the top-left of the work area
+    spots: RefCell<HashMap<&'static str, (f32, f32)>>,
+    /// the windows that are showing right now
+    shown: RefCell<HashSet<&'static str>>,
+    /// true while Windows itself is moving the widget being dragged
+    native_drag: Cell<bool>,
 }
 
-/// Leaves the window unclipped while widgets animate to new spots, then clips it again.
-fn settle_region(ui: &AppWindow) {
-    HOLD.with(|h| h.set(Some(Instant::now() + Duration::from_millis(450))));
-    apply_region(ui);
-    let weak = ui.as_weak();
-    slint::Timer::single_shot(Duration::from_millis(470), move || {
-        if let Some(ui) = weak.upgrade() {
-            apply_region(&ui);
+type Ui = Rc<Wins>;
+
+impl Wins {
+    /// The window of a widget, or the overlay for "overlay".
+    fn of(&self, id: &str) -> &AppWindow {
+        self.widgets.iter().find(|(w, _)| *w == id).map_or(&self.overlay, |(_, ui)| ui)
+    }
+
+    fn all(&self) -> Vec<(&'static str, &AppWindow)> {
+        let mut v = vec![("overlay", &self.overlay)];
+        v.extend(self.widgets.iter().map(|(id, ui)| (*id, ui)));
+        v
+    }
+
+    fn is_shown(&self, id: &str) -> bool {
+        self.shown.borrow().contains(id)
+    }
+
+    fn set_shown(&self, id: &'static str, on: bool) {
+        if on == self.is_shown(id) {
+            return;
         }
-    });
+        let ui = self.of(id);
+        let done = if on { ui.show() } else { ui.hide() };
+        if done.is_ok() {
+            if on {
+                self.shown.borrow_mut().insert(id);
+            } else {
+                self.shown.borrow_mut().remove(id);
+            }
+        }
+    }
+
+    /// Display scaling. Known exactly once a window exists, estimated until then.
+    fn scale(&self) -> f32 {
+        match self.widgets.iter().find(|(_, ui)| native_handle(ui) != 0) {
+            Some((_, ui)) => ui.window().scale_factor(),
+            None => platform::system_scale(),
+        }
+    }
 }
 
 struct ScannedApp {
@@ -77,6 +111,22 @@ struct ScannedApp {
     icon: Option<SharedPixelBuffer<Rgba8Pixel>>,
 }
 
+fn new_window(mode: &str) -> Result<AppWindow, slint::PlatformError> {
+    let ui = AppWindow::new()?;
+    ui.set_mode(mode.into());
+    // Windows composites these windows itself. Waiting for vsync on top of that makes
+    // several windows queue behind each other.
+    #[cfg(windows)]
+    {
+        let _ = ui.window().set_rendering_notifier(|state, api| {
+            if let (slint::RenderingState::RenderingSetup, slint::GraphicsAPI::NativeOpenGL { get_proc_address }) = (state, api) {
+                platform::disable_vsync(*get_proc_address);
+            }
+        });
+    }
+    Ok(ui)
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     platform::init_process();
     if !platform::single_instance() {
@@ -85,27 +135,47 @@ fn main() -> Result<(), slint::PlatformError> {
     let cfg = Config::load();
 
     // OpenGL: the renderer that gives per-pixel transparency on Windows.
-    let _ = slint::BackendSelector::new().renderer_name("femtovg".into()).select();
+    let selector = slint::BackendSelector::new().renderer_name("femtovg".into());
+    #[cfg(windows)]
+    let selector = selector.with_winit_window_attributes_hook(|attrs| {
+        use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
+        attrs.with_skip_taskbar(true).with_undecorated_shadow(false)
+    });
+    let _ = selector.select();
 
-    let ui = AppWindow::new()?;
-    let area = platform::work_area();
-    apply_prefs(&ui, &cfg);
-    ui.set_name_text(cfg.prompt_name.clone().into());
-    ui.set_note_text(cfg.note.clone().into());
-    ui.window().set_position(slint::PhysicalPosition::new(area.0, area.1));
-    ui.window().set_size(slint::PhysicalSize::new(area.2, area.3));
-    if cfg.welcome && cfg.motion != 2 {
-        ui.set_intro(1);
+    let mut widgets = Vec::new();
+    for id in WIDGETS {
+        widgets.push((id, new_window(id)?));
+    }
+    let w: Ui = Rc::new(Wins {
+        overlay: new_window("overlay")?,
+        widgets,
+        spots: RefCell::new(HashMap::new()),
+        shown: RefCell::new(HashSet::new()),
+        native_drag: Cell::new(false),
+    });
+
+    for (_, ui) in w.all() {
+        apply_prefs(ui, &cfg);
+    }
+    w.overlay.set_name_text(cfg.prompt_name.clone().into());
+    w.of("note").set_note_text(cfg.note.clone().into());
+    let intro = cfg.welcome && cfg.motion != 2;
+    if intro {
+        w.overlay.set_intro(1);
+        for (_, ui) in &w.widgets {
+            ui.set_arrived(false);
+        }
     }
 
     let groups: Rc<VecModel<GroupRow>> = Rc::new(VecModel::default());
-    ui.set_cz_groups(ModelRc::from(groups.clone()));
+    w.overlay.set_cz_groups(ModelRc::from(groups.clone()));
     let state: Shared = Rc::new(RefCell::new(State {
         apps: Vec::new(),
         cfg,
         scanned: false,
         tab: "all".into(),
-        area,
+        area: platform::work_area(),
         opened_at: Instant::now(),
         cal_offset: 0,
         groups,
@@ -113,7 +183,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // App list, icons and Windows' own usage history, off the UI thread.
     {
-        let weak = ui.as_weak();
+        let weak = Rc::downgrade(&w);
         let state = state.clone();
         let (tx, rx) = std::sync::mpsc::channel::<(Vec<ScannedApp>, HashMap<String, u32>)>();
         std::thread::spawn(move || {
@@ -135,76 +205,77 @@ fn main() -> Result<(), slint::PlatformError> {
         });
         poll(Duration::from_millis(60), move || {
             let Ok((found, uses)) = rx.try_recv() else { return false };
-            if let Some(ui) = weak.upgrade() {
-                ingest(&ui, &state, found, uses);
+            if let Some(w) = weak.upgrade() {
+                ingest(&w, &state, found, uses);
             }
             true
         });
     }
 
-    update_clock(&ui);
-    update_calendar(&ui, 0);
-    refresh(&ui, &state);
-    wire_callbacks(&ui, &state);
-    apply_widget_switches(&ui, &state);
+    update_clock(w.of("clock"));
+    update_calendar(w.of("cal"), 0);
+    refresh(&w, &state);
+    wire_callbacks(&w, &state);
+    place_widgets(&w, &state);
+    show_widgets(&w, &state);
+    if intro {
+        show_overlay(&w, &state);
+    }
 
     {
-        let weak = ui.as_weak();
+        let weak = Rc::downgrade(&w);
         let t = slint::Timer::default();
         let state = state.clone();
         t.start(slint::TimerMode::Repeated, Duration::from_millis(500), move || {
-            if let Some(ui) = weak.upgrade() {
-                housekeeping(&ui, &state);
+            if let Some(w) = weak.upgrade() {
+                housekeeping(&w, &state);
             }
         });
         std::mem::forget(t);
     }
 
-    // The native window appears a moment after show(); pin and shape it as soon as it does.
-    {
-        let weak = ui.as_weak();
+    // Native windows appear a moment after show(). Each one is made frameless and pinned
+    // to the desktop as soon as it does, and kept there through "Show desktop".
+    if cfg!(windows) {
+        let weak = Rc::downgrade(&w);
+        let t = slint::Timer::default();
         let state = state.clone();
-        poll(Duration::from_millis(50), move || {
-            let Some(ui) = weak.upgrade() else { return true };
-            if !cfg!(windows) {
-                place_widgets(&ui, &state);
-                return true;
+        let placed = Cell::new(false);
+        t.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
+            let Some(w) = weak.upgrade() else { return };
+            adopt_windows(&w);
+            if !placed.get() && w.widgets.iter().any(|(_, ui)| native_handle(ui) != 0) {
+                placed.set(true);
+                place_widgets(&w, &state); // again, now that the real display scale is known
             }
-            let h = native_handle(&ui);
-            if h == 0 {
-                return false;
-            }
-            HWND.store(h, Ordering::SeqCst);
-            platform::configure_window(h);
-            place_widgets(&ui, &state);
-            true
+            platform::keep_on_desktop();
         });
+        std::mem::forget(t);
     }
-    // Alt+F4 puts the drawer away. Quitting is in Settings, so Tara can't end up running invisibly.
-    {
-        let weak = ui.as_weak();
+
+    for (id, ui) in w.all() {
+        // Alt+F4 puts the drawer away. Quitting is in Settings, so Tara can't end up running invisibly.
+        let weak = Rc::downgrade(&w);
         ui.window().on_close_requested(move || {
-            if let Some(ui) = weak.upgrade() {
-                close_drawer(&ui);
+            if let (Some(w), "overlay") = (weak.upgrade(), id) {
+                close_drawer(&w);
             }
             slint::CloseRequestResponse::KeepWindowShown
         });
     }
     {
-        let weak = ui.as_weak();
-        let weak2 = ui.as_weak();
+        let weak = w.overlay.as_weak();
+        let find = w.of("find").as_weak();
         platform::spawn_hotkey(
             move || {
                 let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_open_drawer("toggle".into()));
             },
             move |label| {
-                let _ = weak2.upgrade_in_event_loop(move |ui| ui.set_hotkey_text(label.into()));
+                let _ = find.upgrade_in_event_loop(move |ui| ui.set_hotkey_text(label.into()));
             },
         );
     }
 
-    place_widgets(&ui, &state);
-    ui.show()?;
     slint::run_event_loop_until_quit()
 }
 
@@ -229,37 +300,85 @@ fn native_handle(ui: &AppWindow) -> isize {
     }
 }
 
+fn adopt_windows(w: &Wins) {
+    for (id, ui) in w.all() {
+        if w.is_shown(id) {
+            platform::adopt(native_handle(ui), id != "overlay");
+        }
+    }
+}
+
+// ---------------- the overlay: drawer, menu, intro ----------------
+
+fn fit_overlay(w: &Wins, state: &Shared) {
+    let (x, y, width, height) = state.borrow().area;
+    let win = w.overlay.window();
+    win.set_size(slint::PhysicalSize::new(width, height));
+    win.set_position(slint::PhysicalPosition::new(x, y));
+}
+
+fn show_overlay(w: &Ui, state: &Shared) {
+    fit_overlay(w, state);
+    state.borrow_mut().opened_at = Instant::now();
+    w.set_shown("overlay", true);
+    let weak = Rc::downgrade(w);
+    let mut tries = 0;
+    poll(Duration::from_millis(15), move || {
+        let Some(w) = weak.upgrade() else { return true };
+        if !w.is_shown("overlay") {
+            return true;
+        }
+        let h = native_handle(&w.overlay);
+        if h == 0 {
+            tries += 1;
+            return tries > 100;
+        }
+        platform::adopt(h, false);
+        platform::bring_front(h);
+        true
+    });
+}
+
+/// Takes the overlay off the screen once nothing on it is showing any more.
+fn hide_overlay_when_idle(w: &Ui) {
+    let weak = Rc::downgrade(w);
+    slint::Timer::single_shot(Duration::from_millis(450), move || {
+        let Some(w) = weak.upgrade() else { return };
+        let ui = &w.overlay;
+        if !ui.get_drawer_open() && !ui.get_menu_open() && ui.get_intro() >= 3 {
+            ui.set_query(SharedString::new());
+            w.set_shown("overlay", false);
+        }
+    });
+}
+
 /// Twice a second: the clock, taskbar or resolution changes, and closing the drawer
 /// when the user clicks into another app.
-fn housekeeping(ui: &AppWindow, state: &Shared) {
-    let day = ui.get_date_text();
-    update_clock(ui);
-    if ui.get_date_text() != day {
-        update_calendar(ui, state.borrow().cal_offset);
+fn housekeeping(w: &Ui, state: &Shared) {
+    let clock = w.of("clock");
+    let day = clock.get_date_text();
+    update_clock(clock);
+    if clock.get_date_text() != day {
+        let offset = state.borrow().cal_offset;
+        update_calendar(w.of("cal"), offset);
     }
     let area = platform::work_area();
     if state.borrow().area != area {
         state.borrow_mut().area = area;
-        ui.window().set_position(slint::PhysicalPosition::new(area.0, area.1));
-        ui.window().set_size(slint::PhysicalSize::new(area.2, area.3));
-        REGION.with(|r| *r.borrow_mut() = None);
-        let (weak, state) = (ui.as_weak(), state.clone());
-        slint::Timer::single_shot(Duration::from_millis(120), move || {
-            if let Some(ui) = weak.upgrade() {
-                place_widgets(&ui, &state);
-            }
-        });
+        place_widgets(w, state);
+        if w.is_shown("overlay") {
+            fit_overlay(w, state);
+        }
     }
-    let h = HWND.load(Ordering::SeqCst);
+    let ui = &w.overlay;
     let settled = state.borrow().opened_at.elapsed() > Duration::from_millis(900);
-    if !platform::is_foreground(h) {
-        if ui.get_drawer_open() && settled {
-            close_drawer(ui);
-        } else if ui.get_menu_open() && !ui.get_drawer_open() {
+    if w.is_shown("overlay") && settled && !platform::is_foreground(native_handle(ui)) {
+        if ui.get_drawer_open() {
+            close_drawer(w);
+        } else if ui.get_menu_open() {
             ui.set_menu_open(false);
         }
     }
-    apply_region(ui);
 }
 
 fn update_clock(ui: &AppWindow) {
@@ -377,53 +496,62 @@ fn visible(cfg: &Config, id: &str) -> bool {
     id == "find" || !cfg.widgets_off.iter().any(|w| w == id)
 }
 
-fn screen(ui: &AppWindow) -> (f32, f32) {
-    let s = ui.window().scale_factor().max(0.5);
-    let size = ui.window().size();
-    (size.width as f32 / s, size.height as f32 / s)
+/// Shows the widgets that are switched on and hides the rest.
+fn show_widgets(w: &Wins, state: &Shared) {
+    let cfg = state.borrow().cfg.clone();
+    for id in WIDGETS {
+        w.set_shown(id, visible(&cfg, id));
+    }
+    let ui = &w.overlay;
+    ui.set_show_cal(visible(&cfg, "cal"));
+    ui.set_show_note(visible(&cfg, "note"));
+    ui.set_show_clock(visible(&cfg, "clock"));
+    ui.set_show_favs(visible(&cfg, "favs"));
+    ui.set_show_used(visible(&cfg, "used"));
 }
 
-fn rect_of(ui: &AppWindow, id: &str) -> Rect {
+/// The work area in logical pixels.
+fn screen(w: &Wins, state: &Shared) -> (f32, f32) {
+    let s = w.scale().max(0.5);
+    let (_, _, width, height) = state.borrow().area;
+    (width as f32 / s, height as f32 / s)
+}
+
+fn size_of(w: &Wins, id: &str) -> (f32, f32) {
+    let ui = w.of(id);
     match id {
-        "clock" => Rect { x: ui.get_clock_x(), y: ui.get_clock_y(), w: ui.get_clock_w(), h: ui.get_clock_h() },
-        "favs" => Rect { x: ui.get_favs_x(), y: ui.get_favs_y(), w: ui.get_favs_w(), h: ui.get_favs_h() },
-        "used" => Rect { x: ui.get_used_x(), y: ui.get_used_y(), w: ui.get_used_w(), h: ui.get_used_h() },
-        "cal" => Rect { x: ui.get_cal_x(), y: ui.get_cal_y(), w: ui.get_cal_w(), h: ui.get_cal_h() },
-        "note" => Rect { x: ui.get_note_x(), y: ui.get_note_y(), w: ui.get_note_w(), h: ui.get_note_h() },
-        _ => Rect { x: ui.get_find_x(), y: ui.get_find_y(), w: ui.get_find_w(), h: ui.get_find_h() },
+        "clock" => (ui.get_clock_w(), ui.get_clock_h()),
+        "favs" => (ui.get_favs_w(), ui.get_favs_h()),
+        "used" => (ui.get_used_w(), ui.get_used_h()),
+        "cal" => (ui.get_cal_w(), ui.get_cal_h()),
+        "note" => (ui.get_note_w(), ui.get_note_h()),
+        _ => (ui.get_find_w(), ui.get_find_h()),
     }
 }
 
-fn move_to(ui: &AppWindow, id: &str, r: Rect) {
-    match id {
-        "clock" => {
-            ui.set_clock_x(r.x);
-            ui.set_clock_y(r.y);
-        }
-        "favs" => {
-            ui.set_favs_x(r.x);
-            ui.set_favs_y(r.y);
-        }
-        "used" => {
-            ui.set_used_x(r.x);
-            ui.set_used_y(r.y);
-        }
-        "cal" => {
-            ui.set_cal_x(r.x);
-            ui.set_cal_y(r.y);
-        }
-        "note" => {
-            ui.set_note_x(r.x);
-            ui.set_note_y(r.y);
-        }
-        _ => {
-            ui.set_find_x(r.x);
-            ui.set_find_y(r.y);
-        }
-    }
+fn rect_of(w: &Wins, id: &str) -> Rect {
+    let (x, y) = w.spots.borrow().get(id).copied().unwrap_or((0.0, 0.0));
+    let (width, height) = size_of(w, id);
+    Rect { x, y, w: width, h: height }
 }
 
-fn zoom_of(ui: &AppWindow, id: &str) -> f32 {
+/// Gives a widget's window the size and place of the widget.
+fn put_window(w: &Wins, state: &Shared, id: &str) {
+    let r = rect_of(w, id);
+    let s = w.scale();
+    let (ax, ay, _, _) = state.borrow().area;
+    let win = w.of(id).window();
+    win.set_size(slint::PhysicalSize::new((r.w * s).round().max(1.0) as u32, (r.h * s).round().max(1.0) as u32));
+    win.set_position(slint::PhysicalPosition::new(ax + (r.x * s).round() as i32, ay + (r.y * s).round() as i32));
+}
+
+fn move_to(w: &Wins, state: &Shared, id: &'static str, r: Rect) {
+    w.spots.borrow_mut().insert(id, (r.x, r.y));
+    put_window(w, state, id);
+}
+
+fn zoom_of(w: &Wins, id: &str) -> f32 {
+    let ui = w.of(id);
     match id {
         "clock" => ui.get_clock_zoom(),
         "favs" => ui.get_favs_zoom(),
@@ -434,8 +562,9 @@ fn zoom_of(ui: &AppWindow, id: &str) -> f32 {
     }
 }
 
-fn set_zoom(ui: &AppWindow, id: &str, z: f32) {
+fn set_zoom(w: &Wins, id: &str, z: f32) {
     let z = z.clamp(0.7, 1.6);
+    let ui = w.of(id);
     match id {
         "clock" => ui.set_clock_zoom(z),
         "favs" => ui.set_favs_zoom(z),
@@ -447,31 +576,30 @@ fn set_zoom(ui: &AppWindow, id: &str, z: f32) {
 }
 
 /// Puts every visible widget where the user left it, or in its starting spot.
-fn place_widgets(ui: &AppWindow, state: &Shared) {
-    let (sw, sh) = screen(ui);
+fn place_widgets(w: &Wins, state: &Shared) {
+    let (sw, sh) = screen(w, state);
     if sw < 100.0 || sh < 100.0 {
         return;
     }
     let cfg = state.borrow().cfg.clone();
     for id in WIDGETS {
-        set_zoom(ui, id, cfg.widget_zoom.get(id).copied().unwrap_or(1.0));
+        set_zoom(w, id, cfg.widget_zoom.get(id).copied().unwrap_or(1.0));
     }
     let m = 28.0;
     let mut taken: Vec<Rect> = Vec::new();
-    let mut moved = false;
     // widgets the user placed themselves go first, so defaults move out of their way
-    let mut order: Vec<&str> = WIDGETS.iter().copied().filter(|id| visible(&cfg, id)).collect();
+    let mut order: Vec<&'static str> = WIDGETS.iter().copied().filter(|id| visible(&cfg, id)).collect();
     order.sort_by_key(|id| !cfg.widget_pos.contains_key(*id));
     for id in order {
-        let mut r = rect_of(ui, id);
+        let mut r = rect_of(w, id);
         match cfg.widget_pos.get(id) {
             Some((fx, fy)) => {
                 r.x = fx * sw;
                 r.y = fy * sh;
             }
             None => {
-                let clock = rect_of(ui, "clock");
-                let favs = rect_of(ui, "favs");
+                let clock = rect_of(w, "clock");
+                let favs = rect_of(w, "favs");
                 (r.x, r.y) = match id {
                     "find" => ((sw - r.w) / 2.0, sh - m - r.h),
                     "clock" => (m, m),
@@ -490,117 +618,86 @@ fn place_widgets(ui: &AppWindow, state: &Shared) {
             }
         }
         let r = layout::nearest_free(r, &taken, sw, sh);
-        moved |= rect_of(ui, id) != r;
-        move_to(ui, id, r);
+        move_to(w, state, id, r);
         taken.push(r);
-    }
-    if moved {
-        settle_region(ui);
-    } else {
-        apply_region(ui);
     }
 }
 
-fn widget_dropped(ui: &AppWindow, state: &Shared, id: &str) {
-    let (sw, sh) = screen(ui);
-    let taken: Vec<Rect> = {
-        let s = state.borrow();
-        WIDGETS.iter().filter(|w| **w != id && visible(&s.cfg, w)).map(|w| rect_of(ui, w)).collect()
-    };
-    let mut r = rect_of(ui, id);
+fn drag_begin(w: &Wins, id: &str) {
+    // On Windows the system moves the window, which is as smooth as dragging any window.
+    w.native_drag.set(platform::start_drag(native_handle(w.of(id))));
+}
+
+fn drag_move(w: &Wins, state: &Shared, id: &'static str, dx: f32, dy: f32) {
+    if w.native_drag.get() {
+        return;
+    }
+    let (sw, sh) = screen(w, state);
+    let mut r = rect_of(w, id);
+    r.x = (r.x + dx).clamp(0.0, (sw - r.w).max(0.0));
+    r.y = (r.y + dy).clamp(0.0, (sh - r.h).max(0.0));
+    move_to(w, state, id, r);
+}
+
+fn drag_end(w: &Wins, state: &Shared, id: &'static str) {
+    if w.native_drag.replace(false) {
+        let p = w.of(id).window().position();
+        let s = w.scale();
+        let (ax, ay, _, _) = state.borrow().area;
+        w.spots.borrow_mut().insert(id, ((p.x - ax) as f32 / s, (p.y - ay) as f32 / s));
+    }
+    let (sw, sh) = screen(w, state);
+    let cfg = state.borrow().cfg.clone();
+    let taken: Vec<Rect> =
+        WIDGETS.iter().filter(|o| **o != id && visible(&cfg, o)).map(|o| rect_of(w, o)).collect();
+    let mut r = rect_of(w, id);
     r.x = (r.x / 8.0).round() * 8.0;
     r.y = (r.y / 8.0).round() * 8.0;
     let r = layout::nearest_free(r, &taken, sw, sh);
-    move_to(ui, id, r);
-    {
-        let mut s = state.borrow_mut();
-        s.cfg.widget_pos.insert(id.to_string(), (r.x / sw, r.y / sh));
-        s.cfg.save();
-    }
-    settle_region(ui);
-    platform::send_back(HWND.load(Ordering::SeqCst));
+    move_to(w, state, id, r);
+    let mut s = state.borrow_mut();
+    s.cfg.widget_pos.insert(id.to_string(), (r.x / sw, r.y / sh));
+    s.cfg.save();
+}
+
+fn resize_begin(w: &Wins, state: &Shared, id: &str) {
+    let (sw, sh) = screen(w, state);
+    let r = rect_of(w, id);
+    let z = zoom_of(w, id);
+    let most = 1.6f32.min((sw - r.x) / (r.w / z)).min((sh - r.y) / (r.h / z));
+    w.of(id).set_max_zoom(most.max(0.7));
 }
 
 /// The widget being resized keeps its place. Any widget it grew into steps aside.
-fn widget_resized(ui: &AppWindow, state: &Shared, id: &str) {
-    let (sw, sh) = screen(ui);
-    let me = layout::nearest_free(rect_of(ui, id), &[], sw, sh);
-    move_to(ui, id, me);
-    {
-        let mut s = state.borrow_mut();
-        s.cfg.widget_zoom.insert(id.to_string(), zoom_of(ui, id));
-        s.cfg.widget_pos.insert(id.to_string(), (me.x / sw, me.y / sh));
-        let others: Vec<&str> = WIDGETS.iter().copied().filter(|w| *w != id && visible(&s.cfg, w)).collect();
-        let (hit, clear): (Vec<&str>, Vec<&str>) =
-            others.into_iter().partition(|w| layout::overlaps(&rect_of(ui, w), &me));
-        let mut taken: Vec<Rect> = clear.iter().map(|w| rect_of(ui, w)).collect();
-        taken.push(me);
-        for w in hit {
-            let r = layout::nearest_free(rect_of(ui, w), &taken, sw, sh);
-            move_to(ui, w, r);
-            s.cfg.widget_pos.insert(w.to_string(), (r.x / sw, r.y / sh));
-            taken.push(r);
-        }
-        s.cfg.save();
+fn resize_end(w: &Wins, state: &Shared, id: &'static str) {
+    let (sw, sh) = screen(w, state);
+    let me = layout::nearest_free(rect_of(w, id), &[], sw, sh);
+    move_to(w, state, id, me);
+    let cfg = state.borrow().cfg.clone();
+    let others: Vec<&'static str> = WIDGETS.iter().copied().filter(|o| *o != id && visible(&cfg, o)).collect();
+    let (hit, clear): (Vec<&'static str>, Vec<&'static str>) =
+        others.into_iter().partition(|o| layout::overlaps(&rect_of(w, o), &me));
+    let mut taken: Vec<Rect> = clear.iter().map(|o| rect_of(w, o)).collect();
+    taken.push(me);
+    let mut placed = vec![(id, me)];
+    for o in hit {
+        let r = layout::nearest_free(rect_of(w, o), &taken, sw, sh);
+        move_to(w, state, o, r);
+        placed.push((o, r));
+        taken.push(r);
     }
-    settle_region(ui);
-    platform::send_back(HWND.load(Ordering::SeqCst));
-}
-
-fn apply_widget_switches(ui: &AppWindow, state: &Shared) {
-    let s = state.borrow();
-    ui.set_show_cal(visible(&s.cfg, "cal"));
-    ui.set_show_note(visible(&s.cfg, "note"));
-    ui.set_show_clock(visible(&s.cfg, "clock"));
-    ui.set_show_favs(visible(&s.cfg, "favs"));
-    ui.set_show_used(visible(&s.cfg, "used"));
-}
-
-/// While only the widgets are showing, the window is cut down to their shapes, so the
-/// rest of the desktop (icons, right-click, your wallpaper) works as if Tara weren't there.
-fn apply_region(ui: &AppWindow) {
-    let h = HWND.load(Ordering::SeqCst);
-    if h == 0 {
-        return;
+    let zoom = zoom_of(w, id);
+    let mut s = state.borrow_mut();
+    s.cfg.widget_zoom.insert(id.to_string(), zoom);
+    for (o, r) in placed {
+        s.cfg.widget_pos.insert(o.to_string(), (r.x / sw, r.y / sh));
     }
-    let holding = HOLD.with(|h| h.get().is_some_and(|t| Instant::now() < t));
-    let want = if ui.get_busy() || holding {
-        None
-    } else {
-        let s = ui.window().scale_factor();
-        let px = |v: f32| (v * s).round() as i32;
-        let shown = |id: &str| match id {
-            "clock" => ui.get_show_clock(),
-            "favs" => ui.get_show_favs(),
-            "used" => ui.get_show_used(),
-            "cal" => ui.get_show_cal(),
-            "note" => ui.get_show_note(),
-            _ => true,
-        };
-        let corners = ui.global::<T>().get_corners();
-        Some(
-            WIDGETS
-                .iter()
-                .filter(|id| shown(id))
-                .map(|id| {
-                    let r = rect_of(ui, id);
-                    (px(r.x), px(r.y), px(r.w), px(r.h), px(corners * zoom_of(ui, id)))
-                })
-                .collect::<Vec<_>>(),
-        )
-    };
-    REGION.with(|last| {
-        let mut last = last.borrow_mut();
-        if last.as_ref() != Some(&want) {
-            platform::set_region(h, want.as_deref());
-            *last = Some(want);
-        }
-    });
+    s.cfg.save();
 }
 
 // ---------------- apps & groups ----------------
 
-fn ingest(ui: &AppWindow, state: &Shared, found: Vec<ScannedApp>, uses: HashMap<String, u32>) {
+fn ingest(w: &Ui, state: &Shared, found: Vec<ScannedApp>, uses: HashMap<String, u32>) {
     {
         let mut s = state.borrow_mut();
         let mut seen = std::collections::HashSet::new();
@@ -625,8 +722,8 @@ fn ingest(ui: &AppWindow, state: &Shared, found: Vec<ScannedApp>, uses: HashMap<
         s.apps = apps;
         s.scanned = true;
     }
-    refresh(ui, state);
-    place_widgets(ui, state);
+    refresh(w, state);
+    place_widgets(w, state);
 }
 
 /// Every group (built-in and the user's own), in the user's order.
@@ -705,7 +802,8 @@ fn favorite_indices(s: &State) -> Vec<usize> {
 }
 
 /// Rebuilds every list the UI shows from the apps and settings.
-fn refresh(ui: &AppWindow, state: &Shared) {
+fn refresh(w: &Wins, state: &Shared) {
+    let ui = &w.overlay;
     {
         // a group that was renamed away or deleted can't stay selected
         let mut s = state.borrow_mut();
@@ -722,13 +820,13 @@ fn refresh(ui: &AppWindow, state: &Shared) {
 
     // widgets
     let favs = favorite_indices(&s);
-    ui.set_fav_count(favs.len() as i32);
+    w.of("favs").set_fav_count(favs.len() as i32);
     let fav_slots = cfg.fav_cols.clamp(3, 5) as usize * 2;
-    ui.set_favorites(model(favs.iter().take(fav_slots).map(|&i| item(cfg, i, &s.apps[i])).collect()));
+    w.of("favs").set_favorites(model(favs.iter().take(fav_slots).map(|&i| item(cfg, i, &s.apps[i])).collect()));
 
     let top: Vec<usize> = by_use(&s, |a| launches(cfg, a) > 0).into_iter().take(cfg.used_rows.clamp(3, 8) as usize).collect();
     let most = top.iter().map(|&i| launches(cfg, &s.apps[i])).max().unwrap_or(1).max(1);
-    ui.set_used_rows(model(
+    w.of("used").set_used_rows(model(
         top.iter()
             .enumerate()
             .map(|(rank, &i)| {
@@ -831,25 +929,26 @@ fn refresh(ui: &AppWindow, state: &Shared) {
     }));
 }
 
-fn save_and_refresh(ui: &AppWindow, state: &Shared) {
+fn save_and_refresh(w: &Ui, state: &Shared) {
     state.borrow().cfg.save();
-    refresh(ui, state);
-    place_widgets(ui, state);
+    refresh(w, state);
+    place_widgets(w, state);
 }
 
-fn select_tab(ui: &AppWindow, state: &Shared, key: &str) {
+fn select_tab(w: &Ui, state: &Shared, key: &str) {
+    let ui = &w.overlay;
     state.borrow_mut().tab = key.to_string();
     ui.set_query(SharedString::new());
     ui.set_sel(0);
-    refresh(ui, state);
+    refresh(w, state);
     ui.set_tab_serial(ui.get_tab_serial().wrapping_add(1));
     ui.invoke_focus_input();
 }
 
-fn open_drawer(ui: &AppWindow, state: &Shared, tab: &str) {
-    let h = HWND.load(Ordering::SeqCst);
-    if tab == "toggle" && ui.get_drawer_open() && platform::is_foreground(h) {
-        close_drawer(ui);
+fn open_drawer(w: &Ui, state: &Shared, tab: &str) {
+    let ui = &w.overlay;
+    if tab == "toggle" && ui.get_drawer_open() && platform::is_foreground(native_handle(ui)) {
+        close_drawer(w);
         return;
     }
     let key = match tab {
@@ -862,29 +961,35 @@ fn open_drawer(ui: &AppWindow, state: &Shared, tab: &str) {
     if ui.get_intro() < 3 {
         ui.set_intro(3);
     }
-    state.borrow_mut().opened_at = Instant::now();
     ui.set_menu_open(false);
+    show_overlay(w, state);
     ui.set_drawer_open(true);
-    apply_region(ui);
-    platform::bring_front(h);
-    select_tab(ui, state, &key);
+    select_tab(w, state, &key);
 }
 
-fn close_drawer(ui: &AppWindow) {
+fn close_drawer(w: &Ui) {
+    let ui = &w.overlay;
     // moving focus off a half-typed group name is what saves it
     ui.invoke_release_focus();
     ui.set_menu_open(false);
     ui.set_drawer_open(false);
-    let weak = ui.as_weak();
-    slint::Timer::single_shot(Duration::from_millis(450), move || {
-        if let Some(ui) = weak.upgrade() {
-            if !ui.get_drawer_open() {
-                ui.set_query(SharedString::new());
-                platform::send_back(HWND.load(Ordering::SeqCst));
-                apply_region(&ui);
-            }
-        }
-    });
+    hide_overlay_when_idle(w);
+}
+
+/// A right-click on an app in a widget: the overlay shows the menu at that spot.
+fn open_menu_for(w: &Ui, state: &Shared, id: &str, app: i32, x: f32, y: f32) {
+    let found = {
+        let s = state.borrow();
+        s.apps.get(app as usize).map(|a| item(&s.cfg, app as usize, a))
+    };
+    let Some(found) = found else { return };
+    let r = rect_of(w, id);
+    let ui = &w.overlay;
+    show_overlay(w, state);
+    ui.set_menu_app(found);
+    ui.set_menu_x(r.x + x);
+    ui.set_menu_y(r.y + y);
+    ui.set_menu_open(true);
 }
 
 fn rename_group(cfg: &mut Config, key: &str, text: &str) -> Option<String> {
@@ -916,14 +1021,20 @@ fn rename_group(cfg: &mut Config, key: &str, text: &str) -> Option<String> {
     }
 }
 
-fn wire_callbacks(ui: &AppWindow, state: &Shared) {
+fn wire_callbacks(w: &Ui, state: &Shared) {
+    for (id, ui) in w.all() {
+        wire_window(w, state, id, ui);
+    }
+}
+
+fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
     macro_rules! on {
-        ($setter:ident, |$ui:ident, $st:ident $(, $arg:ident : $ty:ty)*| $body:block) => {{
-            let weak = ui.as_weak();
+        ($setter:ident, |$w:ident, $st:ident $(, $arg:ident : $ty:ty)*| $body:block) => {{
+            let weak = Rc::downgrade(wins);
             let $st = state.clone();
             ui.$setter(move |$($arg),*| {
                 #[allow(unused_variables)]
-                let Some($ui) = weak.upgrade() else { return };
+                let Some($w) = weak.upgrade() else { return };
                 #[allow(unused_variables)]
                 let $st = &$st;
                 $body
@@ -931,39 +1042,78 @@ fn wire_callbacks(ui: &AppWindow, state: &Shared) {
         }};
     }
 
-    on!(on_region_changed, |ui, st| {
-        apply_region(&ui);
+    on!(on_drag_begin, |w, st| {
+        drag_begin(&w, id);
     });
-    on!(on_query_edited, |ui, st, _q: SharedString| {
-        ui.set_sel(0);
-        refresh(&ui, st);
-        ui.set_tab_serial(ui.get_tab_serial().wrapping_add(1));
+    on!(on_drag_move, |w, st, dx: f32, dy: f32| {
+        drag_move(&w, st, id, dx, dy);
     });
-    on!(on_open_drawer, |ui, st, tab: SharedString| {
-        open_drawer(&ui, st, &tab);
+    on!(on_drag_end, |w, st| {
+        drag_end(&w, st, id);
     });
-    on!(on_close_drawer, |ui, st| {
-        close_drawer(&ui);
+    on!(on_resize_begin, |w, st| {
+        resize_begin(&w, st, id);
     });
-    on!(on_select_tab, |ui, st, key: SharedString| {
-        select_tab(&ui, st, &key);
+    on!(on_resize_step, |w, st| {
+        put_window(&w, st, id);
     });
-    on!(on_launch, |ui, st, idx: i32| {
-        let Some((id, name)) = st.borrow().apps.get(idx as usize).map(|a| (a.id.clone(), a.name.clone())) else { return };
-        platform::launch(&id);
+    on!(on_resize_end, |w, st| {
+        resize_end(&w, st, id);
+    });
+    on!(on_menu_requested, |w, st, app: i32, x: f32, y: f32| {
+        open_menu_for(&w, st, id, app, x, y);
+    });
+    on!(on_overlay_changed, |w, st| {
+        if id == "overlay" && !w.overlay.get_drawer_open() && !w.overlay.get_menu_open() {
+            hide_overlay_when_idle(&w);
+        }
+    });
+    on!(on_intro_changed, |w, st| {
+        if id != "overlay" {
+            return;
+        }
+        let step = w.overlay.get_intro();
+        if step >= 2 {
+            for (_, ui) in &w.widgets {
+                ui.set_arrived(true);
+            }
+        }
+        if step >= 3 {
+            hide_overlay_when_idle(&w);
+        }
+    });
+    on!(on_query_edited, |w, st, _q: SharedString| {
+        w.overlay.set_sel(0);
+        refresh(&w, st);
+        w.overlay.set_tab_serial(w.overlay.get_tab_serial().wrapping_add(1));
+    });
+    on!(on_open_drawer, |w, st, tab: SharedString| {
+        open_drawer(&w, st, &tab);
+    });
+    on!(on_close_drawer, |w, st| {
+        close_drawer(&w);
+    });
+    on!(on_select_tab, |w, st, key: SharedString| {
+        select_tab(&w, st, &key);
+    });
+    on!(on_launch, |w, st, idx: i32| {
+        let Some((app_id, name)) = st.borrow().apps.get(idx as usize).map(|a| (a.id.clone(), a.name.clone())) else { return };
+        platform::launch(&app_id);
         st.borrow_mut().cfg.record_launch(&name);
         st.borrow().cfg.save();
-        close_drawer(&ui);
+        if w.is_shown("overlay") {
+            close_drawer(&w);
+        }
         // let the click finish before the lists under it are rebuilt
-        let (weak, st) = (ui.as_weak(), st.clone());
+        let (weak, st) = (Rc::downgrade(&w), st.clone());
         slint::Timer::single_shot(Duration::from_millis(500), move || {
-            if let Some(ui) = weak.upgrade() {
-                refresh(&ui, &st);
-                place_widgets(&ui, &st);
+            if let Some(w) = weak.upgrade() {
+                refresh(&w, &st);
+                place_widgets(&w, &st);
             }
         });
     });
-    on!(on_toggle_fav, |ui, st, idx: i32| {
+    on!(on_toggle_fav, |w, st, idx: i32| {
         {
             let mut s = st.borrow_mut();
             let Some(name) = s.apps.get(idx as usize).map(|a| a.name.clone()) else { return };
@@ -973,9 +1123,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Shared) {
                 s.cfg.favorites.push(name);
             }
         }
-        save_and_refresh(&ui, st);
+        save_and_refresh(&w, st);
     });
-    on!(on_toggle_hidden, |ui, st, idx: i32| {
+    on!(on_toggle_hidden, |w, st, idx: i32| {
         {
             let mut s = st.borrow_mut();
             let Some(name) = s.apps.get(idx as usize).map(|a| a.name.clone()) else { return };
@@ -985,9 +1135,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Shared) {
                 s.cfg.hidden.push(name);
             }
         }
-        save_and_refresh(&ui, st);
+        save_and_refresh(&w, st);
     });
-    on!(on_move_app, |ui, st, idx: i32, key: SharedString| {
+    on!(on_move_app, |w, st, idx: i32, key: SharedString| {
         {
             let mut s = st.borrow_mut();
             let Some(name) = s.apps.get(idx as usize).map(|a| a.name.clone()) else { return };
@@ -996,9 +1146,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Shared) {
             }
             s.cfg.overrides.insert(name, key.to_string());
         }
-        save_and_refresh(&ui, st);
+        save_and_refresh(&w, st);
     });
-    on!(on_group_rename, |ui, st, key: SharedString, text: SharedString| {
+    on!(on_group_rename, |w, st, key: SharedString, text: SharedString| {
         let renamed = rename_group(&mut st.borrow_mut().cfg, &key, &text);
         match renamed {
             Some(new_key) => {
@@ -1011,14 +1161,14 @@ fn wire_callbacks(ui: &AppWindow, state: &Shared) {
             None => st.borrow().groups.set_vec(Vec::new()),
         }
         // rebuild after the text box has finished handling its own event
-        let (weak, st) = (ui.as_weak(), st.clone());
+        let (weak, st) = (Rc::downgrade(&w), st.clone());
         slint::Timer::single_shot(Duration::ZERO, move || {
-            if let Some(ui) = weak.upgrade() {
-                save_and_refresh(&ui, &st);
+            if let Some(w) = weak.upgrade() {
+                save_and_refresh(&w, &st);
             }
         });
     });
-    on!(on_group_new, |ui, st| {
+    on!(on_group_new, |w, st| {
         {
             let mut s = st.borrow_mut();
             let order = ordered_groups(&s.cfg);
@@ -1034,9 +1184,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Shared) {
             s.cfg.group_order.insert(0, name.clone());
             s.cfg.custom_groups.push(name);
         }
-        save_and_refresh(&ui, st);
+        save_and_refresh(&w, st);
     });
-    on!(on_group_delete, |ui, st, key: SharedString| {
+    on!(on_group_delete, |w, st, key: SharedString| {
         {
             let mut s = st.borrow_mut();
             if !s.cfg.custom_groups.iter().any(|c| c == key.as_str()) {
@@ -1046,9 +1196,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Shared) {
             s.cfg.overrides.retain(|_, v| v != key.as_str());
             s.cfg.group_order.retain(|o| o != key.as_str());
         }
-        save_and_refresh(&ui, st);
+        save_and_refresh(&w, st);
     });
-    on!(on_group_move, |ui, st, key: SharedString, dir: i32| {
+    on!(on_group_move, |w, st, key: SharedString, dir: i32| {
         {
             let mut s = st.borrow_mut();
             let mut order = ordered_groups(&s.cfg);
@@ -1060,76 +1210,90 @@ fn wire_callbacks(ui: &AppWindow, state: &Shared) {
             order.swap(a, b as usize);
             s.cfg.group_order = order;
         }
-        save_and_refresh(&ui, st);
+        save_and_refresh(&w, st);
     });
-    on!(on_prefs_changed, |ui, st| {
-        read_prefs(&ui, &mut st.borrow_mut().cfg);
-        ui.set_time_text(SharedString::new());
-        update_clock(&ui);
-        save_and_refresh(&ui, st);
-        REGION.with(|r| *r.borrow_mut() = None);
-        settle_region(&ui);
+    on!(on_prefs_live, |w, st| {
+        // a slider is moving in Settings: preview on the widgets, save when it's let go
+        let mut preview = st.borrow().cfg.clone();
+        read_prefs(&w.overlay, &mut preview);
+        for (_, ui) in &w.widgets {
+            apply_prefs(ui, &preview);
+        }
     });
-    on!(on_cal_shift, |ui, st, by: i32| {
+    on!(on_prefs_changed, |w, st| {
+        read_prefs(&w.overlay, &mut st.borrow_mut().cfg);
+        let cfg = st.borrow().cfg.clone();
+        for (_, ui) in &w.widgets {
+            apply_prefs(ui, &cfg);
+        }
+        let clock = w.of("clock");
+        clock.set_time_text(SharedString::new());
+        update_clock(clock);
+        save_and_refresh(&w, st);
+    });
+    on!(on_cal_shift, |w, st, by: i32| {
         let offset = {
             let mut s = st.borrow_mut();
             s.cal_offset = if by == 0 { 0 } else { (s.cal_offset + by).clamp(-1200, 1200) };
             s.cal_offset
         };
-        update_calendar(&ui, offset);
+        update_calendar(w.of("cal"), offset);
     });
-    on!(on_note_edited, |ui, st, text: SharedString| {
+    on!(on_note_edited, |w, st, text: SharedString| {
         st.borrow_mut().cfg.note = text.to_string();
         save_soon(st);
     });
-    on!(on_name_edited, |ui, st, text: SharedString| {
+    on!(on_name_edited, |w, st, text: SharedString| {
         st.borrow_mut().cfg.prompt_name = text.to_string();
-        ui.global::<T>().set_prompt(prompt_of(&text));
+        for (_, ui) in w.all() {
+            ui.global::<T>().set_prompt(prompt_of(&text));
+        }
         save_soon(st);
     });
-    on!(on_widget_resized, |ui, st, id: SharedString| {
-        widget_resized(&ui, st, &id);
-    });
-    on!(on_set_icons, |ui, st, v: i32| {
-        ui.global::<T>().set_icon_style(v);
+    on!(on_set_icons, |w, st, v: i32| {
+        for (_, ui) in w.all() {
+            ui.global::<T>().set_icon_style(v);
+        }
         st.borrow_mut().cfg.icon_style = v;
         st.borrow().cfg.save();
     });
-    on!(on_set_motion, |ui, st, v: i32| {
-        ui.global::<T>().set_motion(v);
+    on!(on_set_motion, |w, st, v: i32| {
+        for (_, ui) in w.all() {
+            ui.global::<T>().set_motion(v);
+        }
         st.borrow_mut().cfg.motion = v;
         st.borrow().cfg.save();
     });
-    on!(on_toggle_widget, |ui, st, id: SharedString| {
+    on!(on_toggle_widget, |w, st, widget: SharedString| {
         {
             let mut s = st.borrow_mut();
-            if let Some(p) = s.cfg.widgets_off.iter().position(|w| w == id.as_str()) {
+            if let Some(p) = s.cfg.widgets_off.iter().position(|o| o == widget.as_str()) {
                 s.cfg.widgets_off.remove(p);
             } else {
-                s.cfg.widgets_off.push(id.to_string());
+                s.cfg.widgets_off.push(widget.to_string());
             }
         }
-        apply_widget_switches(&ui, st);
-        save_and_refresh(&ui, st);
+        save_and_refresh(&w, st);
+        show_widgets(&w, st);
     });
-    on!(on_reset_widgets, |ui, st| {
+    on!(on_reset_widgets, |w, st| {
         {
             let mut s = st.borrow_mut();
             s.cfg.widget_pos.clear();
             s.cfg.widget_zoom.clear();
         }
-        save_and_refresh(&ui, st);
+        save_and_refresh(&w, st);
     });
-    on!(on_widget_dropped, |ui, st, id: SharedString| {
-        widget_dropped(&ui, st, &id);
+    on!(on_replay, |w, st| {
+        close_drawer(&w);
+        for (_, ui) in &w.widgets {
+            ui.set_arrived(false);
+        }
+        w.overlay.set_frame(0);
+        w.overlay.set_intro(1);
+        show_overlay(&w, st);
     });
-    on!(on_replay, |ui, st| {
-        close_drawer(&ui);
-        ui.set_frame(0);
-        ui.set_intro(1);
-        apply_region(&ui);
-    });
-    on!(on_quit, |ui, st| {
+    on!(on_quit, |w, st| {
         st.borrow().cfg.save();
         let _ = slint::quit_event_loop();
     });

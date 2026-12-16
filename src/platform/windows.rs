@@ -4,24 +4,29 @@
 //! which covers classic programs and Store/MSIX apps in one pass.
 
 use super::{is_junk, IconPixels, RawApp};
-use std::ffi::c_void;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::ffi::{c_void, CStr};
 
 use windows::core::{w, Interface, HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE, HWND, RECT, SIZE};
-use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::Foundation::{
+    GetLastError, ERROR_ALREADY_EXISTS, ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE,
+    WPARAM,
+};
+use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
 use windows::Win32::System::Registry::{RegCloseKey, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ};
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC,
-    SetWindowRgn, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HGDIOBJ, HRGN, RGN_OR,
+    DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    DIB_RGB_COLORS, HBITMAP, HGDIOBJ,
 };
 use windows::Win32::System::Com::{
     CoInitializeEx, CoTaskMemFree, IBindCtx, COINIT_APARTMENTTHREADED,
 };
 use windows::Win32::UI::HiDpi::{
-    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    GetDpiForSystem, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, MOD_ALT, MOD_NOREPEAT, MOD_SHIFT, VK_SPACE,
+    RegisterHotKey, ReleaseCapture, MOD_ALT, MOD_NOREPEAT, MOD_SHIFT, VK_SPACE,
 };
 use windows::Win32::UI::Shell::{
     BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, IShellItemImageFactory,
@@ -29,11 +34,15 @@ use windows::Win32::UI::Shell::{
     SIGDN_PARENTRELATIVEPARSING, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, GWLP_HWNDPARENT, GWL_EXSTYLE,
-    HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, MSG, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOWNORMAL,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_HOTKEY, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    CallWindowProcW, DefWindowProcW, FindWindowExW, FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow,
+    GetMessageW, GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, GWLP_WNDPROC, GWL_EXSTYLE, GWL_STYLE,
+    GW_HWNDPREV, HTCAPTION, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, MSG, SM_CXSCREEN, SM_CYSCREEN,
+    SPI_GETWORKAREA, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOWPOS, WM_EXITSIZEMOVE, WM_HOTKEY, WM_LBUTTONUP,
+    WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NCPAINT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
+    WNDPROC, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE,
+    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
 
 /// Asked for large and scaled down once in `icons.rs`, so icons stay crisp.
@@ -265,54 +274,272 @@ fn hwnd(raw: isize) -> HWND {
     HWND(raw as *mut c_void)
 }
 
-/// Borderless, kept off the taskbar and Alt-Tab, and owned by the desktop window, so it
-/// sits right above the wallpaper, stays under your other windows and survives "Show desktop".
-pub fn configure_window(raw: isize) {
+/// What Tara knows about each of its native windows.
+#[derive(Clone, Copy)]
+struct Win {
+    /// the window procedure that was there before ours
+    prev: isize,
+    /// a widget: stays right above the desktop, under every app
+    pinned: bool,
+    /// temporarily on top, because "Show desktop" put the desktop over everything
+    raised: bool,
+    dragging: bool,
+}
+
+thread_local! {
+    // Only ever touched from the UI thread. Borrows are kept short, because
+    // SetWindowPos and friends call straight back into `window_proc`.
+    static WINS: RefCell<HashMap<isize, Win>> = RefCell::new(HashMap::new());
+}
+
+fn info(raw: isize) -> Option<Win> {
+    WINS.with(|m| m.borrow().get(&raw).copied())
+}
+
+fn update(raw: isize, f: impl FnOnce(&mut Win)) {
+    WINS.with(|m| {
+        if let Some(w) = m.borrow_mut().get_mut(&raw) {
+            f(w)
+        }
+    });
+}
+
+pub fn system_scale() -> f32 {
+    let dpi = unsafe { GetDpiForSystem() };
+    if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 }
+}
+
+/// No title bar and no frame at all. winit keeps a title bar on borderless windows and
+/// merely hides it, and Windows will paint that title bar over the window when it likes.
+fn frameless(style: u32) -> u32 {
+    let strip = WS_CAPTION.0 | WS_THICKFRAME.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0 | WS_MAXIMIZEBOX.0 | WS_BORDER.0 | WS_DLGFRAME.0;
+    (style & !strip) | WS_POPUP.0
+}
+
+/// Off the taskbar and out of Alt-Tab, with no raised edge.
+fn frameless_ex(style: u32) -> u32 {
+    (style | WS_EX_TOOLWINDOW.0) & !(WS_EX_APPWINDOW.0 | WS_EX_WINDOWEDGE.0)
+}
+
+unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let raw = h.0 as isize;
+    let Some(win) = info(raw) else { return DefWindowProcW(h, msg, wp, lp) };
+    let prev: WNDPROC = std::mem::transmute(win.prev);
+    match msg {
+        // the whole window is ours to draw
+        WM_NCCALCSIZE if wp.0 != 0 => return LRESULT(0),
+        // 0xAE and 0xAF are the undocumented "draw the themed caption / frame" messages
+        WM_NCPAINT | 0x00AE | 0x00AF => return LRESULT(0),
+        // -1: handle the activation, but don't repaint a title bar for it
+        WM_NCACTIVATE => return CallWindowProcW(prev, h, msg, wp, LPARAM(-1)),
+        WM_STYLECHANGING => {
+            let out = CallWindowProcW(prev, h, msg, wp, lp);
+            let change = &mut *(lp.0 as *mut STYLESTRUCT);
+            if wp.0 as i32 == GWL_STYLE.0 {
+                change.styleNew = frameless(change.styleNew);
+            } else if wp.0 as i32 == GWL_EXSTYLE.0 {
+                change.styleNew = frameless_ex(change.styleNew);
+            }
+            return out;
+        }
+        WM_WINDOWPOSCHANGING if win.pinned && !win.raised => {
+            // clicking a widget must not lift it over the apps you have open
+            let pos = &mut *(lp.0 as *mut WINDOWPOS);
+            if (pos.flags.0 & SWP_NOZORDER.0) == 0 {
+                match pin_target(h) {
+                    Some(after) => pos.hwndInsertAfter = after,
+                    None => pos.flags.0 |= SWP_NOZORDER.0,
+                }
+            }
+        }
+        WM_EXITSIZEMOVE if win.dragging => {
+            update(raw, |w| w.dragging = false);
+            let out = CallWindowProcW(prev, h, msg, wp, lp);
+            // the system's move loop swallowed the mouse-up; the UI still needs it
+            let _ = PostMessageW(h, WM_LBUTTONUP, WPARAM(0), LPARAM(0));
+            return out;
+        }
+        WM_NCDESTROY => {
+            WINS.with(|m| m.borrow_mut().remove(&raw));
+        }
+        _ => {}
+    }
+    CallWindowProcW(prev, h, msg, wp, lp)
+}
+
+/// Takes charge of one of Tara's windows. Safe to call again for a window already done.
+pub fn adopt(raw: isize, pinned: bool) {
+    if raw == 0 || info(raw).is_some() {
+        return;
+    }
     let h = hwnd(raw);
     unsafe {
-        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-        let ex = (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
-        SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
-        let (x, y, w, hh) = work_area();
-        let _ = SetWindowPos(h, HWND::default(), x, y, w as i32, hh as i32, SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        if let Ok(progman) = FindWindowW(w!("Progman"), PCWSTR::null()) {
-            SetWindowLongPtrW(h, GWLP_HWNDPARENT, progman.0 as isize);
+        let prev = GetWindowLongPtrW(h, GWLP_WNDPROC);
+        if prev == 0 {
+            return;
         }
-        send_back(raw);
+        WINS.with(|m| m.borrow_mut().insert(raw, Win { prev, pinned, raised: false, dragging: false }));
+        SetWindowLongPtrW(h, GWLP_WNDPROC, window_proc as *const () as usize as isize);
+        let style = GetWindowLongPtrW(h, GWL_STYLE);
+        SetWindowLongPtrW(h, GWL_STYLE, frameless(style as u32) as isize);
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        SetWindowLongPtrW(h, GWL_EXSTYLE, frameless_ex(ex as u32) as isize);
+        let _ = SetWindowPos(h, HWND::default(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        if pinned {
+            pin(h);
+        }
+    }
+}
+
+fn class_of(h: HWND) -> String {
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetClassNameW(h, &mut buf) }.max(0) as usize;
+    String::from_utf16_lossy(&buf[..n])
+}
+
+fn is_ours(h: HWND) -> bool {
+    let mut pid = 0u32;
+    unsafe {
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        pid == GetCurrentProcessId()
+    }
+}
+
+unsafe fn has_icons(h: HWND) -> bool {
+    FindWindowExW(h, HWND::default(), w!("SHELLDLL_DefView"), PCWSTR::null()).is_ok_and(|v| !v.is_invalid())
+}
+
+/// The window that draws the desktop icons: Progman, or one of its WorkerW siblings.
+unsafe fn desktop_window() -> Option<HWND> {
+    let progman = FindWindowW(w!("Progman"), PCWSTR::null()).ok().filter(|h| !h.is_invalid());
+    if let Some(p) = progman {
+        if has_icons(p) {
+            return Some(p);
+        }
+    }
+    let mut at = HWND::default();
+    for _ in 0..512 {
+        match FindWindowExW(HWND::default(), at, w!("WorkerW"), PCWSTR::null()) {
+            Ok(next) if !next.is_invalid() => {
+                if has_icons(next) {
+                    return Some(next);
+                }
+                at = next;
+            }
+            _ => break,
+        }
+    }
+    progman
+}
+
+/// Where `h` belongs in the stack: directly above the desktop. None if it is already there.
+unsafe fn pin_target(h: HWND) -> Option<HWND> {
+    let Some(desk) = desktop_window() else { return Some(HWND_BOTTOM) };
+    let mut above = GetWindow(desk, GW_HWNDPREV).unwrap_or_default();
+    for _ in 0..4096 {
+        if above.is_invalid() || !is_ours(above) {
+            break;
+        }
+        if above == h {
+            return None;
+        }
+        above = GetWindow(above, GW_HWNDPREV).unwrap_or_default();
+    }
+    if above.is_invalid() || GetWindowLongPtrW(above, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 {
+        return Some(HWND_TOP);
+    }
+    Some(above)
+}
+
+unsafe fn pin(h: HWND) {
+    if let Some(after) = pin_target(h) {
+        let _ = SetWindowPos(h, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
+unsafe fn is_above(upper: HWND, lower: HWND) -> bool {
+    let mut at = GetWindow(lower, GW_HWNDPREV).unwrap_or_default();
+    for _ in 0..4096 {
+        if at.is_invalid() {
+            return false;
+        }
+        if at == upper {
+            return true;
+        }
+        at = GetWindow(at, GW_HWNDPREV).unwrap_or_default();
+    }
+    false
+}
+
+/// "Show desktop" (Win+D) lifts the desktop over every window. Widgets belong on the
+/// desktop, so they come up with it, and go back down when an app takes over again.
+pub fn keep_on_desktop() {
+    let widgets: Vec<(isize, Win)> =
+        WINS.with(|m| m.borrow().iter().filter(|(_, w)| w.pinned).map(|(k, w)| (*k, *w)).collect());
+    if widgets.is_empty() {
+        return;
+    }
+    unsafe {
+        let Some(desk) = desktop_window() else { return };
+        let front = GetForegroundWindow();
+        let on_desktop = front.is_invalid() || front == desk || matches!(class_of(front).as_str(), "WorkerW" | "Progman");
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        for (raw, win) in widgets {
+            let h = hwnd(raw);
+            if !IsWindowVisible(h).as_bool() {
+                continue;
+            }
+            if win.raised {
+                if !on_desktop && !is_ours(front) {
+                    let _ = SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+                    update(raw, |w| w.raised = false);
+                    pin(h);
+                }
+            } else if is_above(desk, h) {
+                if on_desktop {
+                    update(raw, |w| w.raised = true);
+                    let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
+                } else {
+                    pin(h);
+                }
+            }
+        }
+    }
+}
+
+/// Hands the drag to Windows, exactly as if the user had grabbed a title bar.
+pub fn start_drag(raw: isize) -> bool {
+    if info(raw).is_none() {
+        return false;
+    }
+    update(raw, |w| w.dragging = true);
+    unsafe {
+        let _ = ReleaseCapture();
+        let mut p = POINT::default();
+        let _ = GetCursorPos(&mut p);
+        let at = (((p.y as u32 & 0xffff) << 16) | (p.x as u32 & 0xffff)) as i32 as isize;
+        let ok = PostMessageW(hwnd(raw), WM_NCLBUTTONDOWN, WPARAM(HTCAPTION as usize), LPARAM(at)).is_ok();
+        if !ok {
+            update(raw, |w| w.dragging = false);
+        }
+        ok
+    }
+}
+
+/// Lets frames go out as soon as they are drawn. Windows' compositor does the syncing.
+pub fn disable_vsync(get_proc_address: &dyn Fn(&CStr) -> *const c_void) {
+    let p = get_proc_address(c"wglSwapIntervalEXT");
+    if matches!(p as isize, -1..=3) {
+        return;
+    }
+    unsafe {
+        let set: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(p);
+        set(0);
     }
 }
 
 pub fn is_foreground(raw: isize) -> bool {
     raw != 0 && unsafe { GetForegroundWindow() } == hwnd(raw)
-}
-
-/// Cuts the window down to the given rounded rectangles (x, y, width, height, radius, in
-/// real pixels). Anything outside is not part of the window at all: clicks go to the
-/// desktop underneath. `None` gives the window its full size back.
-pub fn set_region(raw: isize, rects: Option<&[(i32, i32, i32, i32, i32)]>) {
-    let h = hwnd(raw);
-    unsafe {
-        let Some(rects) = rects else {
-            SetWindowRgn(h, HRGN::default(), true);
-            return;
-        };
-        let all = CreateRectRgn(0, 0, 0, 0);
-        for &(x, y, w, hh, r) in rects {
-            let part = CreateRoundRectRgn(x, y, x + w + 1, y + hh + 1, r * 2, r * 2);
-            CombineRgn(all, all, part, RGN_OR);
-            let _ = DeleteObject(HGDIOBJ(part.0));
-        }
-        // Windows owns the region once this succeeds.
-        if SetWindowRgn(h, all, true) == 0 {
-            let _ = DeleteObject(HGDIOBJ(all.0));
-        }
-    }
-}
-
-pub fn send_back(raw: isize) {
-    unsafe {
-        let _ = SetWindowPos(hwnd(raw), HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    }
 }
 
 pub fn bring_front(raw: isize) {
