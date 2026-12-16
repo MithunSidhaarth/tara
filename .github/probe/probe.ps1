@@ -94,6 +94,14 @@ function Emit-Shots {
     $g.Dispose(); $small.Dispose(); $src.Dispose(); $ms.Dispose()
   }
 }
+function RightClick($x, $y) {
+  [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 500
+  [W]::mouse_event(8, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 150
+  [W]::mouse_event(16, 0, 0, 0, [IntPtr]::Zero)
+}
+function Type-Keys($text) {
+  foreach ($ch in $text.ToUpper().ToCharArray()) { Key ([byte][char]$ch); Start-Sleep -Milliseconds 250 }
+}
 function Click($x, $y) {
   [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400
   [W]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 120
@@ -124,7 +132,7 @@ Get-ChildItem C:\msys64\mingw64\bin\libgallium*.dll -ErrorAction SilentlyContinu
 $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
 $env:GALLIUM_DRIVER = 'llvmpipe'
 New-Item -ItemType Directory -Force "$env:APPDATA\Tara" | Out-Null
-'{"welcome": false}' | Set-Content "$env:APPDATA\Tara\config.json" -Encoding ascii
+'{"welcome": false, "widgets_off": []}' | Set-Content "$env:APPDATA\Tara\config.json" -Encoding ascii
 
 try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Say "could not change resolution: $_" }
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -160,6 +168,27 @@ Start-Sleep 10
 $proc.Refresh(); $c1 = $proc.TotalProcessorTime.TotalMilliseconds
 Say ("CPU while idle for 10s: {0:N0} ms" -f ($c1 - $c0))
 
+$r = Rect-Of $proc.Id 'Tara note'
+if ($r) {
+  Click ($r.L + 116) ($r.T + 136)
+  Start-Sleep 2
+  Type-Keys 'hello'
+  Start-Sleep 4
+  Shot '02b-note-typed'
+  Say ('note saved as: ' + (Get-Content "$env:APPDATA\Tara\config.json" -Raw | ConvertFrom-Json).note)
+} else { Say 'no note window' }
+
+$r = Rect-Of $proc.Id 'Tara used'
+if ($r) {
+  RightClick ($r.L + 166) ($r.T + 82)
+  Start-Sleep 5
+  Say 'windows with a right-click menu open:'; Windows-Of $proc.Id
+  Shot '02c-menu'
+  Key 0x1B
+  Start-Sleep 4
+  Say 'windows after closing the menu:'; Windows-Of $proc.Id
+}
+
 Click 200 215
 Start-Sleep 3
 Say 'windows after clicking the clock:'; Windows-Of $proc.Id
@@ -176,7 +205,7 @@ Say ('config: ' + (Get-Content "$env:APPDATA\Tara\config.json" -Raw))
 
 $r = Rect-Of $proc.Id 'Tara clock'
 if ($r) {
-  Drag ($r.R - 9) ($r.B - 9) ($r.R + 120) ($r.B + 70)
+  Drag ($r.R - 25) ($r.B - 25) ($r.R + 100) ($r.B + 50)
   Start-Sleep 4
   Say 'windows after resizing the clock:'; Windows-Of $proc.Id
   Shot '04b-resized'
@@ -196,6 +225,9 @@ Key 0x20 -alt
 Start-Sleep 6
 Say 'windows with the drawer open:'; Windows-Of $proc.Id
 Shot '05-drawer'
+Type-Keys 'calc'
+Start-Sleep 3
+Shot '05b-search'
 Key 0x1B
 Start-Sleep 5
 Say 'windows after closing the drawer:'; Windows-Of $proc.Id
@@ -222,6 +254,26 @@ Shot '09-show-desktop-over-notepad'
 
 Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue
 Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+Start-Sleep 2
+
+# the same thing on a laptop set to 150% display scaling
+'{"welcome": false}' | Set-Content "$env:APPDATA\Tara\config.json" -Encoding ascii
+$env:SLINT_SCALE_FACTOR = '1.5'
+$p2 = Start-Process "$exe\tara.exe" -PassThru
+Start-Sleep 25
+Say 'windows at 150% scaling:'; Windows-Of $p2.Id
+Shot '10-scale-150'
+Stop-Process -Id $p2.Id -Force -ErrorAction SilentlyContinue
+Remove-Item Env:SLINT_SCALE_FACTOR
+Start-Sleep 2
+
+# first launch ever, with the welcome animation
+'{}' | Set-Content "$env:APPDATA\Tara\config.json" -Encoding ascii
+$p3 = Start-Process "$exe\tara.exe" -PassThru
+Start-Sleep 30
+Say 'windows once the welcome animation is over:'; Windows-Of $p3.Id
+Shot '11-after-welcome'
+Stop-Process -Id $p3.Id -Force -ErrorAction SilentlyContinue
 Say 'done'
 Emit-Shots
 exit 0
