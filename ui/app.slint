@@ -49,8 +49,15 @@ export global T {
 
     out property <length> radius: corners * 1px;
     out property <color> ink: #f3e9e0;
-    out property <color> muted: #f3e9e0a8;
-    out property <color> dim: #f3e9e06b;
+    out property <color> muted: #f3e9e0c4;
+    out property <color> dim: #f3e9e088;
+    // space around each widget, inside its window, for the shadow and glow
+    out property <length> pad: 16px;
+    out property <brush> body: @linear-gradient(168deg,
+        accent.mix(#1a1012, 0.13).with-alpha(glass) 0%,
+        accent.mix(#0a0506, 0.055).with-alpha(glass) 42%,
+        accent.mix(#030102, 0.03).with-alpha(min(1, glass + 0.04)) 100%);
+    out property <brush> metal: @linear-gradient(180deg, accent.brighter(0.38) 0%, accent 48%, accent.darker(0.38) 100%);
     out property <color> on-accent: accent.red * 0.299 + accent.green * 0.587 + accent.blue * 0.114 > 70 ? #0a0405 : #ffffff;
     out property <color> card: accent.mix(#070506, 0.045).with-alpha(glass);
     out property <color> panel: accent.mix(#070304, 0.03).with-alpha(0.95);
@@ -86,13 +93,16 @@ component Tile inherits Rectangle {
     height: size;
     border-radius: size * 0.24;
     background: !plate ? transparent
-        : T.icon-style == 1 ? @linear-gradient(160deg, T.accent.mix(#0a0506, 0.11).with-alpha(0.95) 0%, T.accent.mix(#060203, 0.025).with-alpha(0.97) 100%)
-        : @linear-gradient(155deg, app.tint.with-alpha(0.55) 0%, T.accent.mix(#151011, 0.06).with-alpha(0.95) 58%, #0d0809f7 100%);
+        : T.icon-style == 1 ? @linear-gradient(160deg, T.accent.mix(#1a0b0c, 0.2).with-alpha(0.97) 0%, T.accent.mix(#060203, 0.025).with-alpha(0.98) 100%)
+        : @linear-gradient(155deg, app.tint.with-alpha(0.72) 0%, T.accent.mix(#171112, 0.07).with-alpha(0.96) 56%, #080405fa 100%);
+    drop-shadow-blur: plate || app.full ? size * 0.14 : 0px;
+    drop-shadow-offset-y: size * 0.07;
+    drop-shadow-color: plate || app.full ? #000000a6 : transparent;
     if root.plate: Rectangle {
         y: 0;
-        height: root.size * 0.5;
+        height: root.size * 0.52;
         border-radius: root.size * 0.24;
-        background: @linear-gradient(180deg, #ffffff1f 0%, #ffffff00 100%);
+        background: @linear-gradient(180deg, #ffffff38 0%, #ffffff08 60%, #ffffff00 100%);
     }
     if root.app.icon.width > 0: Image {
         property <length> s: root.app.full ? root.size : root.size * (root.plate ? 0.64 : 0.9);
@@ -116,8 +126,10 @@ component Tile inherits Rectangle {
     }
     Rectangle {
         border-radius: root.size * 0.24;
-        border-width: root.lit || root.plate || T.icon-style == 1 ? 1px : 0px;
-        border-color: root.lit ? T.accent.with-alpha(0.9) : T.icon-style == 1 ? T.accent.with-alpha(0.5) : #ffffff1c;
+        border-width: root.lit || root.plate || T.icon-style == 1 ? 1.2px : 0px;
+        border-color: root.lit ? T.accent.with-alpha(0.95)
+            : T.icon-style == 1 ? @linear-gradient(150deg, T.accent.brighter(0.4) 0%, T.accent.with-alpha(0.35) 45%, T.accent.with-alpha(0.75) 100%)
+            : @linear-gradient(150deg, #ffffff66 0%, #ffffff12 42%, #ffffff30 100%);
     }
 }
 
@@ -171,7 +183,68 @@ component AppCell inherits Rectangle {
     }
 }
 
-// A pane of smoked glass. Drag it by any empty part; drag its bottom-right corner to resize it.
+// The liquid edge: a glass rim that is thick and bright where the light hits it
+// and thin on the shaded sides, like the edge of a drop of water.
+component Rim inherits Rectangle {
+    in property <length> r;
+    in property <bool> hot;
+    property <float> w: max(8, self.width / 1px);
+    property <float> h: max(8, self.height / 1px);
+    property <float> rad: clamp(r / 1px, 2, min(w, h) / 2);
+    pure function box(x: float, y: float, bw: float, bh: float, c: float) -> string {
+        return "M " + (x + c) + " " + y + " H " + (x + bw - c)
+            + " A " + c + " " + c + " 0 0 1 " + (x + bw) + " " + (y + c) + " V " + (y + bh - c)
+            + " A " + c + " " + c + " 0 0 1 " + (x + bw - c) + " " + (y + bh) + " H " + (x + c)
+            + " A " + c + " " + c + " 0 0 1 " + x + " " + (y + bh - c) + " V " + (y + c)
+            + " A " + c + " " + c + " 0 0 1 " + (x + c) + " " + y + " Z ";
+    }
+    // light caught inside the glass, just in from the edge
+    Rectangle {
+        border-radius: root.rad * 1px;
+        border-width: 7px;
+        border-color: T.accent.with-alpha(root.hot ? 0.085 : 0.05);
+    }
+    Rectangle {
+        border-radius: root.rad * 1px;
+        border-width: 4px;
+        border-color: T.accent.with-alpha(root.hot ? 0.11 : 0.07);
+    }
+    Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.w;
+        viewbox-height: root.h;
+        fill-rule: evenodd;
+        commands: root.box(0, 0, root.w, root.h, root.rad) + root.box(2.9, 2.9, root.w - 4.1, root.h - 4.1, max(1, root.rad - 2.3));
+        fill: @linear-gradient(135deg,
+            #ffffffe8 0%,
+            T.accent.brighter(0.55) 7%,
+            T.accent.with-alpha(0.72) 22%,
+            T.accent.with-alpha(0.22) 44%,
+            T.accent.with-alpha(0.16) 60%,
+            T.accent.with-alpha(0.78) 84%,
+            #ffffffc8 100%);
+        opacity: root.hot ? 1 : 0.88;
+    }
+    // the glint on the top-left shoulder
+    Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.w;
+        viewbox-height: root.h;
+        commands: "M 5.6 " + (root.rad + 4) + " V " + root.rad + " A " + (root.rad - 5.6) + " " + (root.rad - 5.6) + " 0 0 1 " + root.rad + " 5.6 H " + (root.rad + 22);
+        stroke: @linear-gradient(135deg, #ffffffb0 0%, #ffffff50 50%, #ffffff00 100%);
+        stroke-width: 1.6px;
+        fill: transparent;
+        visible: root.rad > 9;
+    }
+}
+
+// A pane of liquid glass. Drag it by any empty part; drag its bottom-right corner to resize it.
 component Card inherits Rectangle {
     in-out property <float> zoom: 1;
     in property <float> max-zoom: 1.6;
@@ -191,18 +264,36 @@ component Card inherits Rectangle {
     property <float> start-zoom;
     property <length> start-x;
     property <bool> hot: drag.has-hover || dragging || resizing || grip.has-hover;
-    // the card fills its own window
-    x: 0;
-    y: 0;
+    // the card fills its own window, less the room for its shadow
+    x: T.pad;
+    y: T.pad;
     width: base-w * zoom;
     height: base-h * zoom;
     border-radius: T.radius * zoom;
-    background: T.card;
-    border-width: 1px;
-    border-color: hot ? T.accent.with-alpha(0.65) : T.edge;
+    background: T.body;
+    drop-shadow-blur: 13px;
+    drop-shadow-offset-y: 5px;
+    drop-shadow-color: #000000b8;
     opacity: shown ? 1 : 0;
     visible: self.opacity > 0.01;
     animate opacity { duration: T.d; delay: shown ? T.step * order : 0ms; easing: ease-out; }
+    // gloss across the top of the glass
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: min(root.height * 0.5, 120px);
+        border-radius: root.border-radius;
+        background: @linear-gradient(180deg, #ffffff17 0%, #ffffff06 45%, #ffffff00 100%);
+    }
+    Rim {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        r: root.border-radius;
+        hot: root.hot;
+    }
     Rectangle {
         x: 0;
         y: 0;
@@ -210,29 +301,10 @@ component Card inherits Rectangle {
         height: root.base-h;
         transform-origin: { x: 0px, y: 0px };
         transform-scale: root.zoom;
+        // Nothing here may depend on the mouse position, or every mouse move would redraw the widget.
         if T.glow: Rectangle {
             border-radius: T.radius;
-            clip: true;
-            Rectangle {
-                background: @linear-gradient(160deg, T.accent.with-alpha(0.14) 0%, T.accent.with-alpha(0) 42%);
-            }
-            // a soft light that follows the cursor
-            Rectangle {
-                x: drag.mouse-x - 170px;
-                y: drag.mouse-y - 170px;
-                width: 340px;
-                height: 340px;
-                background: @radial-gradient(circle, T.accent.with-alpha(0.17) 0%, T.accent.with-alpha(0) 70%);
-                opacity: drag.has-hover && !root.dragging ? 1 : 0;
-                animate opacity { duration: T.d; }
-            }
-        }
-        if T.glow: Rectangle {
-            x: T.radius + 8px;
-            y: 0;
-            width: max(0px, root.base-w - 2 * T.radius - 16px);
-            height: 1px;
-            background: @linear-gradient(90deg, T.accent.with-alpha(0) 0%, T.accent.with-alpha(0.75) 50%, T.accent.with-alpha(0) 100%);
+            background: @linear-gradient(160deg, T.accent.with-alpha(0.14) 0%, T.accent.with-alpha(0) 42%);
         }
         drag := TouchArea {
             mouse-cursor: T.locked ? MouseCursor.default : root.dragging ? MouseCursor.grabbing : MouseCursor.grab;
@@ -325,15 +397,16 @@ component Head inherits Rectangle {
         y: 0;
         text: root.text;
         font-family: T.mono;
-        font-size: 12px;
-        color: T.muted;
+        font-size: 13px;
+        font-weight: 500;
+        color: T.ink.with-alpha(0.88);
     }
     Text {
         x: t.preferred-width + 3px;
         y: -3px;
         text: root.sup;
         font-family: T.mono;
-        font-size: 9.5px;
+        font-size: 10.5px;
         font-weight: 500;
         color: T.accent;
     }
@@ -347,7 +420,14 @@ component IconBtn inherits Rectangle {
     width: 30px;
     height: 30px;
     border-radius: 9px;
-    background: ta.has-hover && active ? T.accent.with-alpha(0.18) : T.well;
+    background: ta.has-hover && active
+        ? @linear-gradient(180deg, T.accent.with-alpha(0.34) 0%, T.accent.with-alpha(0.12) 100%)
+        : @linear-gradient(180deg, #ffffff1a 0%, #ffffff06 100%);
+    border-width: 1px;
+    border-color: @linear-gradient(160deg, #ffffff38 0%, #ffffff08 55%, T.accent.with-alpha(0.35) 100%);
+    drop-shadow-blur: 5px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-color: #00000090;
     opacity: active ? 1 : 0.25;
     animate background { duration: T.quick; }
     Path {
@@ -856,14 +936,31 @@ export component AppWindow inherits Window {
                     color: T.accent;
                 }
                 if T.glow: Rectangle {
-                    for o in [[-2, 0], [2, 0], [0, -2], [0, 2], [-4, 3], [4, 3]]: Text {
+                    for o in [[-3, 0], [3, 0], [0, -3], [0, 3]]: Text {
                         x: 19px + o[0] * 1px;
                         y: (T.clock-seconds ? 8px : -3px) + o[1] * 1px;
                         text: root.time-text;
                         font-family: T.display;
                         font-size: T.clock-seconds ? 132px : 144px;
-                        color: T.accent.with-alpha(0.09);
+                        color: T.accent.with-alpha(0.10);
                     }
+                }
+                // depth: the same digits stacked back and down, getting darker
+                for k in [7, 6, 5, 4, 3, 2, 1]: Text {
+                    x: 19px + k * 0.75px;
+                    y: (T.clock-seconds ? 8px : -3px) + k * 1px;
+                    text: root.time-text;
+                    font-family: T.display;
+                    font-size: T.clock-seconds ? 132px : 144px;
+                    color: T.accent.mix(#120102, 0.62 - k * 0.065);
+                }
+                Text {
+                    x: 18.2px;
+                    y: (T.clock-seconds ? 8px : -3px) - 1px;
+                    text: root.time-text;
+                    font-family: T.display;
+                    font-size: T.clock-seconds ? 132px : 144px;
+                    color: T.accent.mix(#ffffff, 0.35);
                 }
                 big := Text {
                     x: 19px;
@@ -871,7 +968,7 @@ export component AppWindow inherits Window {
                     text: root.time-text;
                     font-family: T.display;
                     font-size: T.clock-seconds ? 132px : 144px;
-                    color: T.accent;
+                    color: T.metal;
                 }
                 if T.clock-seconds: Text {
                     x: 19px + big.preferred-width + 7px;
@@ -884,21 +981,36 @@ export component AppWindow inherits Window {
                 }
                 Rectangle {
                     x: 22px;
-                    y: 186px;
-                    width: parent.width - 100px;
-                    height: 2px;
-                    border-radius: 1px;
-                    background: #ffffff14;
+                    y: 183px;
+                    width: parent.width - 108px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: #00000070;
+                    border-width: 1px;
+                    border-color: #ffffff16;
                     Rectangle {
                         x: 0;
-                        width: parent.width * clamp(root.day-frac, 0, 1);
-                        border-radius: 1px;
-                        background: T.accent;
+                        y: 0;
+                        width: max(6px, parent.width * clamp(root.day-frac, 0, 1));
+                        height: 6px;
+                        border-radius: 3px;
+                        background: T.metal;
                     }
                 }
+                // one notch per hour
+                for i in 25: Rectangle {
+                    x: 24px + i * (parent.width - 113px) / 24;
+                    y: 191px;
+                    width: 1px;
+                    height: mod(i, 6) == 0 ? 5px : 2.5px;
+                    background: mod(i, 6) == 0 ? #f3e9e070 : #f3e9e038;
+                }
                 Text {
-                    x: parent.width - self.width - 22px;
+                    x: parent.width - self.width - 20px;
                     y: 179px;
+                    // a little slack: at some zoom levels the glyphs come out wider than measured
+                    width: self.preferred-width + 6px;
+                    horizontal-alignment: right;
                     text: round(root.day-frac * 100) + "% gone";
                     font-family: T.mono;
                     font-size: 10px;
@@ -932,7 +1044,9 @@ export component AppWindow inherits Window {
                     width: T.clock-seconds ? 20px : 28px;
                     height: T.clock-seconds ? 52px : 72px;
                     border-radius: 3px;
-                    background: T.accent.with-alpha(0.85);
+                    background: T.metal;
+                    drop-shadow-blur: 14px;
+                    drop-shadow-color: T.accent.with-alpha(0.7);
                 }
                 Text {
                     x: 22px;
@@ -1036,13 +1150,28 @@ export component AppWindow inherits Window {
                 y: 77px + floor(i / 7) * 35px;
                 width: 38px;
                 height: 35px;
+                if !c.today && !c.dim: Rectangle {
+                    x: 3px;
+                    y: 1.5px;
+                    width: 32px;
+                    height: 32px;
+                    border-radius: min(11px, T.radius);
+                    background: @linear-gradient(180deg, #ffffff0e 0%, #ffffff03 100%);
+                    border-width: 1px;
+                    border-color: @linear-gradient(160deg, #ffffff20 0%, #ffffff04 55%, #ffffff10 100%);
+                }
                 if c.today: Rectangle {
                     x: 3px;
                     y: 1.5px;
                     width: 32px;
                     height: 32px;
                     border-radius: min(16px, T.radius);
-                    background: T.accent;
+                    background: T.metal;
+                    border-width: 1px;
+                    border-color: @linear-gradient(160deg, #ffffffb0 0%, #ffffff10 50%, #ffffff55 100%);
+                    drop-shadow-blur: 11px;
+                    drop-shadow-offset-y: 2px;
+                    drop-shadow-color: T.accent.with-alpha(0.75);
                 }
                 Text {
                     text: c.text;
@@ -1179,16 +1308,20 @@ export component AppWindow inherits Window {
                 }
                 Rectangle {
                     x: 84px;
-                    y: 31px;
+                    y: 28px;
                     width: parent.width - 84px - 56px;
-                    height: 2px;
-                    border-radius: 1px;
-                    background: #ffffff12;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: #00000070;
+                    border-width: 1px;
+                    border-color: #ffffff14;
                     Rectangle {
                         x: 0;
-                        width: parent.width * r.frac;
-                        border-radius: 1px;
-                        background: T.accent;
+                        y: 0;
+                        width: max(6px, parent.width * r.frac);
+                        height: 6px;
+                        border-radius: 3px;
+                        background: T.metal;
                     }
                 }
                 Text {
@@ -1307,13 +1440,27 @@ export component AppWindow inherits Window {
                 color: T.dim;
                 overflow: elide;
             }
+            // the side of the key
+            Rectangle {
+                x: keycap.x;
+                y: keycap.y + 3.5px;
+                width: keycap.width;
+                height: keycap.height;
+                border-radius: keycap.border-radius;
+                background: T.accent.mix(#140102, 0.4);
+                drop-shadow-blur: 9px;
+                drop-shadow-offset-y: 2px;
+                drop-shadow-color: T.accent.with-alpha(0.5);
+            }
             keycap := Rectangle {
                 x: parent.width - self.width - 13px;
-                y: (parent.height - self.height) / 2;
+                y: (parent.height - self.height) / 2 - 2px;
                 width: cap.preferred-width + 22px;
                 height: 32px;
                 border-radius: min(10px, T.radius);
-                background: T.accent;
+                background: T.metal;
+                border-width: 1px;
+                border-color: @linear-gradient(170deg, #ffffffa0 0%, #ffffff10 45%, #00000030 100%);
                 cap := Text {
                     text: root.hotkey-text;
                     color: T.on-accent;
@@ -1344,8 +1491,16 @@ export component AppWindow inherits Window {
             height: root.dh;
             border-radius: 18px;
             background: T.panel;
-            border-width: 1px;
-            border-color: T.accent.with-alpha(0.42);
+            drop-shadow-blur: 34px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #000000c8;
+            Rim {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                r: 18px;
+            }
             opacity: root.drawer-open ? 1 : 0;
             visible: root.mode == "overlay" && self.opacity > 0.01;
             animate opacity { duration: T.d; easing: ease-out; }
@@ -1984,8 +2139,16 @@ export component AppWindow inherits Window {
                 y: clamp(root.menu-y, 8px, max(8px, root.height - self.height - 8px));
                 border-radius: 14px;
                 background: T.menu;
-                border-width: 1px;
-                border-color: T.accent.with-alpha(0.48);
+                drop-shadow-blur: 18px;
+                drop-shadow-offset-y: 6px;
+                drop-shadow-color: #000000b8;
+                Rim {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    r: 14px;
+                }
                 TouchArea { }
                 Text {
                     x: 18px;
