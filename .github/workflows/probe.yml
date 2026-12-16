@@ -1,0 +1,34 @@
+name: Run Tara on Windows
+
+on:
+  push:
+    branches: [windows-test]
+
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: true
+      - name: Build
+        run: cargo build --release
+      - name: Software OpenGL (from the official MSYS2 packages)
+        shell: pwsh
+        run: |
+          & C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64-mesa"
+          Get-ChildItem C:\msys64\mingw64\bin\*.dll | Where-Object { $_.Name -match 'opengl|gallium' } | ForEach-Object { $_.Name }
+      - name: Run it and look
+        shell: pwsh
+        timeout-minutes: 10
+        run: ./.github/probe/probe.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe
+          path: probe-out
