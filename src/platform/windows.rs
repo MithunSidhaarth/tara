@@ -499,6 +499,7 @@ pub fn keep_on_desktop() {
             || is_ours(front)
             || matches!(class_of(front).as_str(), "WorkerW" | "Progman" | "Shell_TrayWnd");
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        let others = widgets.clone();
         for (raw, win) in widgets {
             let h = hwnd(raw);
             if !IsWindowVisible(h).as_bool() {
@@ -510,8 +511,7 @@ pub fn keep_on_desktop() {
                     update(raw, |w| w.raised = false);
                     pin(h);
                 } else if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 {
-                    // "Show desktop" pushes down whichever window had the focus, even after we raised it
-                    let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
+                    try_raise(h, &others);
                 }
             } else if is_above(desk, h) {
                 if no_app {
@@ -556,6 +556,44 @@ fn diag() {
                 let _ = writeln!(f, "{} {}", GetTickCount(), line);
             }
         }
+    }
+}
+
+fn note(line: &str) {
+    let Ok(path) = std::env::var("TARA_DEBUG") else { return };
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(f, "{} {}", unsafe { GetTickCount() }, line);
+    }
+}
+
+unsafe fn try_raise(h: HWND, others: &[(isize, Win)]) {
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNA};
+    static TRIES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = TRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    let top = |h: HWND| GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
+    let r = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
+    let mut log = format!("try{} {:?} A ok={:?} top={}", n, h.0, r.is_ok(), top(h));
+    if !top(h) {
+        if let Some((o, _)) = others.iter().find(|(o, _)| *o != h.0 as isize && top(hwnd(*o))) {
+            let r = SetWindowPos(h, hwnd(*o), 0, 0, 0, 0, flags);
+            log += &format!(" | B after {:x} ok={:?} top={}", o, r.is_ok(), top(h));
+        }
+    }
+    if !top(h) {
+        let _ = SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+        let r = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
+        log += &format!(" | D ok={:?} top={}", r.is_ok(), top(h));
+    }
+    if !top(h) {
+        let _ = ShowWindow(h, SW_HIDE);
+        let _ = ShowWindow(h, SW_SHOWNA);
+        let r = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags);
+        log += &format!(" | C ok={:?} top={}", r.is_ok(), top(h));
+    }
+    if n < 40 {
+        note(&log);
     }
 }
 
