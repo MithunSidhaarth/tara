@@ -120,7 +120,21 @@ fn new_window(mode: &str) -> Result<AppWindow, slint::PlatformError> {
     // several windows queue behind each other.
     #[cfg(windows)]
     {
-        let _ = ui.window().set_rendering_notifier(|state, api| {
+        let tag = mode.to_string();
+        let mut t0 = Instant::now();
+        let _ = ui.window().set_rendering_notifier(move |state, api| {
+            if matches!(state, slint::RenderingState::BeforeRendering) {
+                t0 = Instant::now();
+            }
+            if matches!(state, slint::RenderingState::AfterRendering) {
+                if let Ok(path) = std::env::var("TARA_DEBUG") {
+                    use std::io::Write;
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                        let _ = writeln!(f, "{now} {tag} {}", t0.elapsed().as_micros());
+                    }
+                }
+            }
             if let (slint::RenderingState::RenderingSetup, slint::GraphicsAPI::NativeOpenGL { get_proc_address }) = (state, api) {
                 platform::disable_vsync(*get_proc_address);
             }

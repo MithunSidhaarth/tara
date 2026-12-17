@@ -26,7 +26,7 @@ jobs:
       - name: Run it and look
         shell: pwsh
         timeout-minutes: 25
-        run: ./.github/probe/full.ps1
+        run: ./.github/probe/perf.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
