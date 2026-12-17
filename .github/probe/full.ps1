@@ -179,6 +179,19 @@ function Z-Of-Class($cls) {
 }
 function Overlay { @(Tara-Windows $proc.Id | Where-Object { $_.Title -eq 'Tara' }).Count -gt 0 }
 
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class Spi {
+  [DllImport("user32.dll", EntryPoint="SystemParametersInfoW")] public static extern bool Set(uint a, uint b, IntPtr c, uint d);
+  [DllImport("user32.dll", EntryPoint="SystemParametersInfoW")] public static extern bool Get(uint a, uint b, ref int c, uint d);
+}
+"@
+$on = 0; [Spi]::Get(0x1042, 0, [ref]$on, 0) | Out-Null
+Say "  animation effects before: $on"
+[Spi]::Set(0x1043, 0, [IntPtr]1, 3) | Out-Null
+[Spi]::Get(0x1042, 0, [ref]$on, 0) | Out-Null
+Check ($on -ne 0) 'animation effects are on for this test'
 $proc = Start-Process "$exe\tara.exe" -PassThru
 Start-Sleep 28
 Check (-not $proc.HasExited) 'starts'

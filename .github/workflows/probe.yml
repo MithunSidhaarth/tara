@@ -29,7 +29,7 @@ jobs:
         if: always()
         run: |
           Remove-Item probe-out -Recurse -Force -ErrorAction SilentlyContinue
-          ./.github/probe/anim.ps1
+          ./.github/probe/full.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
