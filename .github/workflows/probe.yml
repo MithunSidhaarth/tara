@@ -23,13 +23,9 @@ jobs:
         run: |
           & C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64-mesa"
           Get-ChildItem C:\msys64\mingw64\bin\*.dll | Where-Object { $_.Name -match 'opengl|gallium' } | ForEach-Object { $_.Name }
-      - name: Run it and look
-        shell: pwsh
-        timeout-minutes: 25
-        run: ./.github/probe/perf.ps1
       - name: Full pass
         shell: pwsh
-        timeout-minutes: 25
+        timeout-minutes: 35
         if: always()
         run: |
           Remove-Item probe-out -Recurse -Force -ErrorAction SilentlyContinue

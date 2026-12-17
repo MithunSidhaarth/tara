@@ -367,6 +367,83 @@ Start-Sleep 2
 $proc = Start-Process "$exe\tara.exe" -PassThru
 Start-Sleep 35
 Check ((Widgets).Count -ge 6 -and -not (Overlay)) 'first launch: welcome animation plays and clears away'
+Check ((Rect-Of $proc.Id 'Tara csage') -eq $null) 'csage widget is off by default'
+Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+Start-Sleep 2
+
+# ---- the liquid opening
+'{"welcome": false, "csage": true}' | Set-Content "$env:APPDATA\Tara\config.json" -Encoding ascii
+$env:TARA_DEBUG = "$out\frames.txt"
+$proc = Start-Process "$exe\tara.exe" -PassThru
+Start-Sleep 30
+Check ((Rect-Of $proc.Id 'Tara csage') -ne $null) 'csage widget shows once switched on'
+Shot '07a-csage-not-installed'
+[W]::SetCursorPos(1915, 540) | Out-Null
+Key 0x20 -alt; Start-Sleep 5; Key 0x1B; Start-Sleep 4
+$t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+Key 0x20 -alt
+$k = 0
+foreach ($wait in 120, 120, 120, 120, 120) { Start-Sleep -Milliseconds $wait; $k++; Shot "08-opening-$k" }
+Start-Sleep 5
+$t1 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+Check (Overlay) 'search is open after the opening animation'
+Shot '08-opening-done'
+$f = @(Get-Content $env:TARA_DEBUG -ErrorAction SilentlyContinue | ForEach-Object { $p = $_ -split ' '; [pscustomobject]@{ T = [long]$p[0]; Us = [long]$p[2] } } | Where-Object { $_.T -ge $t0 -and $_.T -lt $t1 })
+if ($f.Count) {
+  Say ("  opening: {0} frames, avg {1:N0} ms, worst {2:N0} ms, last frame {3} ms after the key (software renderer)" -f $f.Count, (($f | Measure-Object Us -Average).Average / 1000), (($f | Measure-Object Us -Maximum).Maximum / 1000), ($f[-1].T - $t0))
+  Check (($f[-1].T - $t0) -lt 4500) 'the overlay stops drawing once the animation is over'
+} else { Say '  no frames logged' }
+$proc.Refresh(); $c0 = $proc.TotalProcessorTime.TotalMilliseconds
+Start-Sleep 8
+$proc.Refresh(); $ms = $proc.TotalProcessorTime.TotalMilliseconds - $c0
+Check ($ms -lt 900) ("search sitting open for 8s used {0:N0} ms CPU" -f $ms)
+Key 0x1B; Start-Sleep 4
+Check (-not (Overlay)) 'esc closes it'
+# typing straight away, while the liquid is still moving
+Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+Key 0x20 -alt; Start-Sleep -Milliseconds 300
+Type-Keys 'notepad'; Start-Sleep 3
+Key 0x0D; Start-Sleep 9
+Check (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -gt 0) 'typing during the animation: notepad + enter opens Notepad'
+Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep 3
+if (Overlay) { Key 0x1B; Start-Sleep 3 }
+Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+
+# ---- the csage widget, against the real csage
+python -m pip install -q uv 2>&1 | Out-Null
+python -m uv tool install -q --python 3.12 git+https://github.com/MithunSidhaarth/csage 2>&1 | ForEach-Object { Say "  $_" }
+$cs = "$env:USERPROFILE\.local\bin\csage.exe"
+Check (Test-Path $cs) 'csage installs'
+$env:PYTHONUTF8 = '1'
+& $cs add-token 'sk-ant-oat01-not-a-real-token-one' --email kc@example.com 2>&1 | ForEach-Object { Say "  $_" }
+& $cs add-token 'sk-ant-oat01-not-a-real-token-two' --email college@example.com 2>&1 | ForEach-Object { Say "  $_" }
+& $cs alias 1 main 2>&1 | ForEach-Object { Say "  $_" }
+& $cs switch 2 --json 2>&1 | Out-Null
+function Active { try { ((& $cs status --json) -join "`n" | ConvertFrom-Json).active.number } catch { -1 } }
+Check ((Active) -eq 2) 'csage has two accounts, on #2'
+$proc = Start-Process "$exe\tara.exe" -PassThru
+Start-Sleep 40
+[W]::SetCursorPos(1915, 540) | Out-Null
+Shot '07b-csage-accounts'
+$r = Rect-Of $proc.Id 'Tara csage'
+Say "  csage window: $($r.L),$($r.T) $($r.R - $r.L)x$($r.B - $r.T)"
+Check (($r.B - $r.T) -gt 370) 'csage widget grew to fit both accounts'
+Click ($r.L + 146) ($r.T + 246); Start-Sleep 2
+Shot '07c-csage-asks'
+Check ((Active) -eq 2) 'clicking an account asks first, nothing switched yet'
+Click ($r.L + 207) ($r.T + 273); Start-Sleep 15
+Check ((Active) -eq 1) 'confirming switches csage to #1'
+Shot '07d-csage-switched'
+Click ($r.L + 146) ($r.T + 314); Start-Sleep 2
+Click ($r.L + 207) ($r.T + 341); Start-Sleep 15
+Check ((Active) -eq 2) 'and back to #2'
+[W]::SetCursorPos(1915, 540) | Out-Null
+Start-Sleep 5
+$proc.Refresh(); $c0 = $proc.TotalProcessorTime.TotalMilliseconds
+Start-Sleep 10
+$proc.Refresh(); $ms = $proc.TotalProcessorTime.TotalMilliseconds - $c0
+Check ($ms -lt 700) ("idle with the csage widget on: {0:N0} ms CPU in 10s" -f $ms)
 Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
 Say 'done'
 Emit-Shots

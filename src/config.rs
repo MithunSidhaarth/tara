@@ -55,6 +55,8 @@ pub struct Config {
     pub widget_pos: HashMap<String, (f32, f32)>,
     /// Widgets the user switched off.
     pub widgets_off: Vec<String>,
+    /// The Claude Code usage widget. It needs csage, so it is off until switched on.
+    pub csage: bool,
 }
 
 impl Default for Config {
@@ -86,6 +88,7 @@ impl Default for Config {
             group_order: Vec::new(),
             widget_pos: HashMap::new(),
             widgets_off: vec!["note".into()],
+            csage: false,
         }
     }
 }
