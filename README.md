@@ -18,6 +18,9 @@ Built in Rust with [Slint](https://slint.dev): one small native program, no brow
   itself, pauses when you lock the PC or step away, and keeps it in
   `%APPDATA%\Tara\screentime.json`. It never leaves the PC.
 - **Sticky note** (off by default): type into it, it saves itself.
+- **Claude Code usage** (off by default): for [csage](https://github.com/MithunSidhaarth/csage).
+  Tokens today, the last seven days, and each account's 5 hour and weekly limits. Click another
+  account to switch to it. Tara only runs csage while this widget is on.
 - **Prompt bar**: click it for the app drawer.
 
 Drag a widget by any empty part to move it. Drag its bottom-right corner to resize it.
@@ -25,6 +28,8 @@ Widgets never land on top of each other, and they remember where you left them.
 
 ## The app drawer
 
+- Opens with a drop of liquid in your accent color that splats into the drawer and drains off it.
+  Set motion to Off to skip it.
 - Every app the Start menu knows about, with its real icon, sorted into groups.
 - Search by name, by initials (`vsc`), or by what you want to do (`edit a photo`).
 - Right-click an app to open it, favorite it, hide it or move it to another group.
@@ -87,6 +92,7 @@ The installer script is `installer/tara.iss` (Inno Setup 6).
 | `src/layout.rs` | Widget placement without overlaps |
 | `src/icons.rs` | Icon trimming, rounding and colors |
 | `src/screentime.rs` | Screen time counting |
+| `src/csage.rs` | Reading usage from csage, and switching accounts through it |
 | `src/platform/windows.rs` | App list, icons, launching, desktop windows, hotkey |
 | `src/platform/other.rs` | Demo apps so the UI also runs on Linux/macOS for development |
 | `src/categorize.rs` | Group rules |

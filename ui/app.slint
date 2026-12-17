@@ -27,6 +27,8 @@ export struct AppRow { app: AppItem, group: string }
 export struct CalDay { text: string, today: bool, dim: bool }
 export struct ScreenDay { label: string, frac: float, today: bool }
 export struct ScreenApp { app: AppItem, time: string, frac: float }
+export struct CsageLimit { known: bool, frac: float, text: string, left: string }
+export struct CsageAccount { number: int, name: string, plan: string, active: bool, five: CsageLimit, week: CsageLimit, problem: string }
 
 export global T {
     // Everything here is user-changeable from Settings, and everything else derives from it.
@@ -704,6 +706,334 @@ component MenuRow inherits Rectangle {
     }
 }
 
+// One usage limit: "5h  [=====     ]  42%  2h 10m"
+component LimitBar inherits Rectangle {
+    in property <string> label;
+    in property <CsageLimit> l;
+    height: 15px;
+    Text {
+        x: 0;
+        y: 0;
+        width: 18px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.label;
+        font-family: T.mono;
+        font-size: 9.5px;
+        color: T.dim;
+    }
+    Rectangle {
+        x: 20px;
+        y: 4.5px;
+        width: root.width - 20px - 90px;
+        height: 6px;
+        border-radius: 3px;
+        background: #00000078;
+        border-width: 1px;
+        border-color: #ffffff0e;
+        if root.l.known && root.l.frac > 0: Rectangle {
+            x: 0;
+            y: 0;
+            width: max(6px, parent.width * root.l.frac);
+            height: 6px;
+            border-radius: 3px;
+            background: root.l.frac >= 0.9 ? @linear-gradient(90deg, #ff9d2e 0%, #ffd166 100%) : T.metal;
+        }
+    }
+    Text {
+        x: root.width - 88px;
+        y: 0;
+        width: 32px;
+        height: parent.height;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+        text: root.l.known ? root.l.text : "–";
+        font-family: T.mono;
+        font-size: 10px;
+        font-weight: 500;
+        color: root.l.known && root.l.frac >= 0.9 ? #ffc24d : T.ink;
+    }
+    Text {
+        x: root.width - 53px;
+        y: 0;
+        width: 53px;
+        height: parent.height;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+        text: root.l.left;
+        font-family: T.mono;
+        font-size: 9.5px;
+        color: T.dim;
+    }
+}
+
+// A bead of mercury left behind on the glass while the rest drains off.
+component Bead inherits Rectangle {
+    in property <length> cx;
+    in property <length> cy;
+    in property <length> size;
+    x: cx - size / 2;
+    y: cy - size / 2;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    visible: size > 1.5px;
+    border-width: 1px;
+    border-color: T.accent.mix(#ffffff, 0.62);
+    background: @linear-gradient(160deg, T.accent.mix(#ffffff, 0.55) 0%, T.accent 36%, T.accent.mix(#030001, 0.14) 74%, T.accent 100%);
+    Rectangle {
+        x: parent.width * 0.22;
+        y: parent.height * 0.16;
+        width: parent.width * 0.3;
+        height: parent.height * 0.22;
+        border-radius: self.height / 2;
+        background: #ffffffe6;
+    }
+}
+
+// The drawer's opening. `t` runs 0 to 1: a drop falls (to 0.14), splats and jiggles out into
+// a rounded rectangle of this size (to 0.46), then drains off the bottom in a wave.
+component Mercury inherits Rectangle {
+    in property <float> t;
+    property <float> W: self.width / 1px;
+    property <float> H: self.height / 1px;
+    property <float> K: 0.5523;
+    property <float> M: 28;
+    // the liquid is the accent colour, lit hard: bright crests, nearly black troughs
+    property <color> hi: T.accent.mix(#ffffff, 0.62);
+    property <color> deep: T.accent.mix(#030001, 0.14);
+
+    // falling, then spreading
+    property <float> fall: clamp(t / 0.14, 0, 1);
+    property <float> s: clamp((t - 0.14) / 0.32, 0, 1);
+    property <float> wide: 1 - (1 - s) * (1 - s) * (1 - s);
+    property <float> tall0: clamp((s - 0.12) / 0.88, 0, 1);
+    property <float> tall: tall0 * tall0 * (3 - 2 * tall0);
+    property <float> bw: s <= 0 ? 46 * (1 - 0.26 * fall) : 34 + (W - 34) * wide;
+    property <float> bh: s <= 0 ? 46 * (1 + 0.6 * fall) : s < 0.12 ? 73.6 - 47.6 * (s / 0.12) : 26 + (H - 26) * tall;
+    property <float> cx: W / 2;
+    property <float> cy: H * (0.14 + 0.36 * fall * fall);
+    property <float> r: min(bw, bh) / 2 * (1 - tall) + 18 * tall;
+    property <float> x0: cx - bw / 2;
+    property <float> x1: cx + bw / 2;
+    property <float> y0: cy - bh / 2;
+    property <float> y1: cy + bh / 2;
+    // each side of the puddle jiggles on its own beat, and all settle flat by the end
+    property <float> J: 34 * sin(s * 180deg);
+    property <float> jt1: J * sin(s * 620deg);
+    property <float> jt2: J * sin(s * 620deg + 75deg);
+    property <float> jr1: J * sin(s * 620deg + 140deg);
+    property <float> jr2: J * sin(s * 620deg + 215deg);
+    property <float> jb1: J * sin(s * 620deg + 250deg);
+    property <float> jb2: J * sin(s * 620deg + 320deg);
+    property <float> jl1: J * sin(s * 620deg + 40deg);
+    property <float> jl2: J * sin(s * 620deg + 110deg);
+    property <float> ew: bw - 2 * r;
+    property <float> eh: bh - 2 * r;
+
+    if t < 0.46: Path {
+        x: -root.M * 1px;
+        y: -root.M * 1px;
+        width: root.width + 2 * root.M * 1px;
+        height: root.height + 2 * root.M * 1px;
+        viewbox-x: -root.M;
+        viewbox-y: -root.M;
+        viewbox-width: root.W + 2 * root.M;
+        viewbox-height: root.H + 2 * root.M;
+        fill: @linear-gradient(165deg, root.hi 0%, T.accent 16%, root.deep 38%, root.hi 49%, T.accent 60%, root.deep 80%, T.accent 93%, root.hi 100%);
+        stroke: root.hi.with-alpha(0.9);
+        stroke-width: 1.6px;
+        MoveTo { x: root.x0 + root.r; y: root.y0; }
+        CubicTo {
+            control-1-x: root.x0 + root.r + root.ew / 3;
+            control-1-y: root.y0 - root.jt1;
+            control-2-x: root.x0 + root.r + root.ew * 2 / 3;
+            control-2-y: root.y0 - root.jt2;
+            x: root.x1 - root.r;
+            y: root.y0;
+        }
+        CubicTo {
+            control-1-x: root.x1 - root.r + root.K * root.r;
+            control-1-y: root.y0;
+            control-2-x: root.x1;
+            control-2-y: root.y0 + root.r - root.K * root.r;
+            x: root.x1;
+            y: root.y0 + root.r;
+        }
+        CubicTo {
+            control-1-x: root.x1 + root.jr1;
+            control-1-y: root.y0 + root.r + root.eh / 3;
+            control-2-x: root.x1 + root.jr2;
+            control-2-y: root.y0 + root.r + root.eh * 2 / 3;
+            x: root.x1;
+            y: root.y1 - root.r;
+        }
+        CubicTo {
+            control-1-x: root.x1;
+            control-1-y: root.y1 - root.r + root.K * root.r;
+            control-2-x: root.x1 - root.r + root.K * root.r;
+            control-2-y: root.y1;
+            x: root.x1 - root.r;
+            y: root.y1;
+        }
+        CubicTo {
+            control-1-x: root.x1 - root.r - root.ew / 3;
+            control-1-y: root.y1 + root.jb1;
+            control-2-x: root.x1 - root.r - root.ew * 2 / 3;
+            control-2-y: root.y1 + root.jb2;
+            x: root.x0 + root.r;
+            y: root.y1;
+        }
+        CubicTo {
+            control-1-x: root.x0 + root.r - root.K * root.r;
+            control-1-y: root.y1;
+            control-2-x: root.x0;
+            control-2-y: root.y1 - root.r + root.K * root.r;
+            x: root.x0;
+            y: root.y1 - root.r;
+        }
+        CubicTo {
+            control-1-x: root.x0 - root.jl1;
+            control-1-y: root.y1 - root.r - root.eh / 3;
+            control-2-x: root.x0 - root.jl2;
+            control-2-y: root.y1 - root.r - root.eh * 2 / 3;
+            x: root.x0;
+            y: root.y0 + root.r;
+        }
+        CubicTo {
+            control-1-x: root.x0;
+            control-1-y: root.y0 + root.r - root.K * root.r;
+            control-2-x: root.x0 + root.r - root.K * root.r;
+            control-2-y: root.y0;
+            x: root.x0 + root.r;
+            y: root.y0;
+        }
+        Close { }
+    }
+    // the shine on the drop and the puddle
+    if t < 0.46: Rectangle {
+        x: (root.x0 + root.bw * 0.14) * 1px;
+        y: (root.y0 + root.bh * 0.08) * 1px;
+        width: root.bw * 0.46 * 1px;
+        height: root.bh * 0.3 * 1px;
+        border-radius: min(self.width, self.height) / 2;
+        background: @radial-gradient(circle, root.hi.with-alpha(0.55) 0%, root.hi.with-alpha(0.15) 45%, root.hi.with-alpha(0) 72%);
+    }
+
+    // draining
+    property <float> u: clamp((t - 0.46) / 0.54, 0, 1);
+    property <float> ue: u * u * (3 - 2 * u);
+    property <float> L: (H + 46) * ue;
+    property <float> A: 34 * sin(u * 180deg);
+    property <angle> ph: u * 560deg;
+    property <float> rr: max(0, 18 - L);
+    property <float> w0: min(H, L + A * sin(ph));
+    property <float> w1: min(H, L + A * sin(ph + 80deg));
+    property <float> w2: min(H, L + A * sin(ph + 160deg));
+    property <float> w3: min(H, L + A * sin(ph + 240deg));
+    property <float> w4: min(H, L + A * sin(ph + 320deg));
+    property <float> w5: min(H, L + A * sin(ph + 400deg));
+    property <float> w6: min(H, L + A * sin(ph + 480deg));
+    property <float> w7: min(H, L + A * sin(ph + 560deg));
+    property <float> w8: min(H, L + A * sin(ph + 640deg));
+    property <float> w9: min(H, L + A * sin(ph + 720deg));
+
+    if t >= 0.46 && L < H + 2: Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: root.W;
+        viewbox-height: root.H;
+        fill: @linear-gradient(165deg, root.hi 0%, T.accent 16%, root.deep 38%, root.hi 49%, T.accent 60%, root.deep 80%, T.accent 93%, root.hi 100%);
+        stroke: root.hi.with-alpha(0.9);
+        stroke-width: 1.6px;
+        MoveTo { x: 0; y: min(root.H, root.w0 + root.rr); }
+        CubicTo {
+            control-1-x: 0;
+            control-1-y: root.w0 + root.rr - root.K * root.rr;
+            control-2-x: root.rr - root.K * root.rr;
+            control-2-y: root.w0;
+            x: root.rr;
+            y: root.w0;
+        }
+        CubicTo {
+            control-1-x: root.W * 0.11;
+            control-1-y: root.w1;
+            control-2-x: root.W * 0.22;
+            control-2-y: root.w2;
+            x: root.W * 0.333;
+            y: root.w3;
+        }
+        CubicTo {
+            control-1-x: root.W * 0.444;
+            control-1-y: root.w4;
+            control-2-x: root.W * 0.555;
+            control-2-y: root.w5;
+            x: root.W * 0.667;
+            y: root.w6;
+        }
+        CubicTo {
+            control-1-x: root.W * 0.78;
+            control-1-y: root.w7;
+            control-2-x: root.W * 0.89;
+            control-2-y: root.w8;
+            x: root.W - root.rr;
+            y: root.w9;
+        }
+        CubicTo {
+            control-1-x: root.W - root.rr + root.K * root.rr;
+            control-1-y: root.w9;
+            control-2-x: root.W;
+            control-2-y: root.w9 + root.rr - root.K * root.rr;
+            x: root.W;
+            y: min(root.H, root.w9 + root.rr);
+        }
+        LineTo { x: root.W; y: max(root.H - 18, min(root.H, root.w9 + root.rr)); }
+        CubicTo {
+            control-1-x: root.W;
+            control-1-y: root.H - 18 + root.K * 18;
+            control-2-x: root.W - 18 + root.K * 18;
+            control-2-y: root.H;
+            x: root.W - 18;
+            y: root.H;
+        }
+        LineTo { x: 18; y: root.H; }
+        CubicTo {
+            control-1-x: 18 - root.K * 18;
+            control-1-y: root.H;
+            control-2-x: 0;
+            control-2-y: root.H - 18 + root.K * 18;
+            x: 0;
+            y: max(root.H - 18, min(root.H, root.w0 + root.rr));
+        }
+        Close { }
+    }
+    // beads it leaves behind: each appears as the wave passes it, slides a little and shrinks away
+    if t >= 0.46: Bead {
+        cx: root.width * 0.17;
+        cy: (root.H * 0.2 + max(0, root.L - root.H * 0.2 - 40) * 0.2) * 1px;
+        size: root.L < root.H * 0.2 + 40 ? 0px : 19px * (1 - clamp((root.L - root.H * 0.2 - 40) / (root.H * 0.5), 0, 1)) * (1 - root.u * root.u * root.u);
+    }
+    if t >= 0.46: Bead {
+        cx: root.width * 0.46;
+        cy: (root.H * 0.34 + max(0, root.L - root.H * 0.34 - 40) * 0.26) * 1px;
+        size: root.L < root.H * 0.34 + 40 ? 0px : 25px * (1 - clamp((root.L - root.H * 0.34 - 40) / (root.H * 0.5), 0, 1)) * (1 - root.u * root.u * root.u);
+    }
+    if t >= 0.46: Bead {
+        cx: root.width * 0.8;
+        cy: (root.H * 0.47 + max(0, root.L - root.H * 0.47 - 40) * 0.22) * 1px;
+        size: root.L < root.H * 0.47 + 40 ? 0px : 16px * (1 - clamp((root.L - root.H * 0.47 - 40) / (root.H * 0.42), 0, 1)) * (1 - root.u * root.u * root.u);
+    }
+    if t >= 0.46: Bead {
+        cx: root.width * 0.62;
+        cy: (root.H * 0.6 + max(0, root.L - root.H * 0.6 - 40) * 0.24) * 1px;
+        size: root.L < root.H * 0.6 + 40 ? 0px : 21px * (1 - clamp((root.L - root.H * 0.6 - 40) / (root.H * 0.34), 0, 1)) * (1 - root.u * root.u * root.u);
+    }
+}
+
 export component AppWindow inherits Window {
     title: root.mode == "overlay" ? "Tara" : "Tara " + root.mode;
     no-frame: true;
@@ -757,6 +1087,22 @@ export component AppWindow inherits Window {
     in property <[ScreenApp]> screen-apps;
     out property <length> screen-w: screen.width;
     out property <length> screen-h: screen.height;
+    in-out property <float> csage-zoom: 1;
+    in property <bool> show-csage: false;
+    // 0 reading, 1 has accounts, 2 csage isn't installed, 3 no accounts, 4 couldn't read
+    in property <int> csage-kind: 0;
+    in property <string> csage-message;
+    in property <string> csage-today;
+    in property <string> csage-note;
+    in property <[ScreenDay]> csage-days;
+    in property <[CsageAccount]> csage-accounts;
+    in property <int> csage-more;
+    in property <int> csage-switching: -1;
+    // the account the user clicked and hasn't confirmed yet
+    in-out property <int> csage-asking: -1;
+    callback csage-switch(int);
+    out property <length> csage-w: csagec.width;
+    out property <length> csage-h: csagec.height;
     in property <string> sec-text;
     in property <string> ampm-text;
     in property <string> cal-title;
@@ -779,13 +1125,24 @@ export component AppWindow inherits Window {
 
     in-out property <bool> drawer-open: false;
     in-out property <bool> menu-open: false;
+    // The drawer's opening, as one number from 0 to 1: a drop of mercury falls, spreads into
+    // the shape of the drawer, then drains off it (see Mercury). Closing is instant.
+    in-out property <bool> drawer-go: false;
+    property <bool> opening: root.drawer-open && root.drawer-go;
+    property <float> op: opening ? 1 : 0;
+    animate op { duration: root.opening ? (T.motion == 2 ? 0ms : T.motion == 1 ? 600ms : 900ms) : 0ms; }
     in-out property <string> query;
     in-out property <int> sel: 0;
     // 1 the sign flickers on, 2 widgets arrive, 3 done
     in-out property <int> intro: 3;
     in-out property <int> frame: 0;
 
-    changed drawer-open => { root.overlay-changed(); }
+    changed drawer-open => {
+        if (!root.drawer-open) {
+            root.drawer-go = false;
+        }
+        root.overlay-changed();
+    }
     changed menu-open => { root.overlay-changed(); }
     changed intro => { root.intro-changed(); }
 
@@ -1351,6 +1708,282 @@ export component AppWindow inherits Window {
             }
         }
 
+        csagec := Card {
+            base-w: 300px;
+            base-h: root.csage-kind == 1 ? 214px + root.csage-accounts.length * 68px + (root.csage-more > 0 ? 20px : 0px) + 6px : 196px;
+            zoom <=> root.csage-zoom;
+            max-zoom: root.max-zoom;
+            shown: root.mode == "csage" && root.arrived;
+            drag-begin => { root.drag-begin(); }
+            drag-move(x, y) => { root.drag-move(x, y); }
+            drag-end => { root.drag-end(); }
+            resize-begin => { root.resize-begin(); }
+            resize-step => { root.resize-step(); }
+            resized => { root.resize-end(); }
+            order: 3;
+            Head {
+                text: "~/csage";
+                sup: root.csage-kind == 1 ? root.csage-accounts.length + root.csage-more : "";
+            }
+            if root.csage-kind != 1: Text {
+                x: 22px;
+                y: 44px;
+                width: 256px;
+                height: 136px;
+                text: root.csage-kind == 2 ? "csage isn't installed.\n\nin powershell, run:\nuv tool install\ngit+https://github.com/\nMithunSidhaarth/csage"
+                    : root.csage-kind == 3 ? "no accounts yet.\n\nsign in to claude code,\nthen run  csage add\nin a terminal."
+                    : root.csage-kind == 4 ? root.csage-message
+                    : "reading your usage…";
+                font-family: T.mono;
+                font-size: 11.5px;
+                color: root.csage-kind == 0 ? T.dim : T.muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            if root.csage-kind == 1: Rectangle {
+                x: 0;
+                y: 0;
+                width: 300px;
+                height: parent.height;
+                for k in [4, 3, 2, 1]: Text {
+                    x: 20px + k * 0.7px;
+                    y: 34px + k * 0.9px;
+                    text: root.csage-today;
+                    font-family: T.display;
+                    font-size: 66px;
+                    color: T.accent.mix(#120102, 0.58 - k * 0.09);
+                }
+                Text {
+                    x: 20px;
+                    y: 34px;
+                    text: root.csage-today;
+                    font-family: T.display;
+                    font-size: 66px;
+                    color: T.metal;
+                }
+                Text {
+                    x: 22px;
+                    y: 120px;
+                    width: 256px;
+                    text: root.csage-note;
+                    font-family: T.mono;
+                    font-size: 11px;
+                    color: T.muted;
+                    overflow: elide;
+                }
+                // tokens over the last seven days, today on the right
+                for d[i] in root.csage-days: Rectangle {
+                    x: 22px + i * 37px;
+                    y: 142px;
+                    width: 34px;
+                    height: 60px;
+                    Rectangle {
+                        x: 7px;
+                        y: 0;
+                        width: 20px;
+                        height: 42px;
+                        border-radius: 7px;
+                        background: #00000060;
+                        border-width: 1px;
+                        border-color: #ffffff12;
+                        Rectangle {
+                            x: 0;
+                            y: parent.height - self.height;
+                            width: parent.width;
+                            height: d.frac > 0 ? max(9px, parent.height * d.frac) : 0px;
+                            border-radius: 7px;
+                            background: d.today ? T.metal
+                                : @linear-gradient(180deg, T.accent.with-alpha(0.55) 0%, T.accent.with-alpha(0.22) 100%);
+                        }
+                    }
+                    Text {
+                        x: 0;
+                        y: 45px;
+                        width: parent.width;
+                        horizontal-alignment: center;
+                        text: d.label;
+                        font-family: T.mono;
+                        font-size: 10px;
+                        font-weight: d.today ? 500 : 400;
+                        color: d.today ? T.accent : T.dim;
+                    }
+                }
+                Rectangle {
+                    x: 22px;
+                    y: 206px;
+                    width: 256px;
+                    height: 1px;
+                    background: #ffffff12;
+                }
+                for a[i] in root.csage-accounts: Rectangle {
+                    x: 12px;
+                    y: 214px + i * 68px;
+                    width: 276px;
+                    height: 64px;
+                    border-radius: 12px;
+                    background: a.active ? T.accent.with-alpha(0.10) : acct-ta.has-hover ? #ffffff0b : #00000030;
+                    border-width: 1px;
+                    border-color: a.active ? T.accent.with-alpha(0.55) : acct-ta.has-hover ? T.accent.with-alpha(0.28) : #ffffff0d;
+                    acct-ta := TouchArea {
+                        enabled: !a.active && root.csage-switching < 0;
+                        mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
+                        clicked => { root.csage-asking = a.number; }
+                    }
+                    Rectangle {
+                        x: 11px;
+                        y: 12px;
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: a.active ? T.accent : transparent;
+                        border-width: 1px;
+                        border-color: a.active ? T.accent : T.dim;
+                        drop-shadow-blur: a.active && T.glow ? 7px : 0px;
+                        drop-shadow-color: T.accent;
+                    }
+                    Text {
+                        x: 27px;
+                        y: 6px;
+                        width: 152px;
+                        height: 20px;
+                        vertical-alignment: center;
+                        text: a.name;
+                        color: T.ink;
+                        font-family: T.ui;
+                        font-size: 13px;
+                        font-weight: a.active ? 600 : 500;
+                        overflow: elide;
+                    }
+                    Text {
+                        x: 180px;
+                        y: 6px;
+                        width: 84px;
+                        height: 20px;
+                        vertical-alignment: center;
+                        horizontal-alignment: right;
+                        text: a.active ? (a.plan != "" ? a.plan : "in use") : acct-ta.has-hover ? "switch →" : a.plan;
+                        color: a.active || acct-ta.has-hover ? T.accent : T.dim;
+                        font-family: T.mono;
+                        font-size: 9.5px;
+                        overflow: elide;
+                    }
+                    if a.problem == "" && root.csage-asking != a.number && root.csage-switching != a.number: Rectangle {
+                        LimitBar {
+                            x: 12px;
+                            y: 28px;
+                            width: 252px;
+                            label: "5h";
+                            l: a.five;
+                        }
+                        LimitBar {
+                            x: 12px;
+                            y: 43px;
+                            width: 252px;
+                            label: "wk";
+                            l: a.week;
+                        }
+                    }
+                    if a.problem != "" && root.csage-asking != a.number && root.csage-switching != a.number: Text {
+                        x: 27px;
+                        y: 30px;
+                        width: 236px;
+                        height: 24px;
+                        vertical-alignment: center;
+                        text: a.problem;
+                        color: T.dim;
+                        font-family: T.mono;
+                        font-size: 10.5px;
+                        overflow: elide;
+                    }
+                    if root.csage-switching == a.number: Text {
+                        x: 27px;
+                        y: 30px;
+                        height: 24px;
+                        vertical-alignment: center;
+                        text: "switching…";
+                        color: T.accent;
+                        font-family: T.mono;
+                        font-size: 11px;
+                    }
+                    if root.csage-asking == a.number && root.csage-switching != a.number: Rectangle {
+                        Text {
+                            x: 27px;
+                            y: 30px;
+                            height: 26px;
+                            vertical-alignment: center;
+                            text: "use this one?";
+                            color: T.muted;
+                            font-family: T.mono;
+                            font-size: 10.5px;
+                        }
+                        Rectangle {
+                            x: 144px;
+                            y: 30px;
+                            width: 70px;
+                            height: 26px;
+                            border-radius: 8px;
+                            background: yes-ta.has-hover ? T.accent : T.accent.with-alpha(0.8);
+                            Text {
+                                text: "switch";
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                color: T.on-accent;
+                                font-family: T.mono;
+                                font-size: 11px;
+                                font-weight: 500;
+                            }
+                            yes-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.csage-asking = -1;
+                                    root.csage-switch(a.number);
+                                }
+                            }
+                        }
+                        Rectangle {
+                            x: 220px;
+                            y: 30px;
+                            width: 44px;
+                            height: 26px;
+                            border-radius: 8px;
+                            background: no-ta.has-hover ? #ffffff14 : #00000050;
+                            border-width: 1px;
+                            border-color: #ffffff16;
+                            Text {
+                                text: "no";
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                color: T.ink;
+                                font-family: T.mono;
+                                font-size: 11px;
+                            }
+                            no-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.csage-asking = -1; }
+                            }
+                        }
+                    }
+                }
+                if root.csage-more > 0: Text {
+                    x: 22px;
+                    y: 214px + root.csage-accounts.length * 68px;
+                    width: 256px;
+                    horizontal-alignment: center;
+                    text: "+ " + root.csage-more + " more in csage";
+                    font-family: T.mono;
+                    font-size: 10px;
+                    color: T.dim;
+                }
+            }
+        }
+        // an unanswered "use this one?" goes away by itself
+        Timer {
+            interval: 8s;
+            running: root.csage-asking >= 0;
+            triggered => { root.csage-asking = -1; }
+        }
+
         favs := Card {
             base-w: 20px + T.fav-cols * 88px;
             base-h: 44px + max(1, ceil(root.favorites.length / T.fav-cols)) * 104px + 8px;
@@ -1640,645 +2273,675 @@ export component AppWindow inherits Window {
         }
 
         // ================= app drawer =================
-        drawer := Rectangle {
-            x: (root.width - root.dw) / 2;
-            y: (root.height - root.dh) / 2;
-            width: root.dw;
-            height: root.dh;
-            border-radius: 18px;
-            background: T.panel;
-            drop-shadow-blur: 20px;
-            drop-shadow-offset-y: 6px;
-            drop-shadow-color: #000000c8;
-            Rim {
-                x: 0;
-                y: 0;
-                width: parent.width;
-                height: parent.height;
-                r: 18px;
-            }
-            opacity: root.drawer-open ? 1 : 0;
-            visible: root.mode == "overlay" && self.opacity > 0.01;
-            TouchArea { }
-
-            // prompt
-            dp := Text {
-                x: 24px;
-                y: 0;
-                width: min(self.preferred-width, 230px);
-                height: 62px;
-                overflow: elide;
-                vertical-alignment: center;
-                text: T.prompt;
-                font-family: T.mono;
-                font-size: 15px;
-                font-weight: 500;
-                color: T.accent;
-            }
-            input := TextInput {
-                x: 24px + dp.width + 14px;
-                y: 0;
-                width: root.dw - self.x - 110px;
-                height: 62px;
-                vertical-alignment: center;
-                text <=> root.query;
-                color: T.ink;
-                font-family: T.mono;
-                font-size: 15px;
-                single-line: true;
-                selection-background-color: T.accent.with-alpha(0.35);
-                selection-foreground-color: T.ink;
-                text-cursor-width: 2px;
-                edited => { root.query-edited(self.text); }
-                accepted => { root.run-selected(); }
-            }
-            Text {
-                x: 28px + dp.width + 14px;
-                y: 0;
-                width: root.dw - self.x - 110px;
-                height: 62px;
-                vertical-alignment: center;
-                visible: root.query == "";
-                text: root.view == 1 ? "filter apps" : root.dw < 820px ? "open anything" : "open an app, or say what you want to do";
-                font-family: T.mono;
-                font-size: 15px;
-                color: T.dim;
-                overflow: elide;
-            }
-            Rectangle {
-                x: root.dw - 98px;
-                y: 11px;
-                width: 84px;
-                height: 40px;
-                border-radius: 10px;
-                background: run-ta.has-hover ? T.accent.brighter(0.12) : T.accent;
-                animate background { duration: T.quick; }
-                Text {
-                    text: "Run";
-                    color: T.on-accent;
-                    font-family: T.mono;
-                    font-size: 14px;
-                    font-weight: 500;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                run-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.run-selected(); }
-                }
-            }
-            Rectangle {
-                x: 1px;
-                y: 62px;
-                width: root.dw - 2px;
-                height: 1px;
-                background: T.line;
-            }
-
-            // sidebar
-            Flickable {
-                x: 10px;
-                y: 74px;
-                width: root.side - 20px;
-                height: root.dh - 74px - 34px - 92px;
-                content-height: root.tabs.length * 39px;
-                for t[i] in root.tabs: TabRow {
+        // Until the liquid has taken the drawer's shape, only one pixel of the drawer is let
+        // through. Not zero: Slint takes the keyboard away from a text box that is clipped
+        // away completely, and you have to be able to type while it pours.
+        stage := Rectangle {
+            property <bool> held: root.op < 0.46;
+            x: held ? (root.width + root.dw) / 2 - 130px : 0px;
+            y: held ? (root.height - root.dh) / 2 + 31px : 0px;
+            width: held ? 1px : root.width;
+            height: held ? 1px : root.height;
+            clip: held;
+            drawer := Rectangle {
+                x: (root.width - root.dw) / 2 - stage.x;
+                y: (root.height - root.dh) / 2 - stage.y;
+                width: root.dw;
+                height: root.dh;
+                border-radius: 18px;
+                background: T.panel;
+                drop-shadow-blur: 20px;
+                drop-shadow-offset-y: 6px;
+                drop-shadow-color: #000000c8;
+                Rim {
                     x: 0;
-                    y: i * 39px;
-                    width: root.side - 20px;
-                    text: t.name;
-                    sup: t.count;
-                    active: root.tab-key == t.key && !(root.query != "" && root.view == 0);
-                    clicked => { root.select-tab(t.key); }
-                }
-            }
-            Rectangle {
-                x: 18px;
-                y: root.dh - 34px - 90px;
-                width: root.side - 36px;
-                height: 1px;
-                background: T.line;
-            }
-            TabRow {
-                x: 10px;
-                y: root.dh - 34px - 82px;
-                width: root.side - 20px;
-                text: "Customize";
-                active: root.view == 1;
-                clicked => { root.select-tab("customize"); }
-            }
-            TabRow {
-                x: 10px;
-                y: root.dh - 34px - 43px;
-                width: root.side - 20px;
-                text: "Settings";
-                active: root.view == 2;
-                clicked => { root.select-tab("settings"); }
-            }
-            Rectangle {
-                x: root.side;
-                y: 63px;
-                width: 1px;
-                height: root.dh - 63px - 34px;
-                background: T.line;
-            }
-
-            // footer
-            Rectangle {
-                x: 1px;
-                y: root.dh - 34px;
-                width: root.dw - 2px;
-                height: 1px;
-                background: T.line;
-            }
-            Text {
-                x: 24px;
-                y: root.dh - 33px;
-                width: root.dw - 48px;
-                height: 32px;
-                vertical-alignment: center;
-                text: "enter open    arrows choose    right-click for more    esc close";
-                font-family: T.mono;
-                font-size: 10.5px;
-                color: T.dim;
-                overflow: elide;
-            }
-
-            // header of the main column
-            Text {
-                x: root.side + 24px;
-                y: 63px;
-                width: root.dw - root.side - 200px;
-                height: 72px;
-                vertical-alignment: center;
-                text: root.drawer-title;
-                font-family: T.display;
-                font-size: 38px;
-                color: T.ink;
-                overflow: elide;
-            }
-            Text {
-                x: root.dw - self.width - 26px;
-                y: 63px;
-                height: 72px;
-                vertical-alignment: center;
-                text: root.drawer-sub;
-                font-family: T.mono;
-                font-size: 11.5px;
-                color: T.accent;
-            }
-
-            // ---- apps ----
-            if root.view == 0: Rectangle {
-                x: root.side + 1px;
-                y: 135px;
-                width: root.dw - root.side - 2px;
-                height: root.dh - 135px - 35px;
-                clip: true;
-                if root.drawer-apps.length == 0: Text {
-                    x: 24px;
-                    y: 24px;
-                    width: parent.width - 48px;
-                    text: root.drawer-empty;
-                    font-family: T.mono;
-                    font-size: 12.5px;
-                    color: T.dim;
-                    wrap: word-wrap;
-                }
-                grid := Flickable {
-                    x: 15px;
                     y: 0;
-                    width: parent.width - 30px;
+                    width: parent.width;
                     height: parent.height;
-                    content-height: ceil(root.drawer-apps.length / root.grid-cols) * root.cell-h + 8px;
-                    property <int> watch-sel: root.sel;
-                    property <int> watch-tab: root.tab-serial;
-                    changed watch-tab => {
-                        self.content-y = 0;
-                    }
-                    changed watch-sel => {
-                        if (floor(root.sel / root.grid-cols) * root.cell-h + self.content-y < 0px) {
-                            self.content-y = -floor(root.sel / root.grid-cols) * root.cell-h;
-                        } else if (floor(root.sel / root.grid-cols) * root.cell-h + root.cell-h + self.content-y > self.height) {
-                            self.content-y = self.height - floor(root.sel / root.grid-cols) * root.cell-h - root.cell-h;
-                        }
-                    }
-                    for a[i] in root.drawer-apps: AppCell {
-                        x: mod(i, root.grid-cols) * (grid.width / root.grid-cols) + 3px;
-                        y: floor(i / root.grid-cols) * root.cell-h;
-                        width: grid.width / root.grid-cols - 6px;
-                        height: root.cell-h - 5px;
-                        icon: root.cell-icon;
-                        app: a;
-                        selected: i == root.sel;
-                        open => { root.launch-app(a.id); }
-                        menu(x, y) => { root.open-menu(a, x, y); }
-                    }
+                    r: 18px;
                 }
-            }
+                opacity: root.drawer-open ? 1 : 0;
+                visible: root.mode == "overlay" && self.opacity > 0.01;
+                TouchArea { }
 
-            // ---- customize ----
-            if root.view == 1: cz := Rectangle {
-                x: root.side + 1px;
-                y: 135px;
-                width: root.dw - root.side - 2px;
-                height: root.dh - 135px - 35px;
-                clip: true;
-                property <length> gw: clamp(self.width * 0.4, 214px, 292px);
-                Flickable {
-                    x: 16px;
+                // prompt
+                dp := Text {
+                    x: 24px;
                     y: 0;
-                    width: cz.gw - 24px;
-                    height: parent.height - 56px;
-                    content-height: root.cz-groups.length * 46px;
-                    for g[i] in root.cz-groups: Rectangle {
-                        x: 0;
-                        y: i * 46px;
-                        width: cz.gw - 24px;
-                        height: 40px;
-                        border-radius: 11px;
-                        background: T.well;
-                        border-width: 1px;
-                        border-color: name-in.has-focus ? T.accent.with-alpha(0.7) : transparent;
-                        name-in := TextInput {
-                            x: 12px;
-                            y: 0;
-                            width: parent.width - 12px - (g.custom ? 104px : 72px);
-                            height: parent.height;
-                            vertical-alignment: center;
-                            text: g.name;
-                            color: T.ink;
-                            font-family: T.ui;
-                            font-size: 13.5px;
-                            single-line: true;
-                            selection-background-color: T.accent.with-alpha(0.35);
-                            selection-foreground-color: T.ink;
-                            accepted => { root.group-rename(g.key, self.text); }
-                            changed has-focus => {
-                                if (!self.has-focus && self.text != g.name) {
-                                    root.group-rename(g.key, self.text);
-                                }
-                            }
-                        }
-                        IconBtn {
-                            x: parent.width - (g.custom ? 100px : 68px);
-                            y: 5px;
-                            kind: "up";
-                            active: i > 0;
-                            clicked => { root.group-move(g.key, -1); }
-                        }
-                        IconBtn {
-                            x: parent.width - (g.custom ? 68px : 36px);
-                            y: 5px;
-                            kind: "down";
-                            active: i < root.cz-groups.length - 1;
-                            clicked => { root.group-move(g.key, 1); }
-                        }
-                        if g.custom: IconBtn {
-                            x: parent.width - 36px;
-                            y: 5px;
-                            kind: "x";
-                            clicked => { root.group-delete(g.key); }
-                        }
-                    }
+                    width: min(self.preferred-width, 230px);
+                    height: 62px;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    text: T.prompt;
+                    font-family: T.mono;
+                    font-size: 15px;
+                    font-weight: 500;
+                    color: T.accent;
                 }
-                Btn {
-                    x: 16px;
-                    y: parent.height - 48px;
-                    width: cz.gw - 24px;
-                    text: "+ new group";
-                    clicked => { root.group-new(); }
+                input := TextInput {
+                    x: 24px + dp.width + 14px;
+                    y: 0;
+                    width: root.dw - self.x - 110px;
+                    height: 62px;
+                    vertical-alignment: center;
+                    text <=> root.query;
+                    color: T.ink;
+                    font-family: T.mono;
+                    font-size: 15px;
+                    single-line: true;
+                    selection-background-color: T.accent.with-alpha(0.35);
+                    selection-foreground-color: T.ink;
+                    text-cursor-width: 2px;
+                    edited => { root.query-edited(self.text); }
+                    accepted => { root.run-selected(); }
+                }
+                Text {
+                    x: 28px + dp.width + 14px;
+                    y: 0;
+                    width: root.dw - self.x - 110px;
+                    height: 62px;
+                    vertical-alignment: center;
+                    visible: root.query == "";
+                    text: root.view == 1 ? "filter apps" : root.dw < 820px ? "open anything" : "open an app, or say what you want to do";
+                    font-family: T.mono;
+                    font-size: 15px;
+                    color: T.dim;
+                    overflow: elide;
                 }
                 Rectangle {
-                    x: cz.gw;
-                    y: 0;
-                    width: 1px;
-                    height: parent.height;
+                    x: root.dw - 98px;
+                    y: 11px;
+                    width: 84px;
+                    height: 40px;
+                    border-radius: 10px;
+                    background: run-ta.has-hover ? T.accent.brighter(0.12) : T.accent;
+                    animate background { duration: T.quick; }
+                    Text {
+                        text: "Run";
+                        color: T.on-accent;
+                        font-family: T.mono;
+                        font-size: 14px;
+                        font-weight: 500;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    run-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.run-selected(); }
+                    }
+                }
+                Rectangle {
+                    x: 1px;
+                    y: 62px;
+                    width: root.dw - 2px;
+                    height: 1px;
                     background: T.line;
                 }
+
+                // sidebar
                 Flickable {
-                    x: cz.gw + 9px;
-                    y: 0;
-                    width: parent.width - cz.gw - 18px;
-                    height: parent.height;
-                    content-height: root.cz-apps.length * 48px + 8px;
-                    for r[i] in root.cz-apps: Rectangle {
+                    x: 10px;
+                    y: 74px;
+                    width: root.side - 20px;
+                    height: root.dh - 74px - 34px - 92px;
+                    content-height: root.tabs.length * 39px;
+                    for t[i] in root.tabs: TabRow {
                         x: 0;
-                        y: i * 48px;
-                        width: cz.width - cz.gw - 18px;
-                        height: 44px;
-                        border-radius: 11px;
-                        background: ar-ta.has-hover ? T.hover : transparent;
-                        ar-ta := TouchArea { }
-                        Tile {
-                            x: 8px;
-                            y: 7px;
-                            size: 30px;
-                            app: r.app;
-                            opacity: r.app.hidden ? 0.4 : 1;
+                        y: i * 39px;
+                        width: root.side - 20px;
+                        text: t.name;
+                        sup: t.count;
+                        active: root.tab-key == t.key && !(root.query != "" && root.view == 0);
+                        clicked => { root.select-tab(t.key); }
+                    }
+                }
+                Rectangle {
+                    x: 18px;
+                    y: root.dh - 34px - 90px;
+                    width: root.side - 36px;
+                    height: 1px;
+                    background: T.line;
+                }
+                TabRow {
+                    x: 10px;
+                    y: root.dh - 34px - 82px;
+                    width: root.side - 20px;
+                    text: "Customize";
+                    active: root.view == 1;
+                    clicked => { root.select-tab("customize"); }
+                }
+                TabRow {
+                    x: 10px;
+                    y: root.dh - 34px - 43px;
+                    width: root.side - 20px;
+                    text: "Settings";
+                    active: root.view == 2;
+                    clicked => { root.select-tab("settings"); }
+                }
+                Rectangle {
+                    x: root.side;
+                    y: 63px;
+                    width: 1px;
+                    height: root.dh - 63px - 34px;
+                    background: T.line;
+                }
+
+                // footer
+                Rectangle {
+                    x: 1px;
+                    y: root.dh - 34px;
+                    width: root.dw - 2px;
+                    height: 1px;
+                    background: T.line;
+                }
+                Text {
+                    x: 24px;
+                    y: root.dh - 33px;
+                    width: root.dw - 48px;
+                    height: 32px;
+                    vertical-alignment: center;
+                    text: "enter open    arrows choose    right-click for more    esc close";
+                    font-family: T.mono;
+                    font-size: 10.5px;
+                    color: T.dim;
+                    overflow: elide;
+                }
+
+                // header of the main column
+                Text {
+                    x: root.side + 24px;
+                    y: 63px;
+                    width: root.dw - root.side - 200px;
+                    height: 72px;
+                    vertical-alignment: center;
+                    text: root.drawer-title;
+                    font-family: T.display;
+                    font-size: 38px;
+                    color: T.ink;
+                    overflow: elide;
+                }
+                Text {
+                    x: root.dw - self.width - 26px;
+                    y: 63px;
+                    height: 72px;
+                    vertical-alignment: center;
+                    text: root.drawer-sub;
+                    font-family: T.mono;
+                    font-size: 11.5px;
+                    color: T.accent;
+                }
+
+                // ---- apps ----
+                if root.view == 0: Rectangle {
+                    x: root.side + 1px;
+                    y: 135px;
+                    width: root.dw - root.side - 2px;
+                    height: root.dh - 135px - 35px;
+                    clip: true;
+                    if root.drawer-apps.length == 0: Text {
+                        x: 24px;
+                        y: 24px;
+                        width: parent.width - 48px;
+                        text: root.drawer-empty;
+                        font-family: T.mono;
+                        font-size: 12.5px;
+                        color: T.dim;
+                        wrap: word-wrap;
+                    }
+                    grid := Flickable {
+                        x: 15px;
+                        y: 0;
+                        width: parent.width - 30px;
+                        height: parent.height;
+                        content-height: ceil(root.drawer-apps.length / root.grid-cols) * root.cell-h + 8px;
+                        property <int> watch-sel: root.sel;
+                        property <int> watch-tab: root.tab-serial;
+                        changed watch-tab => {
+                            self.content-y = 0;
                         }
-                        Text {
-                            x: 48px;
-                            y: 0;
-                            width: parent.width - 48px - chip.width - 80px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            text: r.app.name;
-                            color: r.app.hidden ? T.dim : T.ink;
-                            font-family: T.ui;
-                            font-size: 13px;
-                            font-weight: 500;
-                            overflow: elide;
-                        }
-                        chip := Rectangle {
-                            x: parent.width - 74px - self.width;
-                            y: 7px;
-                            width: min(140px, parent.width * 0.31);
-                            height: 30px;
-                            border-radius: 9px;
-                            background: chip-ta.has-hover ? T.accent.with-alpha(0.18) : T.well;
-                            Text {
-                                x: 10px;
-                                y: 0;
-                                width: parent.width - 30px;
-                                height: parent.height;
-                                vertical-alignment: center;
-                                text: r.group;
-                                color: T.muted;
-                                font-family: T.mono;
-                                font-size: 10.5px;
-                                overflow: elide;
+                        changed watch-sel => {
+                            if (floor(root.sel / root.grid-cols) * root.cell-h + self.content-y < 0px) {
+                                self.content-y = -floor(root.sel / root.grid-cols) * root.cell-h;
+                            } else if (floor(root.sel / root.grid-cols) * root.cell-h + root.cell-h + self.content-y > self.height) {
+                                self.content-y = self.height - floor(root.sel / root.grid-cols) * root.cell-h - root.cell-h;
                             }
-                            Path {
-                                x: parent.width - 19px;
-                                y: 10px;
-                                width: 10px;
-                                height: 10px;
-                                viewbox-width: 24;
-                                viewbox-height: 24;
-                                commands: T.glyph("down");
-                                stroke: T.muted;
-                                stroke-width: 1.4px;
-                            }
-                            chip-ta := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.open-menu(r.app, self.absolute-position.x, self.absolute-position.y + 34px); }
-                            }
                         }
-                        IconBtn {
-                            x: parent.width - 68px;
-                            y: 7px;
-                            kind: "star";
-                            on: r.app.fav;
-                            clicked => { root.toggle-fav(r.app.id); }
-                        }
-                        IconBtn {
-                            x: parent.width - 34px;
-                            y: 7px;
-                            kind: r.app.hidden ? "eye-off" : "eye";
-                            clicked => { root.toggle-hidden(r.app.id); }
+                        for a[i] in root.drawer-apps: AppCell {
+                            x: mod(i, root.grid-cols) * (grid.width / root.grid-cols) + 3px;
+                            y: floor(i / root.grid-cols) * root.cell-h;
+                            width: grid.width / root.grid-cols - 6px;
+                            height: root.cell-h - 5px;
+                            icon: root.cell-icon;
+                            app: a;
+                            selected: i == root.sel;
+                            open => { root.launch-app(a.id); }
+                            menu(x, y) => { root.open-menu(a, x, y); }
                         }
                     }
                 }
-            }
 
-            // ---- settings ----
-            if root.view == 2: set-area := Rectangle {
-                x: root.side + 1px;
-                y: 135px;
-                width: root.dw - root.side - 2px;
-                height: root.dh - 135px - 35px;
-                clip: true;
-                Flickable {
-                    content-height: col.preferred-height + 28px;
-                    col := VerticalLayout {
-                        x: 24px;
+                // ---- customize ----
+                if root.view == 1: cz := Rectangle {
+                    x: root.side + 1px;
+                    y: 135px;
+                    width: root.dw - root.side - 2px;
+                    height: root.dh - 135px - 35px;
+                    clip: true;
+                    property <length> gw: clamp(self.width * 0.4, 214px, 292px);
+                    Flickable {
+                        x: 16px;
                         y: 0;
-                        width: min(460px, set-area.width - 48px);
-                        height: self.preferred-height;
-                        spacing: 9px;
-                        alignment: start;
-
-                        Label { text: "accent"; }
-                        swatches := Rectangle {
-                            height: 34px;
-                            for c[i] in [#ff3524, #ff7a1a, #ffc21a, #29e07a, #22d3ee, #4d8dff, #a06bff, #ff4fa3, #f3e9e0]: Rectangle {
-                                x: i * (swatches.width - 30px) / 8;
-                                y: 2px;
-                                width: 30px;
-                                height: 30px;
-                                border-radius: 15px;
-                                border-width: 2px;
-                                border-color: T.accent == c ? T.ink : transparent;
-                                Rectangle {
-                                    x: 5px;
-                                    y: 5px;
-                                    width: 20px;
-                                    height: 20px;
-                                    border-radius: 10px;
-                                    background: c;
-                                }
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        T.accent = c;
-                                        root.prefs-changed();
-                                    }
-                                }
-                            }
-                        }
-                        Label { text: "or any color you like"; }
-                        Slider {
-                            value: T.accent.to-hsv().hue / 360;
-                            fill: false;
-                            track: @linear-gradient(90deg, #ff2424 0%, #ffff24 17%, #24ff24 33%, #24ffff 50%, #2424ff 67%, #ff24ff 83%, #ff2424 100%);
-                            moved-to(v) => { T.accent = hsv(min(v, 0.999) * 360, 0.86, 1); root.prefs-live(); }
-                            released => { root.prefs-changed(); }
-                        }
-                        Label { text: "glass   " + round(T.glass * 100) + "%"; }
-                        Slider {
-                            value: (T.glass - 0.3) / 0.7;
-                            moved-to(v) => { T.glass = 0.3 + v * 0.7; root.prefs-live(); }
-                            released => { root.prefs-changed(); }
-                        }
-                        Label { text: "corners   " + T.corners; }
-                        Slider {
-                            value: T.corners / 32;
-                            moved-to(v) => { T.corners = round(v * 32); root.prefs-live(); }
-                            released => { root.prefs-changed(); }
-                        }
-                        ToggleRow {
-                            text: "Glow";
-                            on: T.glow;
-                            flip => {
-                                T.glow = !T.glow;
-                                root.prefs-changed();
-                            }
-                        }
-                        Label { text: "icons"; }
-                        Seg {
-                            options: ["Glass", "Neon", "Bare"];
-                            value: T.icon-style;
-                            picked(i) => { root.set-icons(i); }
-                        }
-
-                        Section { text: "// widgets"; }
-                        Label { text: "drag one to move it. drag its bottom-right corner to resize it."; }
-                        ToggleRow {
-                            text: "Clock";
-                            on: root.show-clock;
-                            flip => { root.toggle-widget("clock"); }
-                        }
-                        ToggleRow {
-                            text: "Calendar";
-                            on: root.show-cal;
-                            flip => { root.toggle-widget("cal"); }
-                        }
-                        ToggleRow {
-                            text: "Screen time";
-                            on: root.show-screen;
-                            flip => { root.toggle-widget("screen"); }
-                        }
-                        ToggleRow {
-                            text: "Favorites";
-                            on: root.show-favs;
-                            flip => { root.toggle-widget("favs"); }
-                        }
-                        ToggleRow {
-                            text: "Most used";
-                            on: root.show-used;
-                            flip => { root.toggle-widget("used"); }
-                        }
-                        ToggleRow {
-                            text: "Sticky note";
-                            on: root.show-note;
-                            flip => { root.toggle-widget("note"); }
-                        }
-                        ToggleRow {
-                            text: "Lock positions and sizes";
-                            on: T.locked;
-                            flip => {
-                                T.locked = !T.locked;
-                                root.prefs-changed();
-                            }
-                        }
-                        Btn {
-                            text: "put widgets back how they started";
-                            clicked => { root.reset-widgets(); }
-                        }
-
-                        Section { text: "// clock"; }
-                        Seg {
-                            options: ["Neon", "Terminal", "Clean"];
-                            value: T.clock-style;
-                            picked(i) => {
-                                T.clock-style = i;
-                                root.prefs-changed();
-                            }
-                        }
-                        Seg {
-                            options: ["24 hour", "12 hour"];
-                            value: T.clock-12h ? 1 : 0;
-                            picked(i) => {
-                                T.clock-12h = i == 1;
-                                root.prefs-changed();
-                            }
-                        }
-                        ToggleRow {
-                            text: "Show seconds";
-                            on: T.clock-seconds;
-                            flip => {
-                                T.clock-seconds = !T.clock-seconds;
-                                root.prefs-changed();
-                            }
-                        }
-
-                        Section { text: "// apps"; }
-                        Label { text: "favorites per row"; }
-                        Seg {
-                            options: ["3", "4", "5"];
-                            value: T.fav-cols - 3;
-                            picked(i) => {
-                                T.fav-cols = i + 3;
-                                root.prefs-changed();
-                            }
-                        }
-                        Label { text: "apps in most used"; }
-                        Seg {
-                            options: ["3", "5", "8"];
-                            value: T.used-rows == 3 ? 0 : T.used-rows == 8 ? 2 : 1;
-                            picked(i) => {
-                                T.used-rows = i == 0 ? 3 : i == 2 ? 8 : 5;
-                                root.prefs-changed();
-                            }
-                        }
-                        Label { text: "icon size in the drawer"; }
-                        Seg {
-                            options: ["Small", "Medium", "Large"];
-                            value: T.icon-size;
-                            picked(i) => {
-                                T.icon-size = i;
-                                root.prefs-changed();
-                            }
-                        }
-
-                        Section { text: "// you"; }
-                        Label { text: "name in the prompt"; }
-                        Rectangle {
+                        width: cz.gw - 24px;
+                        height: parent.height - 56px;
+                        content-height: root.cz-groups.length * 46px;
+                        for g[i] in root.cz-groups: Rectangle {
+                            x: 0;
+                            y: i * 46px;
+                            width: cz.gw - 24px;
                             height: 40px;
                             border-radius: 11px;
                             background: T.well;
                             border-width: 1px;
-                            border-color: you-in.has-focus ? T.accent.with-alpha(0.7) : T.line;
-                            you-in := TextInput {
-                                x: 14px;
+                            border-color: name-in.has-focus ? T.accent.with-alpha(0.7) : transparent;
+                            name-in := TextInput {
+                                x: 12px;
                                 y: 0;
-                                width: parent.width - 28px;
+                                width: parent.width - 12px - (g.custom ? 104px : 72px);
                                 height: parent.height;
                                 vertical-alignment: center;
-                                text <=> root.name-text;
+                                text: g.name;
                                 color: T.ink;
-                                font-family: T.mono;
-                                font-size: 14px;
+                                font-family: T.ui;
+                                font-size: 13.5px;
                                 single-line: true;
                                 selection-background-color: T.accent.with-alpha(0.35);
                                 selection-foreground-color: T.ink;
-                                text-cursor-width: 2px;
-                                edited => { root.name-edited(self.text); }
+                                accepted => { root.group-rename(g.key, self.text); }
+                                changed has-focus => {
+                                    if (!self.has-focus && self.text != g.name) {
+                                        root.group-rename(g.key, self.text);
+                                    }
+                                }
                             }
-                            if root.name-text == "": Text {
-                                x: 18px;
+                            IconBtn {
+                                x: parent.width - (g.custom ? 100px : 68px);
+                                y: 5px;
+                                kind: "up";
+                                active: i > 0;
+                                clicked => { root.group-move(g.key, -1); }
+                            }
+                            IconBtn {
+                                x: parent.width - (g.custom ? 68px : 36px);
+                                y: 5px;
+                                kind: "down";
+                                active: i < root.cz-groups.length - 1;
+                                clicked => { root.group-move(g.key, 1); }
+                            }
+                            if g.custom: IconBtn {
+                                x: parent.width - 36px;
+                                y: 5px;
+                                kind: "x";
+                                clicked => { root.group-delete(g.key); }
+                            }
+                        }
+                    }
+                    Btn {
+                        x: 16px;
+                        y: parent.height - 48px;
+                        width: cz.gw - 24px;
+                        text: "+ new group";
+                        clicked => { root.group-new(); }
+                    }
+                    Rectangle {
+                        x: cz.gw;
+                        y: 0;
+                        width: 1px;
+                        height: parent.height;
+                        background: T.line;
+                    }
+                    Flickable {
+                        x: cz.gw + 9px;
+                        y: 0;
+                        width: parent.width - cz.gw - 18px;
+                        height: parent.height;
+                        content-height: root.cz-apps.length * 48px + 8px;
+                        for r[i] in root.cz-apps: Rectangle {
+                            x: 0;
+                            y: i * 48px;
+                            width: cz.width - cz.gw - 18px;
+                            height: 44px;
+                            border-radius: 11px;
+                            background: ar-ta.has-hover ? T.hover : transparent;
+                            ar-ta := TouchArea { }
+                            Tile {
+                                x: 8px;
+                                y: 7px;
+                                size: 30px;
+                                app: r.app;
+                                opacity: r.app.hidden ? 0.4 : 1;
+                            }
+                            Text {
+                                x: 48px;
                                 y: 0;
+                                width: parent.width - 48px - chip.width - 80px;
                                 height: parent.height;
                                 vertical-alignment: center;
-                                text: "tara";
-                                color: T.dim;
-                                font-family: T.mono;
-                                font-size: 14px;
+                                text: r.app.name;
+                                color: r.app.hidden ? T.dim : T.ink;
+                                font-family: T.ui;
+                                font-size: 13px;
+                                font-weight: 500;
+                                overflow: elide;
                             }
-                        }
-
-                        Section { text: "// system"; }
-                        Label { text: "motion"; }
-                        Seg {
-                            options: ["Fluid", "Calm", "Off"];
-                            value: T.motion;
-                            picked(i) => { root.set-motion(i); }
-                        }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            Btn {
-                                text: "replay intro";
-                                clicked => { root.replay(); }
+                            chip := Rectangle {
+                                x: parent.width - 74px - self.width;
+                                y: 7px;
+                                width: min(140px, parent.width * 0.31);
+                                height: 30px;
+                                border-radius: 9px;
+                                background: chip-ta.has-hover ? T.accent.with-alpha(0.18) : T.well;
+                                Text {
+                                    x: 10px;
+                                    y: 0;
+                                    width: parent.width - 30px;
+                                    height: parent.height;
+                                    vertical-alignment: center;
+                                    text: r.group;
+                                    color: T.muted;
+                                    font-family: T.mono;
+                                    font-size: 10.5px;
+                                    overflow: elide;
+                                }
+                                Path {
+                                    x: parent.width - 19px;
+                                    y: 10px;
+                                    width: 10px;
+                                    height: 10px;
+                                    viewbox-width: 24;
+                                    viewbox-height: 24;
+                                    commands: T.glyph("down");
+                                    stroke: T.muted;
+                                    stroke-width: 1.4px;
+                                }
+                                chip-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.open-menu(r.app, self.absolute-position.x, self.absolute-position.y + 34px); }
+                                }
                             }
-                            Btn {
-                                text: "quit tara";
-                                clicked => { root.quit(); }
+                            IconBtn {
+                                x: parent.width - 68px;
+                                y: 7px;
+                                kind: "star";
+                                on: r.app.fav;
+                                clicked => { root.toggle-fav(r.app.id); }
+                            }
+                            IconBtn {
+                                x: parent.width - 34px;
+                                y: 7px;
+                                kind: r.app.hidden ? "eye-off" : "eye";
+                                clicked => { root.toggle-hidden(r.app.id); }
                             }
                         }
                     }
                 }
+
+                // ---- settings ----
+                if root.view == 2: set-area := Rectangle {
+                    x: root.side + 1px;
+                    y: 135px;
+                    width: root.dw - root.side - 2px;
+                    height: root.dh - 135px - 35px;
+                    clip: true;
+                    Flickable {
+                        content-height: col.preferred-height + 28px;
+                        col := VerticalLayout {
+                            x: 24px;
+                            y: 0;
+                            width: min(460px, set-area.width - 48px);
+                            height: self.preferred-height;
+                            spacing: 9px;
+                            alignment: start;
+
+                            Label { text: "accent"; }
+                            swatches := Rectangle {
+                                height: 34px;
+                                for c[i] in [#ff3524, #ff7a1a, #ffc21a, #29e07a, #22d3ee, #4d8dff, #a06bff, #ff4fa3, #f3e9e0]: Rectangle {
+                                    x: i * (swatches.width - 30px) / 8;
+                                    y: 2px;
+                                    width: 30px;
+                                    height: 30px;
+                                    border-radius: 15px;
+                                    border-width: 2px;
+                                    border-color: T.accent == c ? T.ink : transparent;
+                                    Rectangle {
+                                        x: 5px;
+                                        y: 5px;
+                                        width: 20px;
+                                        height: 20px;
+                                        border-radius: 10px;
+                                        background: c;
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            T.accent = c;
+                                            root.prefs-changed();
+                                        }
+                                    }
+                                }
+                            }
+                            Label { text: "or any color you like"; }
+                            Slider {
+                                value: T.accent.to-hsv().hue / 360;
+                                fill: false;
+                                track: @linear-gradient(90deg, #ff2424 0%, #ffff24 17%, #24ff24 33%, #24ffff 50%, #2424ff 67%, #ff24ff 83%, #ff2424 100%);
+                                moved-to(v) => { T.accent = hsv(min(v, 0.999) * 360, 0.86, 1); root.prefs-live(); }
+                                released => { root.prefs-changed(); }
+                            }
+                            Label { text: "glass   " + round(T.glass * 100) + "%"; }
+                            Slider {
+                                value: (T.glass - 0.3) / 0.7;
+                                moved-to(v) => { T.glass = 0.3 + v * 0.7; root.prefs-live(); }
+                                released => { root.prefs-changed(); }
+                            }
+                            Label { text: "corners   " + T.corners; }
+                            Slider {
+                                value: T.corners / 32;
+                                moved-to(v) => { T.corners = round(v * 32); root.prefs-live(); }
+                                released => { root.prefs-changed(); }
+                            }
+                            ToggleRow {
+                                text: "Glow";
+                                on: T.glow;
+                                flip => {
+                                    T.glow = !T.glow;
+                                    root.prefs-changed();
+                                }
+                            }
+                            Label { text: "icons"; }
+                            Seg {
+                                options: ["Glass", "Neon", "Bare"];
+                                value: T.icon-style;
+                                picked(i) => { root.set-icons(i); }
+                            }
+
+                            Section { text: "// widgets"; }
+                            Label { text: "drag one to move it. drag its bottom-right corner to resize it."; }
+                            ToggleRow {
+                                text: "Clock";
+                                on: root.show-clock;
+                                flip => { root.toggle-widget("clock"); }
+                            }
+                            ToggleRow {
+                                text: "Calendar";
+                                on: root.show-cal;
+                                flip => { root.toggle-widget("cal"); }
+                            }
+                            ToggleRow {
+                                text: "Screen time";
+                                on: root.show-screen;
+                                flip => { root.toggle-widget("screen"); }
+                            }
+                            ToggleRow {
+                                text: "Favorites";
+                                on: root.show-favs;
+                                flip => { root.toggle-widget("favs"); }
+                            }
+                            ToggleRow {
+                                text: "Most used";
+                                on: root.show-used;
+                                flip => { root.toggle-widget("used"); }
+                            }
+                            ToggleRow {
+                                text: "Sticky note";
+                                on: root.show-note;
+                                flip => { root.toggle-widget("note"); }
+                            }
+                            ToggleRow {
+                                text: "Claude Code usage (csage)";
+                                on: root.show-csage;
+                                flip => { root.toggle-widget("csage"); }
+                            }
+                            ToggleRow {
+                                text: "Lock positions and sizes";
+                                on: T.locked;
+                                flip => {
+                                    T.locked = !T.locked;
+                                    root.prefs-changed();
+                                }
+                            }
+                            Btn {
+                                text: "put widgets back how they started";
+                                clicked => { root.reset-widgets(); }
+                            }
+
+                            Section { text: "// clock"; }
+                            Seg {
+                                options: ["Neon", "Terminal", "Clean"];
+                                value: T.clock-style;
+                                picked(i) => {
+                                    T.clock-style = i;
+                                    root.prefs-changed();
+                                }
+                            }
+                            Seg {
+                                options: ["24 hour", "12 hour"];
+                                value: T.clock-12h ? 1 : 0;
+                                picked(i) => {
+                                    T.clock-12h = i == 1;
+                                    root.prefs-changed();
+                                }
+                            }
+                            ToggleRow {
+                                text: "Show seconds";
+                                on: T.clock-seconds;
+                                flip => {
+                                    T.clock-seconds = !T.clock-seconds;
+                                    root.prefs-changed();
+                                }
+                            }
+
+                            Section { text: "// apps"; }
+                            Label { text: "favorites per row"; }
+                            Seg {
+                                options: ["3", "4", "5"];
+                                value: T.fav-cols - 3;
+                                picked(i) => {
+                                    T.fav-cols = i + 3;
+                                    root.prefs-changed();
+                                }
+                            }
+                            Label { text: "apps in most used"; }
+                            Seg {
+                                options: ["3", "5", "8"];
+                                value: T.used-rows == 3 ? 0 : T.used-rows == 8 ? 2 : 1;
+                                picked(i) => {
+                                    T.used-rows = i == 0 ? 3 : i == 2 ? 8 : 5;
+                                    root.prefs-changed();
+                                }
+                            }
+                            Label { text: "icon size in the drawer"; }
+                            Seg {
+                                options: ["Small", "Medium", "Large"];
+                                value: T.icon-size;
+                                picked(i) => {
+                                    T.icon-size = i;
+                                    root.prefs-changed();
+                                }
+                            }
+
+                            Section { text: "// you"; }
+                            Label { text: "name in the prompt"; }
+                            Rectangle {
+                                height: 40px;
+                                border-radius: 11px;
+                                background: T.well;
+                                border-width: 1px;
+                                border-color: you-in.has-focus ? T.accent.with-alpha(0.7) : T.line;
+                                you-in := TextInput {
+                                    x: 14px;
+                                    y: 0;
+                                    width: parent.width - 28px;
+                                    height: parent.height;
+                                    vertical-alignment: center;
+                                    text <=> root.name-text;
+                                    color: T.ink;
+                                    font-family: T.mono;
+                                    font-size: 14px;
+                                    single-line: true;
+                                    selection-background-color: T.accent.with-alpha(0.35);
+                                    selection-foreground-color: T.ink;
+                                    text-cursor-width: 2px;
+                                    edited => { root.name-edited(self.text); }
+                                }
+                                if root.name-text == "": Text {
+                                    x: 18px;
+                                    y: 0;
+                                    height: parent.height;
+                                    vertical-alignment: center;
+                                    text: "tara";
+                                    color: T.dim;
+                                    font-family: T.mono;
+                                    font-size: 14px;
+                                }
+                            }
+
+                            Section { text: "// system"; }
+                            Label { text: "motion"; }
+                            Seg {
+                                options: ["Fluid", "Calm", "Off"];
+                                value: T.motion;
+                                picked(i) => { root.set-motion(i); }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Btn {
+                                    text: "replay intro";
+                                    clicked => { root.replay(); }
+                                }
+                                Btn {
+                                    text: "quit tara";
+                                    clicked => { root.quit(); }
+                                }
+                            }
+                        }
+                    }
+                }
+
             }
+        }
+        if root.drawer-open && root.op > 0 && root.op < 1: Mercury {
+            x: (root.width - root.dw) / 2;
+            y: (root.height - root.dh) / 2;
+            width: root.dw;
+            height: root.dh;
+            t: root.op;
+        }
+        // starts the opening once the window has had a moment to get on screen
+        Timer {
+            interval: 30ms;
+            running: root.drawer-open && !root.drawer-go;
+            triggered => { root.drawer-go = true; }
         }
 
         // ================= right-click menu =================
