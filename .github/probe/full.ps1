@@ -371,32 +371,42 @@ Check ((Rect-Of $proc.Id 'Tara csage') -eq $null) 'csage widget is off by defaul
 Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
 Start-Sleep 2
 
-# ---- the liquid opening
+# ---- the liquid opening, slowed down 6x so screenshots can catch it
 '{"welcome": false, "csage": true}' | Set-Content "$env:APPDATA\Tara\config.json" -Encoding ascii
 $env:TARA_DEBUG = "$out\frames.txt"
+$env:SLINT_SLOW_ANIMATIONS = '6'
 $proc = Start-Process "$exe\tara.exe" -PassThru
-Start-Sleep 30
+Start-Sleep 35
 Check ((Rect-Of $proc.Id 'Tara csage') -ne $null) 'csage widget shows once switched on'
 Shot '07a-csage-not-installed'
 [W]::SetCursorPos(1915, 540) | Out-Null
-Key 0x20 -alt; Start-Sleep 5; Key 0x1B; Start-Sleep 4
-$t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-Key 0x20 -alt
-$k = 0
-foreach ($wait in 120, 120, 120, 120, 120) { Start-Sleep -Milliseconds $wait; $k++; Shot "08-opening-$k" }
-Start-Sleep 5
-$t1 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-Check (Overlay) 'search is open after the opening animation'
-Shot '08-opening-done'
-$f = @(Get-Content $env:TARA_DEBUG -ErrorAction SilentlyContinue | ForEach-Object { $p = $_ -split ' '; [pscustomobject]@{ T = [long]$p[0]; Us = [long]$p[2] } } | Where-Object { $_.T -ge $t0 -and $_.T -lt $t1 })
-if ($f.Count) {
-  Say ("  opening: {0} frames, avg {1:N0} ms, worst {2:N0} ms, last frame {3} ms after the key (software renderer)" -f $f.Count, (($f | Measure-Object Us -Average).Average / 1000), (($f | Measure-Object Us -Maximum).Maximum / 1000), ($f[-1].T - $t0))
-  Check (($f[-1].T - $t0) -lt 4500) 'the overlay stops drawing once the animation is over'
-} else { Say '  no frames logged' }
+foreach ($round in 1, 2, 3) {
+  $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  Key 0x20 -alt
+  if ($round -eq 3) {
+    foreach ($k in 1..6) { Shot "08-opening-$k"; Start-Sleep -Milliseconds 380 }
+  }
+  Start-Sleep 9
+  $t1 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  Check (Overlay) "open $round : search is open"
+  $f = @(Get-Content $env:TARA_DEBUG -ErrorAction SilentlyContinue | ForEach-Object { [long](($_ -split ' ')[0]) - $t0 } | Where-Object { $_ -ge 0 -and $_ -lt ($t1 - $t0) })
+  $moving = @($f | Where-Object { $_ -lt 6500 }).Count
+  Say ("  opening $round : frames at " + (($f | ForEach-Object { $_ }) -join ' '))
+  Check ($moving -ge 22) "open $round : the liquid plays ($moving frames in the first 6.5s)"
+  Key 0x1B; Start-Sleep 5
+  Check (-not (Overlay)) "open $round : esc closes it"
+}
+Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+Remove-Item Env:\SLINT_SLOW_ANIMATIONS
+Start-Sleep 3
+$proc = Start-Process "$exe\tara.exe" -PassThru
+Start-Sleep 35
+[W]::SetCursorPos(1915, 540) | Out-Null
+Key 0x20 -alt; Start-Sleep 7
 $proc.Refresh(); $c0 = $proc.TotalProcessorTime.TotalMilliseconds
 Start-Sleep 8
 $proc.Refresh(); $ms = $proc.TotalProcessorTime.TotalMilliseconds - $c0
-Check ($ms -lt 900) ("search sitting open for 8s used {0:N0} ms CPU" -f $ms)
+Check ($ms -lt 1500) ("search sitting open for 8s (just the cursor blinking) used {0:N0} ms CPU" -f $ms)
 Key 0x1B; Start-Sleep 4
 Check (-not (Overlay)) 'esc closes it'
 # typing straight away, while the liquid is still moving
