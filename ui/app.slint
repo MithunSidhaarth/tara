@@ -2273,15 +2273,18 @@ export component AppWindow inherits Window {
         }
 
         // ================= app drawer =================
-        // the drawer stays clipped away until the mercury has taken its shape
+        // Until the liquid has taken the drawer's shape, only one pixel of the drawer is let
+        // through. Not zero: Slint takes the keyboard away from a text box that is clipped
+        // away completely, and you have to be able to type while it pours.
         stage := Rectangle {
-            x: 0;
-            y: (root.height - self.height) / 2;
-            width: root.width;
-            height: root.op >= 0.46 ? root.height : 0px;
-            clip: root.op < 0.46;
+            property <bool> held: root.op < 0.46;
+            x: held ? (root.width + root.dw) / 2 - 130px : 0px;
+            y: held ? (root.height - root.dh) / 2 + 31px : 0px;
+            width: held ? 1px : root.width;
+            height: held ? 1px : root.height;
+            clip: held;
             drawer := Rectangle {
-                x: (root.width - root.dw) / 2;
+                x: (root.width - root.dw) / 2 - stage.x;
                 y: (root.height - root.dh) / 2 - stage.y;
                 width: root.dw;
                 height: root.dh;
