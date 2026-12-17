@@ -74,7 +74,7 @@ The installer script is `installer/tara.iss` (Inno Setup 6).
 ## How it works
 
 - Each widget is its own small frameless window, pinned just above the desktop and below your
-  apps. The full-screen layer for the drawer and menus only exists while one is open.
+  apps. The window for the drawer and menus is only as big as they are, and only exists while one is open.
 - Nothing animates while idle or follows the mouse, so nothing redraws until something changes.
 - Icons are read at 256 px, trimmed of their padding and scaled down once, off the UI thread.
 
