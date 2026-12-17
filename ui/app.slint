@@ -2941,13 +2941,7 @@ export component AppWindow inherits Window {
         Timer {
             interval: 30ms;
             running: root.drawer-open && !root.drawer-go;
-            // `op` is only worked out when something reads it. Read it here, or a window that
-            // is slow to draw its first frame goes from last time's 1 straight to 1.
-            triggered => {
-                if (root.op < 2) {
-                    root.drawer-go = true;
-                }
-            }
+            triggered => { root.drawer-go = true; }
         }
 
         // ================= right-click menu =================
