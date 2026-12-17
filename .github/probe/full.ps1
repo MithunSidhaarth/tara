@@ -292,6 +292,38 @@ foreach ($t in @(@('Tara find', 'search bar'), @('Tara note', 'note'), @('Tara c
   WinD; Start-Sleep 4
 }
 
+# ---- the search window: small, and closes like it should
+function Open-Search { Key 0x20 -alt; Start-Sleep 5 }
+Open-Search
+$r = Rect-Of $proc.Id 'Tara'
+$px = if ($r) { ($r.R - $r.L) * ($r.B - $r.T) } else { 0 }
+Check ($px -gt 0 -and $px -lt 900000) ("search window is {0}x{1}, not the whole screen" -f ($r.R - $r.L), ($r.B - $r.T))
+Shot '06a-search-open'
+Click 1750 800; Start-Sleep 4
+Check (-not (Overlay)) 'clicking on the desktop closes search'
+$fr = Rect-Of $proc.Id 'Tara find'
+Click ($fr.L + 250) ([int](($fr.T + $fr.B) / 2)); Start-Sleep 6
+Check (Overlay) 'clicking the search bar opens search'
+Click ($fr.L + 250) ([int](($fr.T + $fr.B) / 2)); Start-Sleep 4
+Check (-not (Overlay)) 'clicking the search bar again closes it'
+Open-Search
+Type-Keys 'notepad'; Start-Sleep 3
+$r = Rect-Of $proc.Id 'Tara'
+RightClick ($r.L + 330) ($r.T + 210); Start-Sleep 3
+Shot '06b-menu-in-search'
+Check (Overlay) 'right-click inside search keeps search open'
+Key 0x1B; Start-Sleep 2
+Check (Overlay) 'esc closes only the menu first'
+Key 0x1B; Start-Sleep 3
+Check (-not (Overlay)) 'second esc closes search'
+$ur = Rect-Of $proc.Id 'Tara used'
+RightClick ($ur.L + 166) ($ur.T + 82); Start-Sleep 5
+$r = Rect-Of $proc.Id 'Tara'
+Check ($r -and ($r.R - $r.L) -lt 400) ("a widget's right-click menu gets a menu-sized window: {0}x{1}" -f ($r.R - $r.L), ($r.B - $r.T))
+Shot '06c-widget-menu'
+Click 1750 800; Start-Sleep 4
+Check (-not (Overlay)) 'clicking on the desktop closes the menu'
+
 # ---- drawer soak
 $proc.Refresh()
 Key 0x20 -alt; Start-Sleep 3; Key 0x1B; Start-Sleep 3
@@ -329,6 +361,12 @@ $second = Start-Process "$exe\tara.exe" -PassThru
 Start-Sleep 8
 Check ($second.HasExited) 'opening Tara twice does not make a second copy'
 
+Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+Start-Sleep 2
+'{}' | Set-Content "$env:APPDATA\Tara\config.json" -Encoding ascii
+$proc = Start-Process "$exe\tara.exe" -PassThru
+Start-Sleep 35
+Check ((Widgets).Count -ge 6 -and -not (Overlay)) 'first launch: welcome animation plays and clears away'
 Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
 Say 'done'
 Emit-Shots

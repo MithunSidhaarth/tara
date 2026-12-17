@@ -14,6 +14,9 @@ Built in Rust with [Slint](https://slint.dev): one small native program, no brow
 - **Calendar** with today marked and month arrows. Click the month name to jump back.
 - **Favorites**: right-click any app and add it.
 - **Most used**: your top 3, 5 or 8, counted from Windows' own records plus launches from Tara.
+- **Screen time**: today's total, the last seven days and your top three apps. Tara counts it
+  itself, pauses when you lock the PC or step away, and keeps it in
+  `%APPDATA%\Tara\screentime.json`. It never leaves the PC.
 - **Sticky note** (off by default): type into it, it saves itself.
 - **Prompt bar**: click it for the app drawer.
 
@@ -70,9 +73,9 @@ The installer script is `installer/tara.iss` (Inno Setup 6).
 
 ## How it works
 
-- While only the widgets are showing, the window is clipped to their shapes, so the rest of
-  the desktop (your icons, right-click, a live wallpaper) behaves as if Tara weren't there.
-- Nothing animates while idle, so Slint doesn't redraw until something changes.
+- Each widget is its own small frameless window, pinned just above the desktop and below your
+  apps. The window for the drawer and menus is only as big as they are, and only exists while one is open.
+- Nothing animates while idle or follows the mouse, so nothing redraws until something changes.
 - Icons are read at 256 px, trimmed of their padding and scaled down once, off the UI thread.
 
 ## Project layout
@@ -83,7 +86,8 @@ The installer script is `installer/tara.iss` (Inno Setup 6).
 | `src/main.rs` | Start-up, data, callbacks |
 | `src/layout.rs` | Widget placement without overlaps |
 | `src/icons.rs` | Icon trimming, rounding and colors |
-| `src/platform/windows.rs` | App list, icons, launching, window shape, hotkey |
+| `src/screentime.rs` | Screen time counting |
+| `src/platform/windows.rs` | App list, icons, launching, desktop windows, hotkey |
 | `src/platform/other.rs` | Demo apps so the UI also runs on Linux/macOS for development |
 | `src/categorize.rs` | Group rules |
 | `src/search.rs` | Search ranking |

@@ -61,6 +61,8 @@ struct Wins {
     shown: RefCell<HashSet<&'static str>>,
     /// true while Windows itself is moving the widget being dragged
     native_drag: Cell<bool>,
+    /// where a right-click menu from a widget goes; None while the overlay holds the drawer
+    menu_at: Cell<Option<(f32, f32)>>,
 }
 
 type Ui = Rc<Wins>;
@@ -116,29 +118,36 @@ struct ScannedApp {
 fn new_window(mode: &str) -> Result<AppWindow, slint::PlatformError> {
     let ui = AppWindow::new()?;
     ui.set_mode(mode.into());
+    ui.global::<T>().set_still(mode == "overlay");
     // Windows composites these windows itself. Waiting for vsync on top of that makes
-    // several windows queue behind each other.
+    // several small windows queue behind each other. The overlay is big and alone, so it
+    // keeps vsync and can never draw faster than the screen refreshes.
     #[cfg(windows)]
     {
-        let tag = mode.to_string();
-        let mut t0 = Instant::now();
-        let _ = ui.window().set_rendering_notifier(move |state, api| {
-            if matches!(state, slint::RenderingState::BeforeRendering) {
-                t0 = Instant::now();
-            }
-            if matches!(state, slint::RenderingState::AfterRendering) {
-                if let Ok(path) = std::env::var("TARA_DEBUG") {
-                    use std::io::Write;
-                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-                        let _ = writeln!(f, "{now} {tag} {}", t0.elapsed().as_micros());
+        if mode == "overlay" {
+            let mut t0 = Instant::now();
+            let _ = ui.window().set_rendering_notifier(move |state, _| {
+                if matches!(state, slint::RenderingState::BeforeRendering) {
+                    t0 = Instant::now();
+                }
+                if matches!(state, slint::RenderingState::AfterRendering) {
+                    if let Ok(path) = std::env::var("TARA_DEBUG") {
+                        use std::io::Write;
+                        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+                        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                            let _ = writeln!(f, "{now} overlay {}", t0.elapsed().as_micros());
+                        }
                     }
                 }
-            }
-            if let (slint::RenderingState::RenderingSetup, slint::GraphicsAPI::NativeOpenGL { get_proc_address }) = (state, api) {
-                platform::disable_vsync(*get_proc_address);
-            }
-        });
+            });
+        }
+        if mode != "overlay" {
+            let _ = ui.window().set_rendering_notifier(|state, api| {
+                if let (slint::RenderingState::RenderingSetup, slint::GraphicsAPI::NativeOpenGL { get_proc_address }) = (state, api) {
+                    platform::disable_vsync(*get_proc_address);
+                }
+            });
+        }
     }
     Ok(ui)
 }
@@ -169,6 +178,7 @@ fn main() -> Result<(), slint::PlatformError> {
         spots: RefCell::new(HashMap::new()),
         shown: RefCell::new(HashSet::new()),
         native_drag: Cell::new(false),
+        menu_at: Cell::new(None),
     });
 
     for (_, ui) in w.all() {
@@ -262,6 +272,7 @@ fn main() -> Result<(), slint::PlatformError> {
         t.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
             let Some(w) = weak.upgrade() else { return };
             adopt_windows(&w);
+            close_if_left(&w, &state);
             if !placed.get() && w.widgets.iter().any(|(_, ui)| native_handle(ui) != 0) {
                 placed.set(true);
                 place_widgets(&w, &state); // again, now that the real display scale is known
@@ -423,11 +434,36 @@ fn show_screen_time(w: &Wins, state: &Shared) {
 
 // ---------------- the overlay: drawer, menu, intro ----------------
 
+/// Room inside the overlay window for the shadow of the drawer, and of a menu.
+const DRAWER_PAD: f32 = 28.0;
+const MENU_PAD: f32 = 26.0;
+
+/// Sizes the overlay to what it is about to show. Windows has to recompose everything a
+/// transparent window covers each time that window draws, so it must not cover the
+/// screen. Only the welcome animation does.
 fn fit_overlay(w: &Wins, state: &Shared) {
-    let (x, y, width, height) = state.borrow().area;
-    let win = w.overlay.window();
-    win.set_size(slint::PhysicalSize::new(width, height));
-    win.set_position(slint::PhysicalPosition::new(x, y));
+    let (ax, ay, aw, ah) = state.borrow().area;
+    let s = w.scale();
+    let (sw, sh) = (aw as f32 / s, ah as f32 / s);
+    let ui = &w.overlay;
+    ui.set_area_w(sw);
+    ui.set_area_h(sh);
+    let r = if ui.get_intro() < 3 {
+        Rect { x: 0.0, y: 0.0, w: sw, h: sh }
+    } else if let Some((mx, my)) = w.menu_at.get() {
+        let (mw, mh) = ((ui.get_menu_w() + 2.0 * MENU_PAD).min(sw), (ui.get_menu_h() + 2.0 * MENU_PAD).min(sh));
+        let r = Rect { x: (mx - MENU_PAD).clamp(0.0, sw - mw), y: (my - MENU_PAD).clamp(0.0, sh - mh), w: mw, h: mh };
+        // the menu places itself from the corner of its window
+        ui.set_menu_x(mx - r.x);
+        ui.set_menu_y(my - r.y);
+        r
+    } else {
+        let (dw, dh) = ((ui.get_dw() + 2.0 * DRAWER_PAD).min(sw), (ui.get_dh() + 2.0 * DRAWER_PAD).min(sh));
+        Rect { x: (sw - dw) / 2.0, y: (sh - dh) / 2.0, w: dw, h: dh }
+    };
+    let win = ui.window();
+    win.set_size(slint::PhysicalSize::new((r.w * s).round().max(1.0) as u32, (r.h * s).round().max(1.0) as u32));
+    win.set_position(slint::PhysicalPosition::new(ax + (r.x * s).round() as i32, ay + (r.y * s).round() as i32));
 }
 
 fn show_overlay(w: &Ui, state: &Shared) {
@@ -455,7 +491,8 @@ fn show_overlay(w: &Ui, state: &Shared) {
 /// Takes the overlay off the screen once nothing on it is showing any more.
 fn hide_overlay_when_idle(w: &Ui) {
     let weak = Rc::downgrade(w);
-    slint::Timer::single_shot(Duration::from_millis(450), move || {
+    // long enough for the empty frame to be drawn, so nothing stale shows next time
+    slint::Timer::single_shot(Duration::from_millis(120), move || {
         let Some(w) = weak.upgrade() else { return };
         let ui = &w.overlay;
         if !ui.get_drawer_open() && !ui.get_menu_open() && ui.get_intro() >= 3 {
@@ -465,8 +502,26 @@ fn hide_overlay_when_idle(w: &Ui) {
     });
 }
 
-/// Twice a second: the clock, taskbar or resolution changes, and closing the drawer
-/// when the user clicks into another app.
+/// Puts the drawer or menu away once the user has clicked anywhere outside it.
+fn close_if_left(w: &Ui, state: &Shared) {
+    let ui = &w.overlay;
+    if !w.is_shown("overlay") || state.borrow().opened_at.elapsed() < Duration::from_millis(900) {
+        return;
+    }
+    if platform::is_foreground(native_handle(ui)) {
+        return;
+    }
+    if ui.get_drawer_open() {
+        // the search bar toggles the drawer itself, when its click lands
+        if !platform::is_foreground(native_handle(w.of("find"))) {
+            close_drawer(w);
+        }
+    } else if ui.get_menu_open() {
+        ui.set_menu_open(false);
+    }
+}
+
+/// Twice a second: the clock, and taskbar or resolution changes.
 fn housekeeping(w: &Ui, state: &Shared) {
     let clock = w.of("clock");
     let day = clock.get_date_text();
@@ -483,15 +538,7 @@ fn housekeeping(w: &Ui, state: &Shared) {
             fit_overlay(w, state);
         }
     }
-    let ui = &w.overlay;
-    let settled = state.borrow().opened_at.elapsed() > Duration::from_millis(900);
-    if w.is_shown("overlay") && settled && !platform::is_foreground(native_handle(ui)) {
-        if ui.get_drawer_open() {
-            close_drawer(w);
-        } else if ui.get_menu_open() {
-            ui.set_menu_open(false);
-        }
-    }
+    close_if_left(w, state);
 }
 
 fn update_clock(ui: &AppWindow) {
@@ -1078,7 +1125,8 @@ fn select_tab(w: &Ui, state: &Shared, key: &str) {
 
 fn open_drawer(w: &Ui, state: &Shared, tab: &str) {
     let ui = &w.overlay;
-    if tab == "toggle" && ui.get_drawer_open() && platform::is_foreground(native_handle(ui)) {
+    // Alt+Space closes it when it's in front; so does a second click on the search bar
+    if ui.get_drawer_open() && (tab == "" || (tab == "toggle" && platform::is_foreground(native_handle(ui)))) {
         close_drawer(w);
         return;
     }
@@ -1093,6 +1141,7 @@ fn open_drawer(w: &Ui, state: &Shared, tab: &str) {
         ui.set_intro(3);
     }
     ui.set_menu_open(false);
+    w.menu_at.set(None);
     show_overlay(w, state);
     ui.set_drawer_open(true);
     select_tab(w, state, &key);
@@ -1116,11 +1165,16 @@ fn open_menu_for(w: &Ui, state: &Shared, id: &str, app: i32, x: f32, y: f32) {
     let Some(found) = found else { return };
     let r = rect_of(w, id);
     let ui = &w.overlay;
+    let (_, _, aw, ah) = state.borrow().area;
+    let s = w.scale();
+    ui.set_area_w(aw as f32 / s);
+    ui.set_area_h(ah as f32 / s);
+    // x and y are measured from the corner of the widget's window
+    let keep_in = |v: f32, size: f32, room: f32| v.clamp(8.0, (room - size - 8.0).max(8.0));
+    w.menu_at.set(Some((keep_in(r.x - PAD + x, ui.get_menu_w(), aw as f32 / s), keep_in(r.y - PAD + y, ui.get_menu_h(), ah as f32 / s))));
+    ui.set_drawer_open(false);
     show_overlay(w, state);
     ui.set_menu_app(found);
-    // x and y are measured from the corner of the widget's window
-    ui.set_menu_x(r.x - PAD + x);
-    ui.set_menu_y(r.y - PAD + y);
     ui.set_menu_open(true);
 }
 
@@ -1422,6 +1476,7 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
             ui.set_arrived(false);
         }
         w.overlay.set_frame(0);
+        w.menu_at.set(None);
         w.overlay.set_intro(1);
         show_overlay(&w, st);
     });

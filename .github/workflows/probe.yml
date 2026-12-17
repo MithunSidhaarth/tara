@@ -27,6 +27,13 @@ jobs:
         shell: pwsh
         timeout-minutes: 25
         run: ./.github/probe/perf.ps1
+      - name: Full pass
+        shell: pwsh
+        timeout-minutes: 25
+        if: always()
+        run: |
+          Remove-Item probe-out -Recurse -Force -ErrorAction SilentlyContinue
+          ./.github/probe/full.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

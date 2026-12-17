@@ -45,8 +45,10 @@ export global T {
     in-out property <int> icon-size: 1; // Small, Medium, Large
     in-out property <string> prompt: "tara@os ~ %";
 
-    out property <duration> d: motion == 2 ? 0ms : motion == 1 ? 200ms : 360ms;
-    out property <duration> quick: motion == 2 ? 0ms : 140ms;
+    // set for the drawer's window: it is big, so it changes in one frame and never animates
+    in-out property <bool> still: false;
+    out property <duration> d: still || motion == 2 ? 0ms : motion == 1 ? 200ms : 360ms;
+    out property <duration> quick: still || motion == 2 ? 0ms : 140ms;
     out property <duration> step: motion == 2 ? 0ms : motion == 1 ? 40ms : 90ms;
 
     out property <length> radius: corners * 1px;
@@ -824,8 +826,13 @@ export component AppWindow inherits Window {
     in-out property <length> menu-x;
     in-out property <length> menu-y;
 
-    property <length> dw: min(1040px, root.width - 32px);
-    property <length> dh: min(640px, root.height - 32px);
+    // the usable screen. The overlay window itself is only as big as what it is showing.
+    in property <length> area-w: 1920px;
+    in property <length> area-h: 1080px;
+    out property <length> dw: min(1040px, root.area-w - 32px);
+    out property <length> dh: min(640px, root.area-h - 32px);
+    out property <length> menu-w: 248px;
+    out property <length> menu-h: 196px + min(root.cz-groups.length * 30px, max(30px, root.area-h - 24px - 196px));
     property <length> side: dw < 820px ? 190px : 228px;
     property <length> cell-icon: T.icon-size == 0 ? 48px : T.icon-size == 2 ? 76px : 60px;
     property <length> cell-h: cell-icon + 70px;
@@ -1633,25 +1640,15 @@ export component AppWindow inherits Window {
         }
 
         // ================= app drawer =================
-        Rectangle {
-            background: #050102;
-            opacity: root.drawer-open ? 0.58 : 0;
-            visible: root.mode == "overlay" && self.opacity > 0.01;
-            animate opacity { duration: T.d; easing: ease-out; }
-            TouchArea {
-                clicked => { root.close-drawer(); }
-            }
-        }
-
         drawer := Rectangle {
             x: (root.width - root.dw) / 2;
-            y: (root.height - root.dh) / 2 + (root.drawer-open ? 0px : 14px);
+            y: (root.height - root.dh) / 2;
             width: root.dw;
             height: root.dh;
             border-radius: 18px;
             background: T.panel;
-            drop-shadow-blur: 34px;
-            drop-shadow-offset-y: 12px;
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 6px;
             drop-shadow-color: #000000c8;
             Rim {
                 x: 0;
@@ -1662,8 +1659,6 @@ export component AppWindow inherits Window {
             }
             opacity: root.drawer-open ? 1 : 0;
             visible: root.mode == "overlay" && self.opacity > 0.01;
-            animate opacity { duration: T.d; easing: ease-out; }
-            animate y { duration: T.d; easing: ease-out-quint; }
             TouchArea { }
 
             // prompt
