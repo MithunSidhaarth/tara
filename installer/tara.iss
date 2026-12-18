@@ -31,6 +31,7 @@ CloseApplications=no
 
 [Tasks]
 Name: "startup"; Description: "Start Tara when Windows starts"
+Name: "screensaver"; Description: "Use Tara as my screensaver (shows when the PC is idle)"
 Name: "desktopicon"; Description: "Put a Tara shortcut on the desktop"; Flags: unchecked
 
 [InstallDelete]
@@ -39,7 +40,14 @@ Type: files; Name: "{userstartup}\Tara.lnk"
 
 [Files]
 Source: "..\target\release\tara.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\saver.exe"; DestDir: "{app}"; DestName: "Tara.scr"; Flags: ignoreversion
 Source: "..\ui\fonts\LICENSE-*.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+
+[Registry]
+; Set Tara as the current user's screensaver (per-user, no admin needed).
+Root: HKCU; Subkey: "Control Panel\Desktop"; ValueType: string; ValueName: "SCRNSAVE.EXE"; ValueData: "{app}\Tara.scr"; Tasks: screensaver; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Control Panel\Desktop"; ValueType: string; ValueName: "ScreenSaveActive"; ValueData: "1"; Tasks: screensaver
+Root: HKCU; Subkey: "Control Panel\Desktop"; ValueType: string; ValueName: "ScreenSaveTimeOut"; ValueData: "300"; Tasks: screensaver
 
 [Icons]
 Name: "{autoprograms}\Tara"; Filename: "{app}\tara.exe"

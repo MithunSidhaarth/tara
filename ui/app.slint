@@ -3091,3 +3091,136 @@ export component AppWindow inherits Window {
         }
     }
 }
+
+// ============================================================
+//  Screensaver: an ambient "glance board" shown when idle.
+//  Three styles, all in Tara's own theme. Static, light.
+// ============================================================
+
+component SaverStat inherits VerticalLayout {
+    in property <string> lab;
+    in property <string> val;
+    spacing: 5px;
+    Text { text: root.lab; color: T.dim; font-family: T.mono; font-size: 12px; letter-spacing: 1.5px; }
+    Text { text: root.val; color: T.ink; font-family: T.ui; font-size: 19px; font-weight: 500; }
+}
+
+component SaverChip inherits Rectangle {
+    in property <string> lab;
+    in property <string> val;
+    background: T.well;
+    border-radius: 12px;
+    HorizontalLayout {
+        padding-left: 13px; padding-right: 13px; padding-top: 9px; padding-bottom: 9px;
+        spacing: 8px;
+        Text { text: root.lab; color: T.dim; font-family: T.mono; font-size: 12px; vertical-alignment: center; }
+        Text { text: root.val; color: T.ink; font-family: T.ui; font-size: 14px; font-weight: 500; vertical-alignment: center; }
+    }
+}
+
+export component SaverWindow inherits Window {
+    in property <string> time: "9:41";
+    in property <string> date: "Thursday, 18 December";
+    in property <string> battery;
+    in property <string> weather;
+    in property <string> next;
+    in property <string> focus-today;
+    in property <int> style: 2; // 0 Monolith, 1 Console glass, 2 Ember field
+    callback dismiss();
+    callback moved();
+
+    title: "Tara";
+    background: T.body;
+    forward-focus: fs;
+
+    fs := FocusScope {
+        key-pressed(e) => { root.dismiss(); accept }
+
+        // ---- 0: Monolith ----
+        if root.style == 0 : Rectangle {
+            Text {
+                x: 104px; y: root.height * 0.22;
+                text: root.date; color: T.muted; font-family: T.ui; font-size: root.height * 0.026;
+            }
+            Rectangle { x: 106px; y: root.height * 0.31; width: root.height * 0.07; height: 3px; background: T.accent; }
+            Text {
+                x: 92px; y: root.height * 0.345;
+                text: root.time; color: T.ink; font-family: T.display; font-size: root.height * 0.40;
+            }
+            HorizontalLayout {
+                x: 104px; y: root.height * 0.85; spacing: 54px; alignment: start;
+                if root.battery != "" : SaverStat { lab: "BATTERY"; val: root.battery; }
+                if root.next != "" : SaverStat { lab: "UP NEXT"; val: root.next; }
+                if root.weather != "" : SaverStat { lab: "WEATHER"; val: root.weather; }
+                if root.focus-today != "" : SaverStat { lab: "FOCUS TODAY"; val: root.focus-today; }
+            }
+        }
+
+        // ---- 1: Console glass ----
+        if root.style == 1 : Rectangle {
+            card := Rectangle {
+                width: min(root.width * 0.60, 880px);
+                height: min(root.height * 0.52, 470px);
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                background: T.card;
+                border-radius: T.radius * 1.4;
+                border-width: 1.5px;
+                border-color: T.edge;
+                VerticalLayout {
+                    padding: card.height * 0.085;
+                    spacing: 6px;
+                    Text { text: root.time; color: T.ink; font-family: T.display; font-size: card.height * 0.42; }
+                    Text { text: root.date; color: T.muted; font-family: T.ui; font-size: card.height * 0.055; }
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout {
+                        spacing: 12px; alignment: start;
+                        if root.battery != "" : SaverChip { lab: "BAT"; val: root.battery; }
+                        if root.next != "" : SaverChip { lab: "NEXT"; val: root.next; }
+                        if root.weather != "" : SaverChip { lab: "WX"; val: root.weather; }
+                        if root.focus-today != "" : SaverChip { lab: "FOCUS"; val: root.focus-today; }
+                    }
+                }
+            }
+        }
+
+        // ---- 2: Ember field ----
+        if root.style == 2 : Rectangle {
+            Rectangle {
+                width: root.width * 0.9; height: root.width * 0.9;
+                x: root.width * 0.18;
+                y: root.height * 0.82 - self.height / 2;
+                border-radius: self.width / 2;
+                background: @radial-gradient(circle,
+                    T.accent.with-alpha(0.24) 0%,
+                    T.accent.with-alpha(0.09) 28%,
+                    T.accent.with-alpha(0.0) 56%);
+            }
+            Text {
+                x: root.width * 0.12; y: root.height * 0.30;
+                text: root.date; color: T.muted; font-family: T.ui; font-size: root.height * 0.026;
+            }
+            Text {
+                x: root.width * 0.115; y: root.height * 0.355;
+                text: root.time; color: T.ink; font-family: T.display; font-size: root.height * 0.36;
+            }
+            HorizontalLayout {
+                x: root.width * 0.12; y: root.height * 0.74; spacing: 54px; alignment: start;
+                if root.battery != "" : SaverStat { lab: "BATTERY"; val: root.battery; }
+                if root.next != "" : SaverStat { lab: "UP NEXT"; val: root.next; }
+                if root.weather != "" : SaverStat { lab: "WEATHER"; val: root.weather; }
+                if root.focus-today != "" : SaverStat { lab: "FOCUS TODAY"; val: root.focus-today; }
+            }
+        }
+
+        // ---- input catcher (on top) ----
+        TouchArea {
+            mouse-cursor: none;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) { root.dismiss(); }
+            }
+            changed mouse-x => { root.moved(); }
+            changed mouse-y => { root.moved(); }
+        }
+    }
+}

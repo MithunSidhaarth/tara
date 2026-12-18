@@ -19,6 +19,38 @@ jobs:
         run: cargo test --release
       - name: Build
         run: cargo build --release
+      - name: Smoke-test the screensaver
+        shell: pwsh
+        run: |
+          $dir = "$env:APPDATA\Tara"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          '{"weather":"24 clear","next":"9:30 Standup","focus":"2h 14m"}' | Set-Content "$dir\glance.json"
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          foreach ($style in 0,1,2) {
+            "{""saver_style"":$style}" | Set-Content "$dir\config.json"
+            $p = Start-Process target\release\saver.exe -ArgumentList '/s' -PassThru
+            Start-Sleep 5
+            if ($p.HasExited) { throw "saver (style $style) exited on its own, code $($p.ExitCode)" }
+            $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+            $g = [Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+            $ms = New-Object IO.MemoryStream
+            $bmp.Save($ms, [Drawing.Imaging.ImageFormat]::Png)
+            [Console]::WriteLine("IMG|saver-$style|" + [Convert]::ToBase64String($ms.ToArray()))
+            $g.Dispose(); $bmp.Dispose()
+            if ($style -eq 2) {
+              $ws = New-Object -ComObject WScript.Shell
+              [void]$ws.SendKeys(' ')
+              for ($i = 0; $i -lt 8 -and -not $p.HasExited; $i++) { Start-Sleep 1 }
+              if (-not $p.HasExited) { Write-Host "::warning::a keypress did not close the saver"; Stop-Process -Id $p.Id -Force }
+              else { Write-Host "ok: a keypress closed the saver" }
+            } else {
+              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            }
+          }
+          Remove-Item "$dir\glance.json", "$dir\config.json" -ErrorAction SilentlyContinue
       - name: Build the installer
         shell: pwsh
         run: |
@@ -43,7 +75,7 @@ jobs:
           $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
           $p = Start-Process target\installer\TaraSetup.exe -ArgumentList $quiet -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "setup exited with $($p.ExitCode)" }
-          foreach ($f in "$dir\tara.exe", "$menu\Tara.lnk", "$menu\Startup\Tara.lnk") {
+          foreach ($f in "$dir\tara.exe", "$dir\Tara.scr", "$menu\Tara.lnk", "$menu\Startup\Tara.lnk") {
             if (-not (Test-Path $f)) { throw "missing after install: $f" }
             Write-Host "ok: $f"
           }
