@@ -593,7 +593,7 @@ export component DayArc inherits Rectangle {
             property <length> dch: root.size == 0 ? 36px : 40px;
             Digit { d: floor(root.hh / 10); ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
             Digit { d: mod(root.hh, 10);    ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
-            Text { text: ":"; color: root.fg; font-size: parent.dch * 0.78; font-weight: 800; vertical-alignment: center; }
+            ColonDots { ch: parent.dch; fg: root.fg; }
             Digit { d: floor(root.mm / 10); ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
             Digit { d: mod(root.mm, 10);    ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
         }

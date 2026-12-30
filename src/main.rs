@@ -472,6 +472,13 @@ fn go_back(ui: &AppWindow) {
 
 fn local_hour() -> f32 {
     use chrono::Timelike;
+    // Dev/QA override: TARA_HOUR=14.5 forces the sky phase so the screenshot harness can
+    // shoot dawn/day/dusk/night in one pass. Unset in normal use → real local time.
+    if let Ok(v) = std::env::var("TARA_HOUR") {
+        if let Ok(h) = v.trim().parse::<f32>() {
+            return h.rem_euclid(24.0);
+        }
+    }
     let now = chrono::Local::now();
     now.hour() as f32 + now.minute() as f32 / 60.0
 }
