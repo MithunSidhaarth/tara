@@ -37,15 +37,17 @@ export struct NpTrack {
 // on a dark pane failed on Night, per kit.css).
 export component GlassPane inherits Rectangle {
     in property <bool> light: false;
-    in property <color> bk1: #7d6c71;
-    in property <color> bk2: #6f5e63;
+    // Defaults are the neutral ("busy") dark stops — wallpaper-independent, so an
+    // instance with no stops passed is still legible. The host overrides per phase.
+    in property <color> bk1: #34312c;
+    in property <color> bk2: #2a2824;
     in property <length> radius: 26px;
     border-radius: radius;
     // soft contact shadow (kit wants a 9-slice PNG eventually; drop-shadow stands in)
     drop-shadow-blur: 24px;
     drop-shadow-offset-y: 12px;
     drop-shadow-color: #0000003f;
-    background: root.light ? #ece1cb : #6f5e63;
+    background: root.light ? #ece1cb : root.bk2;
     Rectangle {
         border-radius: root.radius;
         clip: true;
@@ -348,7 +350,8 @@ export component NowPlaying inherits Rectangle {
     callback skip-prev();
     callback seek(float);
     property <color> fg: root.light ? #14161b : #ffffff;
-    property <color> fg2: root.light ? #14161ba8 : #ffffffb8;
+    // fg2 = muted label: ink .8 on light, white .72 on dark (contrast fix).
+    property <color> fg2: root.light ? #14161bcc : #ffffffb8;
     property <float> frac: root.track.duration > 0 ? root.pos / root.track.duration : 0;
 
     GlassPane {

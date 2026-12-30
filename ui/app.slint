@@ -84,6 +84,12 @@ export global Theme {
     in-out property <bool> focus-running: false;
     in-out property <bool> focus-done: false;
     in-out property <string> focus-status: "Ready";
+    // Baked glass pane stops, set by Rust from the current phase (NOT the wallpaper,
+    // so dark text never lands on a dark wallpaper-tinted pane). Sky: dawn/day/dusk/
+    // night; wallpaper or live desktop: a neutral dark that stays legible over any
+    // image. All widgets read these so one place controls pane contrast.
+    in-out property <color> pane-bk1: #34312c;
+    in-out property <color> pane-bk2: #2a2824;
     out property <duration> d: motion == 2 ? 0ms : motion == 1 ? 280ms : 560ms;
     out property <duration> st: motion == 2 ? 0ms : motion == 1 ? 12ms : 32ms;
     out property <brush> text: #ffffff;
@@ -773,6 +779,7 @@ export component AppWindow inherits Window {
                 width: parent.width; height: parent.height;
                 track: root.np-track; pos: root.np-pos; playing: Theme.np-playing;
                 size: root.widget-size; hide-titles: root.np-hide-titles; spin: Theme.spin;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
                 toggle-play => { root.np-toggle(); }
                 skip-next => { root.np-next(); }
                 skip-prev => { root.np-prev(); }
@@ -784,6 +791,7 @@ export component AppWindow inherits Window {
                 sun-rise: Theme.sun-rise; sun-set: Theme.sun-set;
                 moon-rise: Theme.moon-rise; moon-set: Theme.moon-set;
                 empty: Theme.bg != 0; size: root.widget-size;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
                 scrub(f) => { Theme.day-hour = f; Theme.day-scrubbing = true; }
                 scrub-end => { Theme.day-scrubbing = false; Theme.day-hour = Theme.real-hour; }
             }
@@ -792,6 +800,7 @@ export component AppWindow inherits Window {
                 disp: Theme.focus-disp; remaining: Theme.focus-remaining;
                 running: Theme.focus-running; done: Theme.focus-done; status: Theme.focus-status;
                 size: root.widget-size;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
                 set-minutes(m) => { root.focus-set(m); }
                 toggle => { root.focus-toggle(); }
                 reset => { root.focus-reset(); }
@@ -815,6 +824,7 @@ export component AppWindow inherits Window {
                 width: parent.width; height: parent.height;
                 track: root.np-track; pos: root.np-pos; playing: Theme.np-playing;
                 size: root.widget-size; hide-titles: root.np-hide-titles; spin: Theme.spin;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
                 toggle-play => { root.np-toggle(); }
                 skip-next => { root.np-next(); }
                 skip-prev => { root.np-prev(); }
@@ -826,6 +836,7 @@ export component AppWindow inherits Window {
                 sun-rise: Theme.sun-rise; sun-set: Theme.sun-set;
                 moon-rise: Theme.moon-rise; moon-set: Theme.moon-set;
                 empty: Theme.bg != 0; size: root.widget-size;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
                 scrub(f) => { Theme.day-hour = f; Theme.day-scrubbing = true; }
                 scrub-end => { Theme.day-scrubbing = false; Theme.day-hour = Theme.real-hour; }
             }
@@ -834,6 +845,7 @@ export component AppWindow inherits Window {
                 disp: Theme.focus-disp; remaining: Theme.focus-remaining;
                 running: Theme.focus-running; done: Theme.focus-done; status: Theme.focus-status;
                 size: root.widget-size;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
                 set-minutes(m) => { root.focus-set(m); }
                 toggle => { root.focus-toggle(); }
                 reset => { root.focus-reset(); }

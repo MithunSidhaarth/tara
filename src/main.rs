@@ -440,10 +440,37 @@ fn ends_hhmm(secs: i32) -> String {
     format!("{:02}:{:02}", n.hour(), n.minute())
 }
 
+/// Baked glass-pane stops by phase — wallpaper-INDEPENDENT so dark text never lands
+/// on a dark wallpaper-tinted pane (the contrast fix). Sky mode picks the time-of-day
+/// phase; wallpaper / live desktop use a neutral dark that stays legible over any image.
+fn pane_stops(bg: i32, hour: f32) -> (slint::Color, slint::Color) {
+    use slint::Color;
+    let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    let (a, b) = if bg != 0 {
+        (0x34312c, 0x2a2824) // wallpaper / live: neutral dark ("busy")
+    } else {
+        let h = hour.rem_euclid(24.0);
+        if h < 5.5 || h >= 20.0 {
+            (0x223040, 0x18222f) // night
+        } else if h < 8.0 {
+            (0x51454b, 0x453b41) // dawn
+        } else if h < 17.0 {
+            (0x34495c, 0x2b3e4f) // day
+        } else {
+            (0x523630, 0x442d27) // dusk
+        }
+    };
+    (c(a), c(b))
+}
+
 fn update_sky(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     let hour = local_hour();
     let s = sky::at(hour);
     let t = ui.global::<Theme>();
+    // Contrast fix: refresh the widget pane stops for the current phase.
+    let (pb1, pb2) = pane_stops(t.get_bg(), hour);
+    t.set_pane_bk1(pb1);
+    t.set_pane_bk2(pb2);
     // Day arc clock: advance real-hour, and keep day-hour on it unless the user is scrubbing.
     t.set_real_hour(hour);
     if !t.get_day_scrubbing() {
