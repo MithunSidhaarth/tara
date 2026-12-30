@@ -3,7 +3,10 @@
 
 mod backdrop;
 mod categorize;
+mod clock;
 mod config;
+mod contrast;
+mod sysinfo;
 mod media;
 mod platform;
 mod search;
@@ -256,6 +259,8 @@ fn main() -> Result<(), slint::PlatformError> {
     update_sky(&ui, &state);
     countdown_update(&ui, &state);
     month_update(&ui, &state);
+    clock_update(&ui, &state);
+    system_update(&ui, &state);
     widgets_rebuild(&ui, &state);
     {
         let weak = ui.as_weak();
@@ -269,6 +274,9 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             if let Some(ui) = weak.upgrade() {
                 update_sky(&ui, &state);
+                // Clock minute roll: 60 s cadence (may lag the true :00 by <60 s;
+                // the reveal edge corrects it). HH:MM only, so no seconds needed.
+                clock_update(&ui, &state);
             }
         });
         std::mem::forget(t);
@@ -311,6 +319,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 // Countdown + Month froze while hidden; correct them on reveal.
                 countdown_update(&ui, &state);
                 month_update(&ui, &state);
+                // Clock corrects to the real minute; System re-reads battery/disk
+                // (reveal is the only time the System glance reads — no polling).
+                clock_update(&ui, &state);
+                system_update(&ui, &state);
                 // Rebuild the widget stack on reveal (also recomputes the region for
                 // any window resize that happened while hidden).
                 widgets_rebuild(&ui, &state);
@@ -478,17 +490,17 @@ fn pane_stops(bg: i32, hour: f32) -> (slint::Color, slint::Color) {
     use slint::Color;
     let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
     let (a, b) = if bg != 0 {
-        (0x34312c, 0x2a2824) // wallpaper / live: neutral dark ("busy")
+        contrast::PANE_BUSY // wallpaper / live: neutral dark
     } else {
         let h = hour.rem_euclid(24.0);
         if h < 5.5 || h >= 20.0 {
-            (0x223040, 0x18222f) // night
+            contrast::PANE_NIGHT
         } else if h < 8.0 {
-            (0x51454b, 0x453b41) // dawn
+            contrast::PANE_DAWN
         } else if h < 17.0 {
-            (0x34495c, 0x2b3e4f) // day
+            contrast::PANE_DAY
         } else {
-            (0x523630, 0x442d27) // dusk
+            contrast::PANE_DUSK
         }
     };
     (c(a), c(b))
@@ -676,7 +688,7 @@ fn widgets_rebuild(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     let region_h = (win_h - 190.0).max(132.0);
 
     let mut tiles: Vec<WidgetTile> = Vec::new();
-    let mut kind_size = [-1i32; 6];
+    let mut kind_size = [-1i32; 8];
     let mut used = 0.0f32;
     let mut any_wide = false;
     if on {
@@ -691,7 +703,7 @@ fn widgets_rebuild(ui: &AppWindow, state: &Rc<RefCell<State>>) {
                 any_wide = true;
             }
             let k = config::widget_kind_index(&s.kind);
-            if (0..6).contains(&k) {
+            if (0..8).contains(&k) {
                 kind_size[k as usize] = s.size as i32;
             }
             tiles.push(WidgetTile {
@@ -719,6 +731,142 @@ fn widgets_rebuild(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     ui.set_widget_stack_h(used);
     ui.set_widget_region_w(if stack_w > 0.0 { stack_w + 48.0 } else { 0.0 });
     ui.set_widgets_full(full);
+}
+
+/// Recompute the Clock widget: local time always, plus a manually-set second zone
+/// (fixed UTC offset — no tz database, no DST shifts). Called at startup, on reveal,
+/// each minute while in front, and after an edit. Pure offset math lives in `clock`.
+fn clock_update(ui: &AppWindow, state: &Rc<RefCell<State>>) {
+    use chrono::{FixedOffset, Local, Offset, Timelike, Utc};
+    let (zone, name, offset) = {
+        let c = &state.borrow().cfg;
+        (c.clock_zone, c.clock_name.clone(), c.clock_offset)
+    };
+    let th = ui.global::<Theme>();
+    let now = Local::now();
+    let here_off = now.offset().fix().local_minus_utc() / 60; // minutes from UTC
+    th.set_ck_here_hh(now.hour() as i32);
+    th.set_ck_here_mm(now.minute() as i32);
+    th.set_ck_here_date(SharedString::from(now.format("%a %-d %b").to_string()));
+    th.set_ck_here_off(SharedString::from(clock::fmt_offset(here_off)));
+
+    th.set_ck_has_zone(zone);
+    th.set_ck_raw_name(SharedString::from(name.clone()));
+    // Prefill the edit field with the stored offset (e.g. "+5:30"), blank if none yet.
+    th.set_ck_raw_off(SharedString::from(if zone {
+        clock::fmt_offset(offset).trim_start_matches("UTC").to_string()
+    } else {
+        String::new()
+    }));
+
+    if !zone {
+        return;
+    }
+    let fo = FixedOffset::east_opt(offset * 60).unwrap_or_else(|| FixedOffset::east_opt(0).unwrap());
+    let there = Utc::now().with_timezone(&fo);
+    th.set_ck_there_hh(there.hour() as i32);
+    th.set_ck_there_mm(there.minute() as i32);
+    th.set_ck_there_name(SharedString::from(if name.trim().is_empty() {
+        clock::fmt_offset(offset)
+    } else {
+        name
+    }));
+    // Day word relative to here's calendar day (no planning scrub in v1).
+    let day_delta = (there.date_naive() - now.date_naive()).num_days();
+    let day_word = match day_delta {
+        1 => " · tomorrow",
+        -1 => " · yesterday",
+        _ => "",
+    };
+    th.set_ck_there_date(SharedString::from(format!(
+        "{}{}",
+        there.format("%a %-d %b"),
+        day_word
+    )));
+    th.set_ck_there_off(SharedString::from(clock::fmt_offset(offset)));
+    th.set_ck_there_day(clock::is_day(there.hour()));
+    let diff = offset - here_off;
+    th.set_ck_diff_words(SharedString::from(clock::diff_words(diff)));
+    th.set_ck_scap(SharedString::from(format!(
+        "{} · {}",
+        there.format("%a"),
+        clock::fmt_diff(diff)
+    )));
+}
+
+/// Read battery + fixed-disk free space ONCE and publish it to the System glance.
+/// Called only on reveal + startup — no polling, no timers (see src/sysinfo.rs).
+fn system_update(ui: &AppWindow, _state: &Rc<RefCell<State>>) {
+    use chrono::{Local, Timelike};
+    let info = sysinfo::read();
+    let th = ui.global::<Theme>();
+    let now = Local::now();
+    th.set_sys_read_at(SharedString::from(format!("{:02}:{:02}", now.hour(), now.minute())));
+
+    let na = |title: &str| SysCell {
+        kind: 2,
+        title: title.into(),
+        big: "—".into(),
+        unit: "".into(),
+        sub: "Couldn't read".into(),
+        low: false,
+        frac: 0.0,
+    };
+
+    let mut cells: Vec<SysCell> = Vec::new();
+    if let Some(b) = &info.battery {
+        let low = sysinfo::battery_low(b.pct, b.status);
+        let sub = match b.status {
+            sysinfo::BatStatus::Charging => "Charging".to_string(),
+            sysinfo::BatStatus::Full => "Plugged in · full".to_string(),
+            sysinfo::BatStatus::Discharging => match b.minutes_left {
+                Some(m) => format!("{}{} left", if low { "Low · " } else { "" }, sysinfo::hm(m)),
+                None => "On battery".to_string(),
+            },
+        };
+        cells.push(SysCell {
+            kind: 0,
+            title: "Battery".into(),
+            big: b.pct.to_string().into(),
+            unit: "%".into(),
+            sub: sub.into(),
+            low,
+            frac: b.pct as f32 / 100.0,
+        });
+    }
+    for d in &info.drives {
+        let (fv, fu) = sysinfo::gb_label(d.free_gib);
+        let (sv, su) = sysinfo::gb_label(d.size_gib);
+        let low = sysinfo::disk_low(d.free_gib, d.size_gib);
+        let used = if d.size_gib > 0.0 {
+            (1.0 - d.free_gib / d.size_gib) as f32
+        } else {
+            0.0
+        };
+        let where_ = if d.label.trim().is_empty() {
+            d.letter.clone()
+        } else {
+            format!("{} ({})", d.label, d.letter)
+        };
+        cells.push(SysCell {
+            kind: 1,
+            title: format!("Free on {where_}").into(),
+            big: fv.into(),
+            unit: fu.into(),
+            sub: format!("{}of {} {}", if low { "Low · " } else { "" }, sv, su).into(),
+            low,
+            frac: used,
+        });
+    }
+
+    let hero0 = cells.first().cloned().unwrap_or_else(|| na("Battery"));
+    let hero1 = cells.get(1).cloned().unwrap_or_else(|| na("Disk"));
+    th.set_sys_hero0(hero0);
+    th.set_sys_hero1(hero1);
+    // L layout drive list: every drive (kind 1), or a "couldn't read" row if none.
+    let list: Vec<SysCell> = cells.iter().filter(|c| c.kind == 1).cloned().collect();
+    let list = if list.is_empty() { vec![na("Disk")] } else { list };
+    th.set_sys_list(ModelRc::new(VecModel::from(list)));
 }
 
 fn update_sky(ui: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -1261,6 +1409,30 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_mg_today, |ui, st| {
         st.borrow_mut().month_off = 0;
         month_update(&ui, &st);
+    });
+    on!(on_ck_save, |ui, st, name: SharedString, off: SharedString| {
+        // Typed UTC offset: validate before persisting. A bad offset keeps the old
+        // zone (so a typo never clears a good one) but still saves the label.
+        let parsed = clock::parse_offset(off.as_str());
+        {
+            let mut s = st.borrow_mut();
+            s.cfg.clock_name = name.trim().to_string();
+            if let Some(min) = parsed {
+                s.cfg.clock_offset = min;
+                s.cfg.clock_zone = true;
+            }
+            s.cfg.save();
+        }
+        clock_update(&ui, &st);
+    });
+    on!(on_ck_remove, |ui, st| {
+        {
+            let mut s = st.borrow_mut();
+            s.cfg.clock_zone = false;
+            s.cfg.clock_name.clear();
+            s.cfg.save();
+        }
+        clock_update(&ui, &st);
     });
     on!(on_np_toggle, |ui, st| {
         // Real session: let the OS flip the state; the event updates np-playing.

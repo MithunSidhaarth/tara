@@ -7,7 +7,7 @@ import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
 import "fonts/Outfit-300.ttf";
 import "fonts/Outfit-400.ttf";
-import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, WidgetMotion } from "widgets.slint";
+import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, WidgetMotion } from "widgets.slint";
 export { WidgetMotion }
 
 // One widget in the host stack. kind = 0..5 (Rust maps the stored name), size 0/1/2.
@@ -124,6 +124,28 @@ export global Theme {
     in-out property <int> mg-year: 2026;
     in-out property <bool> mg-browsing: false;
     in-out property <[MonthCell]> mg-cells: [];
+    // Clock: local time + a manual second zone. Rust-driven, updated on the minute
+    // boundary via the IN_FRONT gate. Times are int hh/mm (fed to the digit roll).
+    in-out property <bool> ck-has-zone: false;
+    in-out property <int> ck-here-hh: 0;
+    in-out property <int> ck-here-mm: 0;
+    in-out property <string> ck-here-date: "";
+    in-out property <string> ck-here-off: "";
+    in-out property <int> ck-there-hh: 0;
+    in-out property <int> ck-there-mm: 0;
+    in-out property <string> ck-there-name: "";
+    in-out property <string> ck-there-date: "";
+    in-out property <string> ck-there-off: "";
+    in-out property <bool> ck-there-day: false;
+    in-out property <string> ck-diff-words: "";
+    in-out property <string> ck-scap: "";
+    in-out property <string> ck-raw-name: "";
+    in-out property <string> ck-raw-off: "";
+    // System glance: battery + fixed-disk free, read once on reveal (no timers).
+    in-out property <SysCell> sys-hero0;
+    in-out property <SysCell> sys-hero1;
+    in-out property <[SysCell]> sys-list: [];
+    in-out property <string> sys-read-at: "";
     // Baked glass pane stops, set by Rust from the current phase (NOT the wallpaper,
     // so dark text never lands on a dark wallpaper-tinted pane). Sky: dawn/day/dusk/
     // night; wallpaper or live desktop: a neutral dark that stays legible over any
@@ -480,6 +502,8 @@ component WidgetStack inherits Rectangle {
     callback mg-next();
     callback mg-prev();
     callback mg-today();
+    callback ck-save(string, string);
+    callback ck-remove();
 
     VerticalLayout {
         width: 100%; height: 100%;
@@ -550,6 +574,28 @@ component WidgetStack inherits Rectangle {
                 prev => { root.mg-prev(); }
                 today => { root.mg-today(); }
             }
+            if tile.kind == 6: Clock {
+                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                has-zone: Theme.ck-has-zone;
+                here-hh: Theme.ck-here-hh; here-mm: Theme.ck-here-mm;
+                here-date: Theme.ck-here-date; here-off: Theme.ck-here-off;
+                there-hh: Theme.ck-there-hh; there-mm: Theme.ck-there-mm;
+                there-name: Theme.ck-there-name; there-date: Theme.ck-there-date;
+                there-off: Theme.ck-there-off; there-day: Theme.ck-there-day;
+                diff-words: Theme.ck-diff-words; scap: Theme.ck-scap;
+                raw-name: Theme.ck-raw-name; raw-off: Theme.ck-raw-off;
+                size: tile.size;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
+                save(n, o) => { root.ck-save(n, o); }
+                remove => { root.ck-remove(); }
+            }
+            if tile.kind == 7: SystemGlance {
+                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                hero0: Theme.sys-hero0; hero1: Theme.sys-hero1; list: Theme.sys-list;
+                read-at: Theme.sys-read-at;
+                size: tile.size;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
+            }
         }
     }
 }
@@ -579,7 +625,7 @@ export component AppWindow inherits Window {
     in-out property <bool> widgets-on: false;
     in-out property <[WidgetTile]> widgets-list: [];
     // per-kind size (index = kind 0..5), -1 = that widget is off. Drives the picker.
-    in-out property <[int]> widget-kind-size: [-1, -1, -1, -1, -1, -1];
+    in-out property <[int]> widget-kind-size: [-1, -1, -1, -1, -1, -1, -1, -1];
     // true when even a small widget wouldn't fit — the picker disables further toggles.
     in-out property <bool> widgets-full: false;
     // stack footprint (Rust-set): column width and total height of the kept widgets.
@@ -617,6 +663,8 @@ export component AppWindow inherits Window {
     callback mg-next();
     callback mg-prev();
     callback mg-today();
+    callback ck-save(string, string);
+    callback ck-remove();
     callback cz-search(string);
     callback group-rename(int, string);
     callback group-new();
@@ -936,6 +984,8 @@ export component AppWindow inherits Window {
                 mg-next => { root.mg-next(); }
                 mg-prev => { root.mg-prev(); }
                 mg-today => { root.mg-today(); }
+                ck-save(n, o) => { root.ck-save(n, o); }
+                ck-remove => { root.ck-remove(); }
             }
         }
         // Library: a reserved right-hand rail. The grid shrank by widget-region-w,
@@ -964,6 +1014,8 @@ export component AppWindow inherits Window {
                 mg-next => { root.mg-next(); }
                 mg-prev => { root.mg-prev(); }
                 mg-today => { root.mg-today(); }
+                ck-save(n, o) => { root.ck-save(n, o); }
+                ck-remove => { root.ck-remove(); }
             }
         }
 
@@ -1220,7 +1272,7 @@ export component AppWindow inherits Window {
                     // region is full, off-toggles disable with a hint.
                     if root.widgets-on: VerticalLayout {
                         spacing: 4px;
-                        for name[k] in ["Most used", "Now playing", "Day arc", "Focus", "Countdown", "Month"]: HorizontalLayout {
+                        for name[k] in ["Most used", "Now playing", "Day arc", "Focus", "Countdown", "Month", "Clock", "System"]: HorizontalLayout {
                             spacing: 3px;
                             Seg {
                                 text: name;

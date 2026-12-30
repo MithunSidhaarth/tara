@@ -47,6 +47,17 @@ export struct MonthCell {
     sel: bool,     // the ticket's selected day
 }
 
+// One System-glance reading (battery or a drive). kind: 0 battery, 1 disk, 2 n/a.
+export struct SysCell {
+    kind: int,
+    title: string,   // "Battery" / "Free on C:"
+    big: string,     // the headline number ("64", "112", "—")
+    unit: string,    // "%", "GB", "TB"
+    sub: string,     // status / "of 476 GB" / "Couldn't read"
+    low: bool,       // under threshold → red fill + "Low"
+    frac: float,     // fill 0..1 (battery charge / disk used)
+}
+
 // The baked glass pane: gradient fill, 1px rim, top highlight, soft shadow.
 // `light` bakes the bone-paper pane (never a wallpaper-coloured one — dark text
 // on a dark pane failed on Night, per kit.css).
@@ -1295,6 +1306,291 @@ export component MonthGlance inherits Rectangle {
                         horizontal-alignment: center; vertical-alignment: center;
                     }
                 }
+            }
+        }
+    }
+}
+
+// HH:MM rolling digits (reuses the Digit roll). Hours and minutes count up, so the
+// forward-only wrap is correct for a clock.
+component HmRoll inherits HorizontalLayout {
+    in property <int> hh;
+    in property <int> mm;
+    in property <length> ch: 36px;
+    in property <color> fg: #ffffff;
+    alignment: start;
+    spacing: 0px;
+    Digit { d: floor(root.hh / 10); cw: root.ch * 0.56; ch: root.ch; fg: root.fg; }
+    Digit { d: mod(root.hh, 10); cw: root.ch * 0.56; ch: root.ch; fg: root.fg; }
+    Text { text: ":"; color: root.fg; font-size: root.ch * 0.78; font-weight: 800; vertical-alignment: center; }
+    Digit { d: floor(root.mm / 10); cw: root.ch * 0.56; ch: root.ch; fg: root.fg; }
+    Digit { d: mod(root.mm, 10); cw: root.ch * 0.56; ch: root.ch; fg: root.fg; }
+}
+
+// One zone column (here or there) for the Clock.
+component ClockZone inherits VerticalLayout {
+    in property <bool> is-there;
+    in property <bool> has-zone: true;
+    in property <string> label;
+    in property <int> hh;
+    in property <int> mm;
+    in property <string> date;
+    in property <string> foot;
+    in property <bool> day;        // there: day vs night dot
+    in property <length> ch: 36px;
+    in property <color> fg;
+    in property <color> fg2;
+    spacing: 8px;
+    // label row (+ day/night dot for there)
+    HorizontalLayout {
+        height: 14px; spacing: 8px; alignment: start;
+        if root.is-there && root.has-zone: Rectangle {
+            width: 8px; height: 8px; y: 3px; border-radius: 4px;
+            background: root.day ? root.fg : transparent;
+            border-width: root.day ? 0px : 1.5px; border-color: root.fg;
+        }
+        Text { text: root.label; color: root.fg; font-size: 10.5px; overflow: elide; }
+    }
+    if root.has-zone: HmRoll { hh: root.hh; mm: root.mm; ch: root.ch; fg: root.fg; }
+    if !root.has-zone: Text { text: "--:--"; color: root.fg; font-size: root.ch * 0.8; font-weight: 800; }
+    Text { text: root.date; color: root.fg2; font-size: 12px; overflow: elide; }
+    @children
+}
+
+// Clock (widget 6). Local time plus a SECOND time zone set by hand — a name and a UTC
+// offset (15-min steps). No tz database, no network, so DST never moves it; the user
+// edits the offset. Rust computes both times (chrono Local + FixedOffset) and updates
+// on the minute boundary via the IN_FRONT gate. S shows the other zone only (the
+// taskbar already shows local); M/L show both side by side (L larger + a diff footer).
+//
+// Deferred vs w-clock.html (flagged to Designer, unverifiable here): the Analog face
+// and the L planning RULER (drag the red line to plan a time, 15-min snap) are not
+// built — both are gesture/rotation features Slint can't verify here, and neither is
+// in the build ask. Digital, two zones, edit, and minute updates are complete.
+export component Clock inherits Rectangle {
+    in property <bool> has-zone;
+    in property <int> here-hh;
+    in property <int> here-mm;
+    in property <string> here-date;
+    in property <string> here-off;
+    in property <int> there-hh;
+    in property <int> there-mm;
+    in property <string> there-name;
+    in property <string> there-date;
+    in property <string> there-off;
+    in property <bool> there-day;
+    in property <string> diff-words;
+    in property <string> scap;
+    in property <string> raw-name;
+    in property <string> raw-off;
+    in property <int> size: 1;
+    in property <bool> light: false;
+    in property <color> bk1: #34312c;
+    in property <color> bk2: #2a2824;
+    callback save(string, string);   // name, offset text ("+5:30")
+    callback remove();
+
+    property <color> fg: root.light ? #14161b : #ffffff;
+    property <color> fg2: root.light ? #14161bcc : #ffffffb8;
+    property <bool> editing: false;
+
+    GlassPane { width: 100%; height: 100%; light: root.light; bk1: root.bk1; bk2: root.bk2; }
+
+    // ---- S: the other zone only; whole tile opens the editor ----
+    if root.size == 0 && !root.editing: Rectangle {
+        x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
+        accessible-role: button;
+        accessible-label: root.has-zone ? (root.there-name + " " + root.scap) : "Add a second time zone";
+        ClockZone {
+            width: 100%; height: 100%;
+            is-there: true; has-zone: root.has-zone;
+            label: root.has-zone ? root.there-name : "Second zone";
+            hh: root.there-hh; mm: root.there-mm;
+            date: root.has-zone ? root.there-date : "Add a name and offset";
+            day: root.there-day; ch: 40px; fg: root.fg; fg2: root.fg2;
+            Text { text: root.has-zone ? root.scap : "Tap to add"; color: root.fg2; font-size: 10.5px; overflow: elide; }
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { root.editing = true; } }
+    }
+
+    // ---- M / L: here | there ----
+    if root.size != 0 && !root.editing: VerticalLayout {
+        x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
+        spacing: 12px;
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 16px;
+            ClockZone {
+                horizontal-stretch: 1;
+                is-there: false; label: "Here";
+                hh: root.here-hh; mm: root.here-mm; date: root.here-date;
+                ch: root.size == 2 ? 44px : 36px; fg: root.fg; fg2: root.fg2;
+                HorizontalLayout { alignment: start; Text { text: root.here-off; color: root.fg2; font-size: 10.5px; } }
+            }
+            ClockZone {
+                horizontal-stretch: 1;
+                is-there: true; has-zone: root.has-zone;
+                label: root.has-zone ? root.there-name : "Second zone";
+                hh: root.there-hh; mm: root.there-mm;
+                date: root.has-zone ? root.there-date : "Add a name and offset";
+                day: root.there-day; ch: root.size == 2 ? 44px : 36px; fg: root.fg; fg2: root.fg2;
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text { text: root.has-zone ? root.there-off : ""; color: root.fg2; font-size: 10.5px; vertical-alignment: center; }
+                    PillBtn { text: root.has-zone ? "Edit" : "Add"; fg: root.fg; clicked => { root.editing = true; } }
+                }
+            }
+        }
+        // L: a one-line diff footer (the planning ruler is deferred, see header)
+        if root.size == 2 && root.has-zone: Text {
+            text: root.there-name + " is " + root.diff-words;
+            color: root.fg2; font-size: 12px; overflow: elide;
+        }
+    }
+
+    // ---- edit face: name + typed UTC offset ----
+    if root.editing: Rectangle {
+        x: 18px; y: 16px; width: parent.width - 36px; height: parent.height - 32px;
+        VerticalLayout {
+            alignment: start; spacing: 8px;
+            Text { text: "Second zone"; color: root.fg2; font-size: 10.5px; }
+            Rectangle {
+                height: 30px; border-radius: 10px; background: root.fg.with-alpha(0.10);
+                border-width: 1px; border-color: root.fg.with-alpha(0.14);
+                nmIn := TextInput {
+                    x: 10px; width: parent.width - 20px; height: 100%; vertical-alignment: center;
+                    color: root.fg; font-size: 12px; single-line: true;
+                    text: root.raw-name;
+                    accepted => { ofIn.focus(); }
+                }
+                Text { x: 10px; height: 100%; vertical-alignment: center; visible: nmIn.text == "";
+                    text: "City or person"; color: root.fg2; font-size: 12px; }
+            }
+            Rectangle {
+                height: 30px; border-radius: 10px; background: root.fg.with-alpha(0.10);
+                border-width: 1px; border-color: root.fg.with-alpha(0.14);
+                ofIn := TextInput {
+                    x: 10px; width: parent.width - 20px; height: 100%; vertical-alignment: center;
+                    color: root.fg; font-size: 12px; single-line: true;
+                    text: root.raw-off;
+                    accepted => { root.save(nmIn.text, ofIn.text); root.editing = false; }
+                }
+                Text { x: 10px; height: 100%; vertical-alignment: center; visible: ofIn.text == "";
+                    text: "UTC offset, e.g. +5:30"; color: root.fg2; font-size: 12px; }
+            }
+            HorizontalLayout {
+                alignment: end; spacing: 8px;
+                PillBtn { text: "Remove"; fg: root.fg; clicked => { root.remove(); root.editing = false; } }
+                PillBtn { text: "Back"; fg: root.fg; clicked => { root.editing = false; } }
+                PillBtn { text: "Done"; solid: true; fg: root.fg; inv: root.light ? #ffffff : #14161b;
+                    clicked => { root.save(nmIn.text, ofIn.text); root.editing = false; } }
+            }
+        }
+    }
+}
+
+// A matte bar cell (battery or drive gauge). fill width = frac; low → family red.
+component MatteCell inherits Rectangle {
+    in property <float> frac;
+    in property <bool> low;
+    in property <bool> battery;    // draw the nub
+    in property <bool> na;         // couldn't read → no fill
+    in property <bool> light;
+    property <color> cap: root.light ? #e4ddcc : #2a2724;
+    property <color> capfg: root.light ? #14161b : #ece5d4;
+    property <color> acc: #ff3d12;
+    height: 24px;
+    border-radius: 8px;
+    background: root.cap;
+    // nub
+    if root.battery: Rectangle {
+        x: parent.width; y: 7px; width: 4px; height: 10px;
+        border-radius: 2px; background: root.cap;
+    }
+    Rectangle {
+        x: 3px; y: 3px; height: parent.height - 6px;
+        width: root.na ? 0px : (parent.width - 6px) * max(0, min(1, root.frac));
+        border-radius: 5px;
+        background: root.low ? root.acc : root.capfg;
+    }
+}
+
+// One System-glance hero block: title (+ "Read HH:MM" on L), big number, sub, cell.
+component SysHero inherits VerticalLayout {
+    in property <SysCell> cell;
+    in property <bool> show-read;
+    in property <string> read-at;
+    in property <bool> light;
+    in property <color> fg;
+    in property <color> fg2;
+    spacing: 8px;
+    HorizontalLayout {
+        height: 14px;
+        Text { text: root.cell.title; color: root.fg; font-size: 10.5px; horizontal-stretch: 1; overflow: elide; }
+        if root.show-read: Text { text: "Read " + root.read-at; color: root.fg2; font-size: 10.5px; }
+    }
+    HorizontalLayout {
+        alignment: start; spacing: 4px;
+        Text { text: root.cell.big; color: root.fg; font-size: 34px;
+            font-family: "Bricolage Grotesque 96pt ExtraBold"; font-weight: 800; }
+        Text { text: root.cell.unit; color: root.fg; font-size: 15px; vertical-alignment: bottom; }
+    }
+    Text { text: root.cell.sub; color: root.cell.low ? #ff3d12 : root.fg2; font-size: 12px; overflow: elide; }
+    Rectangle { vertical-stretch: 1; }
+    MatteCell {
+        frac: root.cell.frac; low: root.cell.low;
+        battery: root.cell.kind == 0; na: root.cell.kind == 2; light: root.light;
+    }
+}
+
+// System glance (widget 7). Battery + fixed-disk free space, READ ONCE on reveal (no
+// polling, no timers, no CPU/RAM). S one fact, M two, L hero + drive list. Low battery
+// (<15% discharging) or low disk (<10% free) turns the fill red and says "Low". The
+// mock's one open-settle animation (fills grow from 0) is deferred (static fills).
+export component SystemGlance inherits Rectangle {
+    in property <SysCell> hero0;
+    in property <SysCell> hero1;
+    in property <[SysCell]> list;
+    in property <string> read-at;
+    in property <int> size: 1;
+    in property <bool> light: false;
+    in property <color> bk1: #34312c;
+    in property <color> bk2: #2a2824;
+    property <color> fg: root.light ? #14161b : #ffffff;
+    property <color> fg2: root.light ? #14161bcc : #ffffffb8;
+
+    GlassPane { width: 100%; height: 100%; light: root.light; bk1: root.bk1; bk2: root.bk2; }
+
+    // S: one fact
+    if root.size == 0: Rectangle {
+        x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
+        SysHero { width: 100%; height: 100%; cell: root.hero0; light: root.light; fg: root.fg; fg2: root.fg2; }
+    }
+    // M: two facts
+    if root.size == 1: HorizontalLayout {
+        x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
+        spacing: 16px;
+        SysHero { horizontal-stretch: 1; cell: root.hero0; light: root.light; fg: root.fg; fg2: root.fg2; }
+        SysHero { horizontal-stretch: 1; cell: root.hero1; light: root.light; fg: root.fg; fg2: root.fg2; }
+    }
+    // L: hero + drive list
+    if root.size == 2: VerticalLayout {
+        x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
+        spacing: 16px;
+        SysHero {
+            height: 136px; cell: root.hero0; show-read: true; read-at: root.read-at;
+            light: root.light; fg: root.fg; fg2: root.fg2;
+        }
+        VerticalLayout {
+            vertical-stretch: 1; spacing: 12px;
+            Text { text: root.hero0.kind == 0 ? "Drives" : "Other drives"; color: root.fg2; font-size: 10.5px; }
+            for d in root.list: VerticalLayout {
+                spacing: 4px;
+                HorizontalLayout {
+                    Text { text: d.title; color: root.fg; font-size: 12px; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: d.sub; color: root.fg2; font-size: 12px; }
+                }
+                MatteCell { height: 8px; frac: d.frac; low: d.low; na: d.kind == 2; light: root.light; }
             }
         }
     }

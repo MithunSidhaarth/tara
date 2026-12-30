@@ -6,8 +6,16 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// The widget kinds, indexed the same way the UI dispatches them (0..5).
-pub const WIDGET_KINDS: [&str; 6] =
-    ["most_used", "now_playing", "day_arc", "focus", "countdown", "month"];
+pub const WIDGET_KINDS: [&str; 8] = [
+    "most_used",
+    "now_playing",
+    "day_arc",
+    "focus",
+    "countdown",
+    "month",
+    "clock",
+    "system",
+];
 
 /// kind index (0..5) -> stored name. Out-of-range falls back to "most_used".
 pub fn widget_kind_name(i: i32) -> String {
@@ -82,6 +90,12 @@ pub struct Config {
     /// (empty = no date set).
     pub countdown_name: String,
     pub countdown_date: String,
+    /// Clock widget: a second time zone set BY HAND (no tz database, so DST never
+    /// moves it — the user edits the offset). zone=false means none configured.
+    pub clock_zone: bool,
+    pub clock_name: String,
+    /// Minutes from UTC, 15-min steps, −720..+840.
+    pub clock_offset: i32,
 }
 
 impl Default for Config {
@@ -108,6 +122,9 @@ impl Default for Config {
             np_hide_titles: false,
             countdown_name: String::new(),
             countdown_date: String::new(),
+            clock_zone: false,
+            clock_name: String::new(),
+            clock_offset: 0,
         }
     }
 }
