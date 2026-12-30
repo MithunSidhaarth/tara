@@ -175,6 +175,11 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = state.clone();
         let t = slint::Timer::default();
         t.start(slint::TimerMode::Repeated, Duration::from_secs(60), move || {
+            // Don't recompute the sky while the drawer is behind other windows /
+            // hidden; the reveal edge below refreshes it when it next comes front.
+            if !IN_FRONT.load(Ordering::SeqCst) {
+                return;
+            }
             if let Some(ui) = weak.upgrade() {
                 update_sky(&ui, &state);
             }
@@ -183,13 +188,31 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let weak = ui.as_weak();
+        let state = state.clone();
+        // Tracks the front/behind edge so we repaint once on reveal, not forever.
+        let mut was_front = false;
         let t = slint::Timer::default();
         t.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
-            if let Some(ui) = weak.upgrade() {
-                let th = ui.global::<Theme>();
-                if th.get_bg() == 0 && th.get_motion() != 2 {
-                    th.set_tick(th.get_tick() + 0.1);
+            // ponytail: gate on IN_FRONT, not true occlusion. In desktop mode this
+            // also freezes the clouds whenever Tara isn't the front window (even on a
+            // bare desktop); the win is no 10 fps full-screen repaint while covered.
+            // Upgrade path: real occlusion detection if desktop-mode live clouds matter.
+            if !IN_FRONT.load(Ordering::SeqCst) {
+                was_front = false;
+                return;
+            }
+            let Some(ui) = weak.upgrade() else { return };
+            let th = ui.global::<Theme>();
+            // Just came to the front: refresh the sky once so colour/clouds aren't
+            // stale after sitting behind (covers the gated 60 s timer too).
+            if !was_front {
+                was_front = true;
+                if th.get_bg() == 0 {
+                    update_sky(&ui, &state);
                 }
+            }
+            if th.get_bg() == 0 && th.get_motion() != 2 {
+                th.set_tick(th.get_tick() + 0.1);
             }
         });
         std::mem::forget(t);
