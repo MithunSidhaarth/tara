@@ -124,3 +124,21 @@ Net: keep this spike's script. Both now ship font OFL licences; the open piece i
 keeping the OFL set in step with the Designer's final type system (Dev 1 owns `ui/`).
 Retire `origin/widgets-installer`'s script in favour of this one once the font set is
 final (Reviewer **L2**); they share an `AppId`, so only one can ship.
+
+## Third-party licences
+
+`THIRD-PARTY-LICENSES.txt` (repo root) lists every **shipped** Rust crate grouped by
+SPDX licence, generated from `cargo metadata` (Windows target, runtime deps only —
+build/dev-only crates excluded). The installer copies it to `{app}\licenses` next to
+the font OFL texts; Dev 1 surfaces all of `{app}\licenses` in an About/Licences screen.
+
+**Flag for the CEO — Slint is not permissive.** `slint` and its `i-slint-*` crates are
+`GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0`.
+One must be chosen before distributing: **GPL-3.0** would require Tara's own source to be
+GPL-3.0; the **Slint Royalty-free 2.0 / commercial** terms carry their own conditions.
+Every other shipped crate is permissive (MIT / Apache-2.0 / BSD / Zlib / ISC /
+Unicode-3.0 / …); no crate has an undeclared licence.
+
+The file lists SPDX identifiers, **not** full per-crate texts/copyright lines. A complete
+release manifest should be generated with **cargo-about** (not installed here — building
+it would risk the disk budget) when disk allows.

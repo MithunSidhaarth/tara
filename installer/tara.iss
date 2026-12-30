@@ -72,6 +72,8 @@ Source: "..\target\release\tara.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; product, so the OFL texts install to {app}\licenses (Reviewer H1). Dev 1 keeps the
 ; set under ui\fonts\ in sync with the final type system and also shows them in-app.
 Source: "..\ui\fonts\OFL-*.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+; Third-party (Rust crate) licence summary — ships beside the font licences.
+Source: "..\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Tara"; Filename: "{app}\tara.exe"
