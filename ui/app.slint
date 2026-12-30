@@ -9,6 +9,12 @@ import "fonts/Outfit-300.ttf";
 import "fonts/Outfit-400.ttf";
 import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell } from "widgets.slint";
 
+// One widget in the host stack. kind = 0..5 (Rust maps the stored name), size 0/1/2.
+struct WidgetTile {
+    kind: int,
+    size: int,
+}
+
 export struct AppItem {
     name: string,
     icon: image,
@@ -322,9 +328,11 @@ component AppIcon inherits Rectangle {
 component Seg inherits Rectangle {
     in property <string> text;
     in property <bool> active;
+    in property <bool> enabled: true;
     callback clicked();
     height: 32px;
     border-radius: 9px;
+    opacity: root.enabled ? 1.0 : 0.4;
     background: active ? @linear-gradient(180deg, #ffffff55 0%, #ffffff22 100%) : ta.has-hover ? #ffffff14 : transparent;
     animate background { duration: 160ms; }
     Text {
@@ -335,7 +343,10 @@ component Seg inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    ta := TouchArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { if (root.enabled) { root.clicked(); } }
+    }
 }
 
 component Chip inherits Rectangle {
@@ -445,6 +456,103 @@ component MostUsedWidget inherits Frost {
     }
 }
 
+// The widget stack: several widgets laid out top→bottom in the reserved region.
+// One place dispatches `tile.kind` → the right component (used in both Library and
+// Shelves). Widget state is read from Theme globals; actions forward out as callbacks.
+// A S widget (132 wide) is centred within a possibly-wider (392) column.
+component WidgetStack inherits Rectangle {
+    in property <[WidgetTile]> tiles;
+    in property <length> stack-w;
+    in property <[AppItem]> for-you;
+    in property <NpTrack> np-track;
+    in property <int> np-pos;
+    in property <bool> np-hide-titles;
+    callback launch(AppItem, length, length, length);
+    callback np-toggle();
+    callback np-next();
+    callback np-prev();
+    callback np-seek(float);
+    callback focus-set(float);
+    callback focus-toggle();
+    callback focus-reset();
+    callback cd-save(string, string);
+    callback mg-next();
+    callback mg-prev();
+    callback mg-today();
+
+    VerticalLayout {
+        width: 100%; height: 100%;
+        alignment: start;
+        spacing: 16px;
+        for tile[i] in root.tiles: Rectangle {
+            width: root.stack-w;
+            height: tile.size == 0 ? 132px : tile.size == 1 ? 168px : 360px;
+            property <length> cw: tile.size == 0 ? 132px : 392px;
+            if tile.kind == 0: MostUsedWidget {
+                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                apps: root.for-you; size: tile.size;
+                launch(a, x, y, s) => { root.launch(a, x, y, s); }
+            }
+            if tile.kind == 1: NowPlaying {
+                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                track: root.np-track; pos: root.np-pos; playing: Theme.np-playing;
+                size: tile.size; hide-titles: root.np-hide-titles; spin: Theme.spin;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
+                toggle-play => { root.np-toggle(); }
+                skip-next => { root.np-next(); }
+                skip-prev => { root.np-prev(); }
+                seek(f) => { root.np-seek(f); }
+            }
+            if tile.kind == 2: DayArc {
+                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                hour: Theme.day-hour; scrubbing: Theme.day-scrubbing;
+                sun-rise: Theme.sun-rise; sun-set: Theme.sun-set;
+                moon-rise: Theme.moon-rise; moon-set: Theme.moon-set;
+                empty: Theme.bg != 0; size: tile.size;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
+                scrub(f) => { Theme.day-hour = f; Theme.day-scrubbing = true; }
+                scrub-end => { Theme.day-scrubbing = false; Theme.day-hour = Theme.real-hour; }
+            }
+            if tile.kind == 3: FocusDial {
+                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                disp: Theme.focus-disp; remaining: Theme.focus-remaining;
+                running: Theme.focus-running; done: Theme.focus-done; status: Theme.focus-status;
+                size: tile.size; reduced: Theme.motion == 2;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
+                set-minutes(m) => { root.focus-set(m); }
+                toggle => { root.focus-toggle(); }
+                reset => { root.focus-reset(); }
+            }
+            if tile.kind == 4: Countdown {
+                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                mode: Theme.cd-mode;
+                dh: Theme.cd-dh; dt: Theme.cd-dt; du: Theme.cd-du;
+                ht: Theme.cd-ht; hu: Theme.cd-hu; mt: Theme.cd-mt; mu: Theme.cd-mu;
+                dim-hm: Theme.cd-dim-hm;
+                name: Theme.cd-name; date-label: Theme.cd-date-label; words: Theme.cd-words;
+                foot: Theme.cd-foot; unit: Theme.cd-unit;
+                raw-name: Theme.cd-raw-name; raw-date: Theme.cd-raw-date;
+                size: tile.size;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
+                save(n, d) => { root.cd-save(n, d); }
+            }
+            if tile.kind == 5: MonthGlance {
+                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                day: Theme.mg-day; weekday: Theme.mg-weekday;
+                month-title: Theme.mg-month-title; ticket-month: Theme.mg-ticket-month;
+                week: Theme.mg-week; doy: Theme.mg-doy; diy: Theme.mg-diy;
+                left: Theme.mg-left; year: Theme.mg-year; browsing: Theme.mg-browsing;
+                cells: Theme.mg-cells;
+                size: tile.size;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
+                next => { root.mg-next(); }
+                prev => { root.mg-prev(); }
+                today => { root.mg-today(); }
+            }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "Tara";
     no-frame: true;
@@ -464,11 +572,18 @@ export component AppWindow inherits Window {
     in-out property <string> query;
     in-out property <int> layout: 0;
     in-out property <int> welcome: 0;
-    // Widget host (off by default). widget-size: 0 small, 1 medium, 2 large.
+    // Widget host (off by default). Several widgets stack in the reserved region,
+    // top→bottom; Rust owns the list (built from config, capped to what fits) and the
+    // geometry below. One instance per kind (v1).
     in-out property <bool> widgets-on: false;
-    in-out property <int> widget-size: 1;
-    // which widget is shown: 0 Most used, 1 Now playing.
-    in-out property <int> widget-kind: 0;
+    in-out property <[WidgetTile]> widgets-list: [];
+    // per-kind size (index = kind 0..5), -1 = that widget is off. Drives the picker.
+    in-out property <[int]> widget-kind-size: [-1, -1, -1, -1, -1, -1];
+    // true when even a small widget wouldn't fit — the picker disables further toggles.
+    in-out property <bool> widgets-full: false;
+    // stack footprint (Rust-set): column width and total height of the kept widgets.
+    in-out property <length> widget-stack-w: 132px;
+    in-out property <length> widget-stack-h: 0px;
     // Now playing (sample data until GSMTC lands).
     in property <NpTrack> np-track;
     in-out property <int> np-pos: 0;
@@ -487,8 +602,8 @@ export component AppWindow inherits Window {
     callback set-background(int);
     callback set-focus(bool);
     callback set-widgets(bool);
-    callback set-widget-size(int);
-    callback set-widget-kind(int);
+    callback toggle-widget(int, bool);   // kind, on
+    callback set-slot-size(int, int);    // kind, size
     callback np-toggle();
     callback np-next();
     callback np-prev();
@@ -548,14 +663,10 @@ export component AppWindow inherits Window {
     property <length> sy: layout == 0 ? 52px : layout == 1 ? 36px : layout == 2 ? 64px : root.height - 36px - 214px + 20px;
     property <length> sw: layout == 0 ? 580px : layout == 1 ? 400px : layout == 2 ? 552px : 248px;
     property <length> sh: layout == 2 ? 64px : layout == 1 ? 50px : layout == 3 ? 44px : 52px;
-    // widget host size (roundtable 2026-12-30): small 132x132, medium 392x168,
-    // large 392x360.
-    property <length> widget-w: widget-size == 0 ? 132px : 392px;
-    property <length> widget-h: widget-size == 0 ? 132px : widget-size == 1 ? 168px : 360px;
-    // Reserved right-hand rail in Library when widgets are on: the app grid
-    // shrinks by this so a large widget can never overlap the groups (caveat 2).
-    // Zero when off, so a clean install's layout is unchanged.
-    property <length> widget-region-w: widgets-on ? widget-w + 48px : 0px;
+    // Reserved region width (Rust-set = stack column + 48px gutter, 0 when no widgets
+    // fit/shown). The app grid shrinks by this so a widget can never overlap the groups
+    // (caveat 2); zero when off, so a clean install's layout is unchanged.
+    in-out property <length> widget-region-w: 0px;
     // centre of the star glyph inside the search bar (the welcome star docks here)
     property <length> star-cx: sx + 18px + 10px;
     property <length> star-cy: sy + sh / 2;
@@ -800,144 +911,58 @@ export component AppWindow inherits Window {
         // columns (fine at the 1366 default); narrower windows should fall back to
         // a one-line pill — see docs/widget-host-plan.md.
         if root.widgets-on: Reveal {
-            x: (root.width - root.widget-w) / 2;
+            x: (root.width - root.widget-stack-w) / 2;
             y: 104px;
-            width: root.widget-w; height: root.widget-h;
-            // M1 (Reviewer): below ~1264px the centred widget overlaps the two 400px
+            width: root.widget-stack-w; height: root.widget-stack-h;
+            // M1 (Reviewer): below ~1264px the centred stack overlaps the two 400px
             // Shelves columns, so hide it until the window is wide enough for both.
             shown: root.idle && root.layout == 1 && root.width >= 1264px;
             order: 2;
-            if root.widget-kind == 0: MostUsedWidget {
+            WidgetStack {
                 width: parent.width; height: parent.height;
-                apps: root.for-you; size: root.widget-size;
+                tiles: root.widgets-list; stack-w: root.widget-stack-w;
+                for-you: root.for-you; np-track: root.np-track; np-pos: root.np-pos;
+                np-hide-titles: root.np-hide-titles;
                 launch(a, x, y, s) => { root.start-launch(a, x, y, s); }
-            }
-            if root.widget-kind == 1: NowPlaying {
-                width: parent.width; height: parent.height;
-                track: root.np-track; pos: root.np-pos; playing: Theme.np-playing;
-                size: root.widget-size; hide-titles: root.np-hide-titles; spin: Theme.spin;
-                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
-                toggle-play => { root.np-toggle(); }
-                skip-next => { root.np-next(); }
-                skip-prev => { root.np-prev(); }
-                seek(f) => { root.np-seek(f); }
-            }
-            if root.widget-kind == 2: DayArc {
-                width: parent.width; height: parent.height;
-                hour: Theme.day-hour; scrubbing: Theme.day-scrubbing;
-                sun-rise: Theme.sun-rise; sun-set: Theme.sun-set;
-                moon-rise: Theme.moon-rise; moon-set: Theme.moon-set;
-                empty: Theme.bg != 0; size: root.widget-size;
-                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
-                scrub(f) => { Theme.day-hour = f; Theme.day-scrubbing = true; }
-                scrub-end => { Theme.day-scrubbing = false; Theme.day-hour = Theme.real-hour; }
-            }
-            if root.widget-kind == 3: FocusDial {
-                width: parent.width; height: parent.height;
-                disp: Theme.focus-disp; remaining: Theme.focus-remaining;
-                running: Theme.focus-running; done: Theme.focus-done; status: Theme.focus-status;
-                size: root.widget-size; reduced: Theme.motion == 2;
-                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
-                set-minutes(m) => { root.focus-set(m); }
-                toggle => { root.focus-toggle(); }
-                reset => { root.focus-reset(); }
-            }
-            if root.widget-kind == 4: Countdown {
-                width: parent.width; height: parent.height;
-                mode: Theme.cd-mode;
-                dh: Theme.cd-dh; dt: Theme.cd-dt; du: Theme.cd-du;
-                ht: Theme.cd-ht; hu: Theme.cd-hu; mt: Theme.cd-mt; mu: Theme.cd-mu;
-                dim-hm: Theme.cd-dim-hm;
-                name: Theme.cd-name; date-label: Theme.cd-date-label; words: Theme.cd-words;
-                foot: Theme.cd-foot; unit: Theme.cd-unit;
-                raw-name: Theme.cd-raw-name; raw-date: Theme.cd-raw-date;
-                size: root.widget-size;
-                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
-                save(n, d) => { root.cd-save(n, d); }
-            }
-            if root.widget-kind == 5: MonthGlance {
-                width: parent.width; height: parent.height;
-                day: Theme.mg-day; weekday: Theme.mg-weekday;
-                month-title: Theme.mg-month-title; ticket-month: Theme.mg-ticket-month;
-                week: Theme.mg-week; doy: Theme.mg-doy; diy: Theme.mg-diy;
-                left: Theme.mg-left; year: Theme.mg-year; browsing: Theme.mg-browsing;
-                cells: Theme.mg-cells;
-                size: root.widget-size;
-                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
-                next => { root.mg-next(); }
-                prev => { root.mg-prev(); }
-                today => { root.mg-today(); }
+                np-toggle => { root.np-toggle(); }
+                np-next => { root.np-next(); }
+                np-prev => { root.np-prev(); }
+                np-seek(f) => { root.np-seek(f); }
+                focus-set(m) => { root.focus-set(m); }
+                focus-toggle => { root.focus-toggle(); }
+                focus-reset => { root.focus-reset(); }
+                cd-save(n, d) => { root.cd-save(n, d); }
+                mg-next => { root.mg-next(); }
+                mg-prev => { root.mg-prev(); }
+                mg-today => { root.mg-today(); }
             }
         }
         // Library: a reserved right-hand rail. The grid shrank by widget-region-w,
-        // so the rail is free space the groups never enter — large size can no
+        // so the rail is free space the groups never enter — a wide widget can no
         // longer overlap the grid (caveat 2 fixed). Top-aligned with the grid.
         if root.widgets-on: Reveal {
-            x: root.width - root.widget-w - 24px;
+            x: root.width - root.widget-stack-w - 24px;
             y: 150px;
-            width: root.widget-w; height: root.widget-h;
+            width: root.widget-stack-w; height: root.widget-stack-h;
             shown: root.idle && root.layout == 0;
             order: 6;
-            if root.widget-kind == 0: MostUsedWidget {
+            WidgetStack {
                 width: parent.width; height: parent.height;
-                apps: root.for-you; size: root.widget-size;
+                tiles: root.widgets-list; stack-w: root.widget-stack-w;
+                for-you: root.for-you; np-track: root.np-track; np-pos: root.np-pos;
+                np-hide-titles: root.np-hide-titles;
                 launch(a, x, y, s) => { root.start-launch(a, x, y, s); }
-            }
-            if root.widget-kind == 1: NowPlaying {
-                width: parent.width; height: parent.height;
-                track: root.np-track; pos: root.np-pos; playing: Theme.np-playing;
-                size: root.widget-size; hide-titles: root.np-hide-titles; spin: Theme.spin;
-                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
-                toggle-play => { root.np-toggle(); }
-                skip-next => { root.np-next(); }
-                skip-prev => { root.np-prev(); }
-                seek(f) => { root.np-seek(f); }
-            }
-            if root.widget-kind == 2: DayArc {
-                width: parent.width; height: parent.height;
-                hour: Theme.day-hour; scrubbing: Theme.day-scrubbing;
-                sun-rise: Theme.sun-rise; sun-set: Theme.sun-set;
-                moon-rise: Theme.moon-rise; moon-set: Theme.moon-set;
-                empty: Theme.bg != 0; size: root.widget-size;
-                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
-                scrub(f) => { Theme.day-hour = f; Theme.day-scrubbing = true; }
-                scrub-end => { Theme.day-scrubbing = false; Theme.day-hour = Theme.real-hour; }
-            }
-            if root.widget-kind == 3: FocusDial {
-                width: parent.width; height: parent.height;
-                disp: Theme.focus-disp; remaining: Theme.focus-remaining;
-                running: Theme.focus-running; done: Theme.focus-done; status: Theme.focus-status;
-                size: root.widget-size; reduced: Theme.motion == 2;
-                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
-                set-minutes(m) => { root.focus-set(m); }
-                toggle => { root.focus-toggle(); }
-                reset => { root.focus-reset(); }
-            }
-            if root.widget-kind == 4: Countdown {
-                width: parent.width; height: parent.height;
-                mode: Theme.cd-mode;
-                dh: Theme.cd-dh; dt: Theme.cd-dt; du: Theme.cd-du;
-                ht: Theme.cd-ht; hu: Theme.cd-hu; mt: Theme.cd-mt; mu: Theme.cd-mu;
-                dim-hm: Theme.cd-dim-hm;
-                name: Theme.cd-name; date-label: Theme.cd-date-label; words: Theme.cd-words;
-                foot: Theme.cd-foot; unit: Theme.cd-unit;
-                raw-name: Theme.cd-raw-name; raw-date: Theme.cd-raw-date;
-                size: root.widget-size;
-                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
-                save(n, d) => { root.cd-save(n, d); }
-            }
-            if root.widget-kind == 5: MonthGlance {
-                width: parent.width; height: parent.height;
-                day: Theme.mg-day; weekday: Theme.mg-weekday;
-                month-title: Theme.mg-month-title; ticket-month: Theme.mg-ticket-month;
-                week: Theme.mg-week; doy: Theme.mg-doy; diy: Theme.mg-diy;
-                left: Theme.mg-left; year: Theme.mg-year; browsing: Theme.mg-browsing;
-                cells: Theme.mg-cells;
-                size: root.widget-size;
-                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
-                next => { root.mg-next(); }
-                prev => { root.mg-prev(); }
-                today => { root.mg-today(); }
+                np-toggle => { root.np-toggle(); }
+                np-next => { root.np-next(); }
+                np-prev => { root.np-prev(); }
+                np-seek(f) => { root.np-seek(f); }
+                focus-set(m) => { root.focus-set(m); }
+                focus-toggle => { root.focus-toggle(); }
+                focus-reset => { root.focus-reset(); }
+                cd-save(n, d) => { root.cd-save(n, d); }
+                mg-next => { root.mg-next(); }
+                mg-prev => { root.mg-prev(); }
+                mg-today => { root.mg-today(); }
             }
         }
 
@@ -1189,22 +1214,35 @@ export component AppWindow inherits Window {
                         Seg { text: "Off"; active: !root.widgets-on; clicked => { root.set-widgets(false); } }
                         Seg { text: "On"; active: root.widgets-on; clicked => { root.set-widgets(true); } }
                     }
-                    if root.widgets-on: HorizontalLayout {
-                        spacing: 3px;
-                        for t[i] in ["Small", "Medium", "Large"]: Seg { text: t; active: root.widget-size == i; clicked => { root.set-widget-size(i); } }
+                    // Each widget is an independent on/off toggle (one instance per
+                    // kind, v1); turning one on reveals its size (S/M/L). When the
+                    // region is full, off-toggles disable with a hint.
+                    if root.widgets-on: VerticalLayout {
+                        spacing: 4px;
+                        for name[k] in ["Most used", "Now playing", "Day arc", "Focus", "Countdown", "Month"]: HorizontalLayout {
+                            spacing: 3px;
+                            Seg {
+                                text: name;
+                                active: root.widget-kind-size[k] >= 0;
+                                enabled: root.widget-kind-size[k] >= 0 || !root.widgets-full;
+                                clicked => { root.toggle-widget(k, root.widget-kind-size[k] < 0); }
+                            }
+                            if root.widget-kind-size[k] >= 0: HorizontalLayout {
+                                spacing: 3px;
+                                for t[si] in ["S", "M", "L"]: Seg {
+                                    text: t; active: root.widget-kind-size[k] == si;
+                                    clicked => { root.set-slot-size(k, si); }
+                                }
+                            }
+                        }
                     }
-                    if root.widgets-on: HorizontalLayout {
-                        spacing: 3px;
-                        Seg { text: "Most used"; active: root.widget-kind == 0; clicked => { root.set-widget-kind(0); } }
-                        Seg { text: "Now playing"; active: root.widget-kind == 1; clicked => { root.set-widget-kind(1); } }
-                        Seg { text: "Day arc"; active: root.widget-kind == 2; clicked => { root.set-widget-kind(2); } }
-                        Seg { text: "Focus"; active: root.widget-kind == 3; clicked => { root.set-widget-kind(3); } }
-                        Seg { text: "Countdown"; active: root.widget-kind == 4; clicked => { root.set-widget-kind(4); } }
-                        Seg { text: "Month"; active: root.widget-kind == 5; clicked => { root.set-widget-kind(5); } }
+                    if root.widgets-on && root.widgets-full: Text {
+                        text: "No room for more — remove one to add another.";
+                        color: Theme.muted; font-size: 11px;
                     }
                     // Now playing reads the real system media session on-device only.
                     // "Hide titles" blanks the track text (privacy on a shared screen).
-                    if root.widgets-on && root.widget-kind == 1: HorizontalLayout {
+                    if root.widgets-on && root.widget-kind-size[1] >= 0: HorizontalLayout {
                         spacing: 3px;
                         Seg { text: "Show titles"; active: !root.np-hide-titles; clicked => { root.np-set-hide-titles(false); } }
                         Seg { text: "Hide titles"; active: root.np-hide-titles; clicked => { root.np-set-hide-titles(true); } }

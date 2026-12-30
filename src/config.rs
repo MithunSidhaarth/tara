@@ -5,6 +5,31 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+/// The widget kinds, indexed the same way the UI dispatches them (0..5).
+pub const WIDGET_KINDS: [&str; 6] =
+    ["most_used", "now_playing", "day_arc", "focus", "countdown", "month"];
+
+/// kind index (0..5) -> stored name. Out-of-range falls back to "most_used".
+pub fn widget_kind_name(i: i32) -> String {
+    WIDGET_KINDS
+        .get(i.max(0) as usize)
+        .copied()
+        .unwrap_or("most_used")
+        .to_string()
+}
+
+/// stored name -> kind index (0..5). Unknown falls back to 0.
+pub fn widget_kind_index(name: &str) -> i32 {
+    WIDGET_KINDS.iter().position(|k| *k == name).unwrap_or(0) as i32
+}
+
+/// One widget shown in the host region. `size`: 0 small, 1 medium, 2 large.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct WidgetSlot {
+    pub kind: String,
+    pub size: u8,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Config {
@@ -42,9 +67,13 @@ pub struct Config {
     /// Show the widget host (Most used etc.). Off by default — a clean install
     /// shows no widgets until the user turns them on in Look.
     pub widgets: bool,
-    /// Widget size: 0 small (1x1), 1 medium (2x1), 2 large (2x2).
+    /// Widgets shown in the host region, top→bottom. Replaces the single
+    /// widget_kind/widget_size below (kept for one-version migration into this list).
+    pub widgets_list: Vec<WidgetSlot>,
+    /// DEPRECATED (migrated into widgets_list; kept one version so an in-place
+    /// upgrade doesn't lose the user's chosen widget/size). 0 small, 1 med, 2 large.
     pub widget_size: i32,
-    /// Which widget is shown: 0 Most used, 1 Now playing.
+    /// DEPRECATED: which single widget was shown. Migrated into widgets_list.
     pub widget_kind: i32,
     /// Now playing: blank the track title/artist (privacy on a shared screen).
     /// Only this preference is stored — the track data itself is never written.
@@ -73,6 +102,7 @@ impl Default for Config {
             renames: HashMap::new(),
             group_order: Vec::new(),
             widgets: false,
+            widgets_list: Vec::new(),
             widget_size: 1,
             widget_kind: 0,
             np_hide_titles: false,
@@ -94,18 +124,33 @@ impl Config {
     pub fn load() -> Self {
         let p = path();
         // No file yet = first run; that's a normal default, not corruption.
-        let Ok(s) = std::fs::read_to_string(&p) else {
-            return Self::default();
+        let mut cfg = match std::fs::read_to_string(&p) {
+            Ok(s) => match serde_json::from_str::<Config>(&s) {
+                Ok(cfg) => cfg,
+                // A corrupt file must NOT be silently overwritten with defaults (that
+                // would wipe favorites, hidden apps, groups and usage history). Keep a
+                // copy at config.bad.json so it can be recovered, then start fresh.
+                Err(_) => {
+                    let _ = std::fs::rename(&p, p.with_extension("bad.json"));
+                    Self::default()
+                }
+            },
+            Err(_) => Self::default(),
         };
-        match serde_json::from_str(&s) {
-            Ok(cfg) => cfg,
-            // A corrupt file must NOT be silently overwritten with defaults (that
-            // would wipe favorites, hidden apps, groups and usage history). Keep a
-            // copy at config.bad.json so it can be recovered, then start fresh.
-            Err(_) => {
-                let _ = std::fs::rename(&p, p.with_extension("bad.json"));
-                Self::default()
-            }
+        cfg.migrate_widgets();
+        cfg
+    }
+
+    /// One-version migration: an old config (or a fresh default) has no widgets_list,
+    /// so seed it with the single widget the user had (widget_kind/widget_size). A
+    /// fresh default seeds [{most_used, medium}] so turning widgets on shows something.
+    /// Idempotent — a non-empty list is left untouched.
+    pub fn migrate_widgets(&mut self) {
+        if self.widgets_list.is_empty() {
+            self.widgets_list.push(WidgetSlot {
+                kind: widget_kind_name(self.widget_kind),
+                size: self.widget_size.clamp(0, 2) as u8,
+            });
         }
     }
 
@@ -150,4 +195,44 @@ pub fn now_secs() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrates_old_single_widget_into_list() {
+        // An old config has no widgets_list, just the single widget_kind/widget_size.
+        let mut cfg: Config =
+            serde_json::from_str(r#"{"widget_kind":4,"widget_size":0}"#).unwrap();
+        assert!(cfg.widgets_list.is_empty());
+        cfg.migrate_widgets();
+        assert_eq!(cfg.widgets_list.len(), 1);
+        assert_eq!(cfg.widgets_list[0].kind, "countdown"); // kind 4
+        assert_eq!(cfg.widgets_list[0].size, 0);
+        // idempotent: migrating again must not duplicate the entry
+        cfg.migrate_widgets();
+        assert_eq!(cfg.widgets_list.len(), 1);
+    }
+
+    #[test]
+    fn keeps_an_existing_list() {
+        let mut cfg: Config = serde_json::from_str(
+            r#"{"widgets_list":[{"kind":"month","size":2}],"widget_kind":0}"#,
+        )
+        .unwrap();
+        cfg.migrate_widgets();
+        assert_eq!(cfg.widgets_list.len(), 1);
+        assert_eq!(cfg.widgets_list[0].kind, "month");
+        assert_eq!(cfg.widgets_list[0].size, 2);
+    }
+
+    #[test]
+    fn fresh_default_seeds_most_used() {
+        let mut cfg = Config::default();
+        cfg.migrate_widgets();
+        assert_eq!(cfg.widgets_list.len(), 1);
+        assert_eq!(cfg.widgets_list[0].kind, "most_used");
+    }
 }

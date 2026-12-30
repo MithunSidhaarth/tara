@@ -138,8 +138,6 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_layout(cfg.layout);
     ui.set_focus_mode(cfg.focus);
     ui.set_widgets_on(cfg.widgets);
-    ui.set_widget_size(cfg.widget_size);
-    ui.set_widget_kind(cfg.widget_kind);
     ui.set_np_hide_titles(cfg.np_hide_titles);
     ui.set_np_track(np_sample_tracks()[0].clone());
     ui.set_np_pos(0);
@@ -161,9 +159,9 @@ fn main() -> Result<(), slint::PlatformError> {
         t.set_focus_done(false);
         t.set_focus_status("Ready".into());
     }
-    // Start the real media bridge only if Now playing is the active widget. It
+    // Start the real media bridge only if Now playing is one of the shown widgets. It
     // replaces the sample track with the live system session, event-driven.
-    if cfg.widgets && cfg.widget_kind == 1 {
+    if cfg.widgets && cfg.widgets_list.iter().any(|w| w.kind == "now_playing") {
         media::start(ui.as_weak());
     }
     ui.set_status("Finding your apps…".into());
@@ -254,6 +252,7 @@ fn main() -> Result<(), slint::PlatformError> {
     update_sky(&ui, &state);
     countdown_update(&ui, &state);
     month_update(&ui, &state);
+    widgets_rebuild(&ui, &state);
     {
         let weak = ui.as_weak();
         let state = state.clone();
@@ -308,6 +307,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 // Countdown + Month froze while hidden; correct them on reveal.
                 countdown_update(&ui, &state);
                 month_update(&ui, &state);
+                // Rebuild the widget stack on reveal (also recomputes the region for
+                // any window resize that happened while hidden).
+                widgets_rebuild(&ui, &state);
             }
             if th.get_bg() == 0 && th.get_motion() != 2 {
                 th.set_tick(th.get_tick() + 0.1);
@@ -644,6 +646,75 @@ fn month_update(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         }
     }
     th.set_mg_cells(ModelRc::new(VecModel::from(cells)));
+}
+
+/// Height a slot occupies by size (roundtable: S 132, M 168, L 360).
+fn widget_slot_h(size: u8) -> f32 {
+    match size {
+        0 => 132.0,
+        1 => 168.0,
+        _ => 360.0,
+    }
+}
+
+/// Rebuild the widget stack from config: keep the list in order, cap to what fits the
+/// region height, and set the geometry the host + grid read. Called at startup, on
+/// reveal, and after a toggle/size change — never on a timer.
+fn widgets_rebuild(ui: &AppWindow, state: &Rc<RefCell<State>>) {
+    const GAP: f32 = 16.0;
+    let (on, list) = {
+        let c = &state.borrow().cfg;
+        (c.widgets, c.widgets_list.clone())
+    };
+    // Region height budget from the window (falls back to the default drawer height).
+    let scale = ui.window().scale_factor().max(0.1);
+    let win_h = ui.window().size().height as f32 / scale;
+    let region_h = (win_h - 190.0).max(132.0);
+
+    let mut tiles: Vec<WidgetTile> = Vec::new();
+    let mut kind_size = [-1i32; 6];
+    let mut used = 0.0f32;
+    let mut any_wide = false;
+    if on {
+        for s in &list {
+            let h = widget_slot_h(s.size);
+            let need = if tiles.is_empty() { h } else { used + GAP + h };
+            if need > region_h {
+                continue; // doesn't fit — dropped; the picker disables toggling more
+            }
+            used = need;
+            if s.size > 0 {
+                any_wide = true;
+            }
+            let k = config::widget_kind_index(&s.kind);
+            if (0..6).contains(&k) {
+                kind_size[k as usize] = s.size as i32;
+            }
+            tiles.push(WidgetTile {
+                kind: k,
+                size: s.size as i32,
+            });
+        }
+    }
+    let stack_w = if tiles.is_empty() {
+        0.0
+    } else if any_wide {
+        392.0
+    } else {
+        132.0
+    };
+    // "full" = even a small (132) widget can't be added on top of what's kept.
+    let full = on && {
+        let need = if tiles.is_empty() { 132.0 } else { used + GAP + 132.0 };
+        need > region_h
+    };
+
+    ui.set_widgets_list(ModelRc::new(VecModel::from(tiles)));
+    ui.set_widget_kind_size(ModelRc::new(VecModel::from(kind_size.to_vec())));
+    ui.set_widget_stack_w(stack_w);
+    ui.set_widget_stack_h(used);
+    ui.set_widget_region_w(if stack_w > 0.0 { stack_w + 48.0 } else { 0.0 });
+    ui.set_widgets_full(full);
 }
 
 fn update_sky(ui: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -1063,22 +1134,45 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         st.borrow_mut().cfg.widgets = v;
         ui.set_widgets_on(v);
         st.borrow().cfg.save();
-        if v && ui.get_widget_kind() == 1 {
+        widgets_rebuild(&ui, &st);
+        if v && st.borrow().cfg.widgets_list.iter().any(|w| w.kind == "now_playing") {
             media::start(ui.as_weak());
         }
     });
-    on!(on_set_widget_size, |ui, st, v: i32| {
-        st.borrow_mut().cfg.widget_size = v;
-        ui.set_widget_size(v);
-        st.borrow().cfg.save();
-    });
-    on!(on_set_widget_kind, |ui, st, v: i32| {
-        st.borrow_mut().cfg.widget_kind = v;
-        ui.set_widget_kind(v);
-        st.borrow().cfg.save();
-        if v == 1 {
+    on!(on_toggle_widget, |ui, st, kind: i32, on: bool| {
+        let name = config::widget_kind_name(kind);
+        {
+            let mut s = st.borrow_mut();
+            if on {
+                if !s.cfg.widgets_list.iter().any(|w| w.kind == name) {
+                    s.cfg.widgets_list.push(config::WidgetSlot {
+                        kind: name.clone(),
+                        size: 1,
+                    });
+                }
+            } else {
+                s.cfg.widgets_list.retain(|w| w.kind != name);
+            }
+            s.cfg.save();
+        }
+        widgets_rebuild(&ui, &st);
+        if on && kind == 1 {
             media::start(ui.as_weak());
         }
+    });
+    on!(on_set_slot_size, |ui, st, kind: i32, size: i32| {
+        let name = config::widget_kind_name(kind);
+        {
+            let mut s = st.borrow_mut();
+            let sz = size.clamp(0, 2) as u8;
+            for w in s.cfg.widgets_list.iter_mut() {
+                if w.kind == name {
+                    w.size = sz;
+                }
+            }
+            s.cfg.save();
+        }
+        widgets_rebuild(&ui, &st);
     });
     on!(on_np_set_hide_titles, |ui, st, v: bool| {
         st.borrow_mut().cfg.np_hide_titles = v;
