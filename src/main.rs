@@ -50,6 +50,11 @@ struct State {
     focus_end: Option<std::time::Instant>,
     /// Month glance: day offset from today while browsing (0 = today). Session state.
     month_off: i32,
+    /// Clock planning ruler: planned minute-of-day (None = live). Session state.
+    clk_scrub: Option<i32>,
+    /// Clock analog: last unwrapped hand angles [here-h, here-m, there-h, there-m] in
+    /// degrees, so hands roll forward across the 59→00 wrap. NaN = not yet set.
+    clk_ang: [f32; 4],
 }
 
 /// Sample tracks for the Now-playing widget, shown until the real Windows media
@@ -186,6 +191,8 @@ fn main() -> Result<(), slint::PlatformError> {
         focus_set_min: 25,
         focus_end: None,
         month_off: 0,
+        clk_scrub: None,
+        clk_ang: [f32::NAN; 4],
     }));
 
     // Wallpaper frost, prepared once off the UI thread (used by the Wallpaper background).
@@ -737,61 +744,127 @@ fn widgets_rebuild(ui: &AppWindow, state: &Rc<RefCell<State>>) {
 /// (fixed UTC offset — no tz database, no DST shifts). Called at startup, on reveal,
 /// each minute while in front, and after an edit. Pure offset math lives in `clock`.
 fn clock_update(ui: &AppWindow, state: &Rc<RefCell<State>>) {
-    use chrono::{FixedOffset, Local, Offset, Timelike, Utc};
-    let (zone, name, offset) = {
+    use chrono::{Duration, Local, Offset, Timelike};
+    let (zone, name, offset, analog, scrub) = {
         let c = &state.borrow().cfg;
-        (c.clock_zone, c.clock_name.clone(), c.clock_offset)
+        (
+            c.clock_zone,
+            c.clock_name.clone(),
+            c.clock_offset,
+            c.clock_analog,
+            state.borrow().clk_scrub,
+        )
     };
     let th = ui.global::<Theme>();
+    th.set_ck_analog(analog);
     let now = Local::now();
     let here_off = now.offset().fix().local_minus_utc() / 60; // minutes from UTC
-    th.set_ck_here_hh(now.hour() as i32);
-    th.set_ck_here_mm(now.minute() as i32);
+    let here_now = now.hour() as i32 * 60 + now.minute() as i32;
+    // Shown HERE time: the planned minute while scrubbing, else live. Planning stays
+    // within today's 0..1440, so here never crosses its own calendar day.
+    let here_shown = scrub.unwrap_or(here_now);
+    th.set_ck_here_hh(here_shown / 60);
+    th.set_ck_here_mm(here_shown % 60);
     th.set_ck_here_date(SharedString::from(now.format("%a %-d %b").to_string()));
     th.set_ck_here_off(SharedString::from(clock::fmt_offset(here_off)));
+    th.set_ck_cur_frac(here_shown as f32 / 1440.0);
 
     th.set_ck_has_zone(zone);
     th.set_ck_raw_name(SharedString::from(name.clone()));
-    // Prefill the edit field with the stored offset (e.g. "+5:30"), blank if none yet.
     th.set_ck_raw_off(SharedString::from(if zone {
         clock::fmt_offset(offset).trim_start_matches("UTC").to_string()
     } else {
         String::new()
     }));
 
+    // Unwrap hand angles so 59→00 rolls forward, not back 354°. NaN = first set.
+    let set_ang = |st: &Rc<RefCell<State>>, idx: usize, target: f32| -> f32 {
+        let prev = st.borrow().clk_ang[idx];
+        let v = if prev.is_nan() {
+            target
+        } else {
+            prev + (((target - prev) % 360.0) + 540.0) % 360.0 - 180.0
+        };
+        st.borrow_mut().clk_ang[idx] = v;
+        v
+    };
+    let hand_angles = |m: i32| ((m % 720) as f32 * 0.5, (m % 60) as f32 * 6.0);
+
+    let (hh_a, mh_a) = hand_angles(here_shown);
+    th.set_ck_here_hh_ang(set_ang(state, 0, hh_a));
+    th.set_ck_here_mh_ang(set_ang(state, 1, mh_a));
+
     if !zone {
+        th.set_ck_plan_text(SharedString::from("Add a second zone to plan across both"));
         return;
     }
-    let fo = FixedOffset::east_opt(offset * 60).unwrap_or_else(|| FixedOffset::east_opt(0).unwrap());
-    let there = Utc::now().with_timezone(&fo);
-    th.set_ck_there_hh(there.hour() as i32);
-    th.set_ck_there_mm(there.minute() as i32);
+
+    let delta = offset - here_off; // there is `delta` minutes ahead of here
+    let there_raw = here_shown + delta;
+    let there_cross = there_raw.div_euclid(1440); // -1 yesterday, 0 same, +1 tomorrow
+    let there_shown = there_raw.rem_euclid(1440);
+    th.set_ck_there_hh(there_shown / 60);
+    th.set_ck_there_mm(there_shown % 60);
     th.set_ck_there_name(SharedString::from(if name.trim().is_empty() {
         clock::fmt_offset(offset)
     } else {
-        name
+        name.clone()
     }));
-    // Day word relative to here's calendar day (no planning scrub in v1).
-    let day_delta = (there.date_naive() - now.date_naive()).num_days();
-    let day_word = match day_delta {
+    let (t_hh_a, t_mh_a) = hand_angles(there_shown);
+    th.set_ck_there_hh_ang(set_ang(state, 2, t_hh_a));
+    th.set_ck_there_mh_ang(set_ang(state, 3, t_mh_a));
+
+    let there_date = now.date_naive() + Duration::days(there_cross as i64);
+    let day_word = match there_cross {
         1 => " · tomorrow",
         -1 => " · yesterday",
         _ => "",
     };
     th.set_ck_there_date(SharedString::from(format!(
         "{}{}",
-        there.format("%a %-d %b"),
+        there_date.format("%a %-d %b"),
         day_word
     )));
     th.set_ck_there_off(SharedString::from(clock::fmt_offset(offset)));
-    th.set_ck_there_day(clock::is_day(there.hour()));
-    let diff = offset - here_off;
-    th.set_ck_diff_words(SharedString::from(clock::diff_words(diff)));
+    th.set_ck_there_day(clock::is_day((there_shown / 60) as u32));
+    th.set_ck_diff_words(SharedString::from(clock::diff_words(delta)));
+
+    // S caption uses the LIVE weekday + difference (a constant relationship).
+    let live_cross = (here_now + delta).div_euclid(1440);
+    let live_there_date = now.date_naive() + Duration::days(live_cross as i64);
     th.set_ck_scap(SharedString::from(format!(
         "{} · {}",
-        there.format("%a"),
-        clock::fmt_diff(diff)
+        live_there_date.format("%a"),
+        clock::fmt_diff(delta)
     )));
+
+    // There's night bands on the here-axis: there's day window 06:00–18:00 maps to
+    // here-minutes [360 − delta, 1080 − delta].
+    let bands = clock::night_bands(360 - delta, 1080 - delta);
+    let (n1, n2) = (bands.first().copied(), bands.get(1).copied());
+    th.set_ck_there_n1x(n1.map_or(0.0, |b| b.0));
+    th.set_ck_there_n1w(n1.map_or(0.0, |b| b.1));
+    th.set_ck_there_n2x(n2.map_or(0.0, |b| b.0));
+    th.set_ck_there_n2w(n2.map_or(0.0, |b| b.1));
+
+    // Footer: the plan sentence while scrubbing, else the live relationship.
+    let plan = if scrub.is_some() {
+        format!(
+            "Planned: {:02}:{:02} here is {:02}:{:02} there",
+            here_shown / 60,
+            here_shown % 60,
+            there_shown / 60,
+            there_shown % 60
+        )
+    } else {
+        let disp = if name.trim().is_empty() {
+            clock::fmt_offset(offset)
+        } else {
+            name
+        };
+        format!("{} is {}", disp, clock::diff_words(delta))
+    };
+    th.set_ck_plan_text(SharedString::from(plan));
 }
 
 /// Read battery + fixed-disk free space ONCE and publish it to the System glance.
@@ -1430,6 +1503,34 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
             let mut s = st.borrow_mut();
             s.cfg.clock_zone = false;
             s.cfg.clock_name.clear();
+            s.cfg.save();
+        }
+        clock_update(&ui, &st);
+    });
+    on!(on_ck_scrub, |ui, st, f: f32| {
+        // 1:1 drag: plan to this fraction of the day (clamped to 00:00–23:45).
+        let m = ((f * 1440.0).round() as i32).clamp(0, 1425);
+        st.borrow_mut().clk_scrub = Some(m);
+        ui.global::<Theme>().set_ck_scrubbing(true);
+        clock_update(&ui, &st);
+    });
+    on!(on_ck_scrub_end, |ui, st, f: f32| {
+        // Release: spring to the nearest 15 minutes and keep the plan.
+        let raw = (f * 1440.0).round() as i32;
+        let m = ((raw as f32 / 15.0).round() as i32 * 15).clamp(0, 1425);
+        st.borrow_mut().clk_scrub = Some(m);
+        ui.global::<Theme>().set_ck_scrubbing(false);
+        clock_update(&ui, &st);
+    });
+    on!(on_ck_now, |ui, st| {
+        st.borrow_mut().clk_scrub = None;
+        ui.global::<Theme>().set_ck_scrubbing(false);
+        clock_update(&ui, &st);
+    });
+    on!(on_ck_set_analog, |ui, st, on: bool| {
+        {
+            let mut s = st.borrow_mut();
+            s.cfg.clock_analog = on;
             s.cfg.save();
         }
         clock_update(&ui, &st);

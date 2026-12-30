@@ -141,6 +141,18 @@ export global Theme {
     in-out property <string> ck-scap: "";
     in-out property <string> ck-raw-name: "";
     in-out property <string> ck-raw-off: "";
+    in-out property <bool> ck-analog: false;
+    in-out property <angle> ck-here-hh-ang: 0deg;
+    in-out property <angle> ck-here-mh-ang: 0deg;
+    in-out property <angle> ck-there-hh-ang: 0deg;
+    in-out property <angle> ck-there-mh-ang: 0deg;
+    in-out property <float> ck-cur-frac: 0;
+    in-out property <bool> ck-scrubbing: false;
+    in-out property <float> ck-there-n1x: 0;
+    in-out property <float> ck-there-n1w: 0;
+    in-out property <float> ck-there-n2x: 0;
+    in-out property <float> ck-there-n2w: 0;
+    in-out property <string> ck-plan-text: "";
     // System glance: battery + fixed-disk free, read once on reveal (no timers).
     in-out property <SysCell> sys-hero0;
     in-out property <SysCell> sys-hero1;
@@ -508,6 +520,9 @@ component WidgetStack inherits Rectangle {
     callback mg-today();
     callback ck-save(string, string);
     callback ck-remove();
+    callback ck-scrub(float);
+    callback ck-scrub-end(float);
+    callback ck-now();
 
     VerticalLayout {
         width: 100%; height: 100%;
@@ -581,17 +596,27 @@ component WidgetStack inherits Rectangle {
             if tile.kind == 6: Clock {
                 x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
                 has-zone: Theme.ck-has-zone;
+                analog: Theme.ck-analog;
                 here-hh: Theme.ck-here-hh; here-mm: Theme.ck-here-mm;
                 here-date: Theme.ck-here-date; here-off: Theme.ck-here-off;
+                here-hh-ang: Theme.ck-here-hh-ang; here-mh-ang: Theme.ck-here-mh-ang;
                 there-hh: Theme.ck-there-hh; there-mm: Theme.ck-there-mm;
                 there-name: Theme.ck-there-name; there-date: Theme.ck-there-date;
                 there-off: Theme.ck-there-off; there-day: Theme.ck-there-day;
+                there-hh-ang: Theme.ck-there-hh-ang; there-mh-ang: Theme.ck-there-mh-ang;
                 diff-words: Theme.ck-diff-words; scap: Theme.ck-scap;
                 raw-name: Theme.ck-raw-name; raw-off: Theme.ck-raw-off;
+                cur-frac: Theme.ck-cur-frac; scrubbing: Theme.ck-scrubbing;
+                there-n1x: Theme.ck-there-n1x; there-n1w: Theme.ck-there-n1w;
+                there-n2x: Theme.ck-there-n2x; there-n2w: Theme.ck-there-n2w;
+                plan-text: Theme.ck-plan-text;
                 size: tile.size;
                 bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
                 save(n, o) => { root.ck-save(n, o); }
                 remove => { root.ck-remove(); }
+                scrub(f) => { root.ck-scrub(f); }
+                scrub-end(f) => { root.ck-scrub-end(f); }
+                now => { root.ck-now(); }
             }
             if tile.kind == 7: SystemGlance {
                 x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
@@ -660,6 +685,7 @@ export component AppWindow inherits Window {
     callback np-prev();
     callback np-seek(float);
     callback np-set-hide-titles(bool);
+    callback ck-set-analog(bool);
     callback focus-set(float);
     callback focus-toggle();
     callback focus-reset();
@@ -669,6 +695,9 @@ export component AppWindow inherits Window {
     callback mg-today();
     callback ck-save(string, string);
     callback ck-remove();
+    callback ck-scrub(float);
+    callback ck-scrub-end(float);
+    callback ck-now();
     callback cz-search(string);
     callback group-rename(int, string);
     callback group-new();
@@ -990,6 +1019,9 @@ export component AppWindow inherits Window {
                 mg-today => { root.mg-today(); }
                 ck-save(n, o) => { root.ck-save(n, o); }
                 ck-remove => { root.ck-remove(); }
+                ck-scrub(f) => { root.ck-scrub(f); }
+                ck-scrub-end(f) => { root.ck-scrub-end(f); }
+                ck-now => { root.ck-now(); }
             }
         }
         // Library: a reserved right-hand rail. The grid shrank by widget-region-w,
@@ -1020,6 +1052,9 @@ export component AppWindow inherits Window {
                 mg-today => { root.mg-today(); }
                 ck-save(n, o) => { root.ck-save(n, o); }
                 ck-remove => { root.ck-remove(); }
+                ck-scrub(f) => { root.ck-scrub(f); }
+                ck-scrub-end(f) => { root.ck-scrub-end(f); }
+                ck-now => { root.ck-now(); }
             }
         }
 
@@ -1303,6 +1338,12 @@ export component AppWindow inherits Window {
                         spacing: 3px;
                         Seg { text: "Show titles"; active: !root.np-hide-titles; clicked => { root.np-set-hide-titles(false); } }
                         Seg { text: "Hide titles"; active: root.np-hide-titles; clicked => { root.np-set-hide-titles(true); } }
+                    }
+                    // Clock: Digital or Analog face (shown when the Clock widget is on)
+                    if root.widgets-on && root.widget-kind-size[6] >= 0: HorizontalLayout {
+                        spacing: 3px;
+                        Seg { text: "Digital"; active: !Theme.ck-analog; clicked => { root.ck-set-analog(false); } }
+                        Seg { text: "Analog"; active: Theme.ck-analog; clicked => { root.ck-set-analog(true); } }
                     }
                     Rectangle { height: 4px; }
                     Pill { text: "Customize apps and groups"; clicked => { root.look-open = false; root.cz-open = true; } }

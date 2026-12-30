@@ -85,6 +85,31 @@ pub fn is_day(hour: u32) -> bool {
     (6..18).contains(&hour)
 }
 
+/// Night shading for a ruler strip: given the DAY window [day_a, day_b] in minutes on
+/// the 0..1440 here-axis (either bound may be shifted out of range by an offset), return
+/// up to two night bands as (start_fraction, width_fraction) of the 24-hour strip. Day
+/// is the forward arc day_a→day_b; night is the complement, split at the 1440 wrap.
+pub fn night_bands(day_a: i32, day_b: i32) -> Vec<(f32, f32)> {
+    let a = day_a.rem_euclid(1440);
+    let b = day_b.rem_euclid(1440);
+    let day_len = (b - a).rem_euclid(1440);
+    let night_len = 1440 - day_len;
+    if night_len == 0 {
+        return vec![]; // all day (shouldn't happen for a 12h window)
+    }
+    let start = b; // night begins where day ends
+    let f = |m: i32| m as f32 / 1440.0;
+    if start + night_len <= 1440 {
+        vec![(f(start), f(night_len))]
+    } else {
+        // wraps past midnight → one band to 1440, one from 0
+        vec![
+            (f(start), f(1440 - start)),
+            (0.0, f(start + night_len - 1440)),
+        ]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,5 +156,22 @@ mod tests {
         assert!(is_day(17));
         assert!(!is_day(18));
         assert!(!is_day(23));
+    }
+
+    #[test]
+    fn night_bands_here_and_shifted() {
+        // "Here": day 06:00–18:00 → night 18:00–06:00 → two bands at .75 and 0.
+        let h = night_bands(360, 1080);
+        assert_eq!(h.len(), 2);
+        assert!((h[0].0 - 0.75).abs() < 1e-6 && (h[0].1 - 0.25).abs() < 1e-6);
+        assert!((h[1].0 - 0.0).abs() < 1e-6 && (h[1].1 - 0.25).abs() < 1e-6);
+        // Shifted so the day window sits mid-axis → a single night band.
+        let s = night_bands(0, 720); // day 00:00–12:00
+        assert_eq!(s.len(), 1);
+        assert!((s[0].0 - 0.5).abs() < 1e-6 && (s[0].1 - 0.5).abs() < 1e-6);
+        // Negative start normalizes.
+        let n = night_bands(-360, 360); // day -6h..+6h == 18:00..06:00 wrap
+        assert_eq!(n.len(), 1);
+        assert!((n[0].0 - 0.25).abs() < 1e-6 && (n[0].1 - 0.5).abs() < 1e-6);
     }
 }

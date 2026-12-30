@@ -103,6 +103,17 @@ export component GlassPane inherits Rectangle {
     @children
 }
 
+// A ":" drawn as two 3px dots. The condensed display TTF has no usable colon at size
+// and a glyph colon dropped below the digit row (CEO screenshot, "02 00"); dots sit in
+// the digit row, centred on the cap-height. Designer material-frost.md item 3.
+component ColonDots inherits Rectangle {
+    in property <length> ch: 40px;
+    in property <color> fg: #ffffff;
+    width: root.ch * 0.34;
+    Rectangle { x: root.width / 2 - 1.5px; y: root.ch * 0.40; width: 3px; height: 3px; border-radius: 1.5px; background: root.fg; }
+    Rectangle { x: root.width / 2 - 1.5px; y: root.ch * 0.58; width: 3px; height: 3px; border-radius: 1.5px; background: root.fg; }
+}
+
 // One rolling digit column, clipped, eased with the no-overshoot roll curve.
 // Forward-only-on-wrap (Designer, 2026-12-30): the column is 0-9 plus a DUPLICATE
 // 0 at row 10. Counting up, every digit wraps to 0 (units 9->0, tens 5->0), so a
@@ -1334,6 +1345,51 @@ export component MonthGlance inherits Rectangle {
     }
 }
 
+// 64px analog clock face: matte disc, 12 ticks (longer at the quarters), hour + minute
+// hands only (no second hand — rest rule). Rust sends UNWRAPPED angles so 59->00 rolls
+// forward 6deg, not back 354deg. Hands animate 400ms (reduced-motion gated).
+component ClockFace inherits Rectangle {
+    in property <bool> light;
+    in property <angle> hh-ang;
+    in property <angle> mh-ang;
+    in property <bool> off;   // no zone -> hide the hands
+    property <color> cap: root.light ? #e4ddcc : #2a2724;
+    property <color> capfg: root.light ? #14161b : #ece5d4;
+    // transform-rotation turns about the element centre, so each hand/tick lives in a
+    // 64x64 box centred on the face; animating these intermediaries rolls the hands.
+    property <angle> hh-shown: root.hh-ang;
+    property <angle> mh-shown: root.mh-ang;
+    animate hh-shown { duration: WidgetMotion.reduced ? 0ms : 400ms; easing: ease-out; }
+    animate mh-shown { duration: WidgetMotion.reduced ? 0ms : 400ms; easing: ease-out; }
+    width: 64px;
+    height: 64px;
+    Rectangle {
+        width: 64px; height: 64px; border-radius: 32px; background: root.cap;
+        drop-shadow-blur: 2px; drop-shadow-offset-y: 1px; drop-shadow-color: #00000040;
+    }
+    // 12 ticks, longer at the quarters
+    for i in 12: Rectangle {
+        width: 64px; height: 64px; transform-rotation: i * 30deg;
+        Rectangle {
+            x: 32px - 0.75px; y: 4px; width: 1.5px;
+            height: mod(i, 3) == 0 ? 5px : 2px;
+            border-radius: 0.75px; background: root.capfg; opacity: 0.7;
+        }
+    }
+    // hour hand (short, thick)
+    if !root.off: Rectangle {
+        width: 64px; height: 64px; transform-rotation: root.hh-shown;
+        Rectangle { x: 32px - 1.5px; y: 17px; width: 3px; height: 15px; border-radius: 1.5px; background: root.capfg; }
+    }
+    // minute hand (long, thin)
+    if !root.off: Rectangle {
+        width: 64px; height: 64px; transform-rotation: root.mh-shown;
+        Rectangle { x: 32px - 1px; y: 9px; width: 2px; height: 23px; border-radius: 1px; background: root.capfg; }
+    }
+    // pin
+    Rectangle { x: 32px - 2.5px; y: 32px - 2.5px; width: 5px; height: 5px; border-radius: 2.5px; background: #ff3d12; }
+}
+
 // HH:MM rolling digits (reuses the Digit roll). Hours and minutes count up, so the
 // forward-only wrap is correct for a clock.
 component HmRoll inherits HorizontalLayout {
@@ -1360,6 +1416,10 @@ component ClockZone inherits VerticalLayout {
     in property <string> date;
     in property <string> foot;
     in property <bool> day;        // there: day vs night dot
+    in property <bool> analog;     // digital rolling digits vs the analog face
+    in property <bool> light;
+    in property <angle> hh-ang;
+    in property <angle> mh-ang;
     in property <length> ch: 36px;
     in property <color> fg;
     in property <color> fg2;
@@ -1374,8 +1434,10 @@ component ClockZone inherits VerticalLayout {
         }
         Text { text: root.label; color: root.fg; font-size: 10.5px; overflow: elide; }
     }
-    if root.has-zone: HmRoll { hh: root.hh; mm: root.mm; ch: root.ch; fg: root.fg; }
-    if !root.has-zone: Text { text: "--:--"; color: root.fg; font-size: root.ch * 0.8; font-weight: 800; }
+    if root.has-zone && !root.analog: HmRoll { hh: root.hh; mm: root.mm; ch: root.ch; fg: root.fg; }
+    if root.has-zone && root.analog: ClockFace { light: root.light; hh-ang: root.hh-ang; mh-ang: root.mh-ang; }
+    if !root.has-zone && !root.analog: Text { text: "--:--"; color: root.fg; font-size: root.ch * 0.8; font-weight: 800; }
+    if !root.has-zone && root.analog: ClockFace { light: root.light; off: true; }
     Text { text: root.date; color: root.fg2; font-size: 12px; overflow: elide; }
     @children
 }
@@ -1386,32 +1448,48 @@ component ClockZone inherits VerticalLayout {
 // on the minute boundary via the IN_FRONT gate. S shows the other zone only (the
 // taskbar already shows local); M/L show both side by side (L larger + a diff footer).
 //
-// Deferred vs w-clock.html (flagged to Designer, unverifiable here): the Analog face
-// and the L planning RULER (drag the red line to plan a time, 15-min snap) are not
-// built — both are gesture/rotation features Slint can't verify here, and neither is
-// in the build ask. Digital, two zones, edit, and minute updates are complete.
+// Face: Digital (rolling digits) or Analog (64px face, hands move once a minute). On L
+// with a second zone, a planning RULER: two 24h strips (here over there, night shaded),
+// drag the red line 1:1 to plan a time — both clocks roll to it and it springs to the
+// nearest 15 min on release; Now returns to live. All unverified without a display.
 export component Clock inherits Rectangle {
     in property <bool> has-zone;
+    in property <bool> analog;
     in property <int> here-hh;
     in property <int> here-mm;
     in property <string> here-date;
     in property <string> here-off;
+    in property <angle> here-hh-ang;
+    in property <angle> here-mh-ang;
     in property <int> there-hh;
     in property <int> there-mm;
     in property <string> there-name;
     in property <string> there-date;
     in property <string> there-off;
     in property <bool> there-day;
+    in property <angle> there-hh-ang;
+    in property <angle> there-mh-ang;
     in property <string> diff-words;
     in property <string> scap;
     in property <string> raw-name;
     in property <string> raw-off;
+    // planning ruler (L): cur line position 0..1, its night bands, footer text
+    in property <float> cur-frac;
+    in property <bool> scrubbing;
+    in property <float> there-n1x;
+    in property <float> there-n1w;
+    in property <float> there-n2x;
+    in property <float> there-n2w;
+    in property <string> plan-text;
     in property <int> size: 1;
     in property <bool> light: false;
     in property <color> bk1: #34312c;
     in property <color> bk2: #2a2824;
     callback save(string, string);   // name, offset text ("+5:30")
     callback remove();
+    callback scrub(float);           // plan to this fraction of the day (drag, 1:1)
+    callback scrub-end(float);       // release: snap to the nearest 15 min
+    callback now();                  // return to live time
 
     property <color> fg: root.light ? #14161b : #ffffff;
     property <color> fg2: root.light ? #14161bcc : #ffffffcc;
@@ -1431,6 +1509,7 @@ export component Clock inherits Rectangle {
             hh: root.there-hh; mm: root.there-mm;
             date: root.has-zone ? root.there-date : "Add a name and offset";
             day: root.there-day; ch: 40px; fg: root.fg; fg2: root.fg2;
+            analog: root.analog; light: root.light; hh-ang: root.there-hh-ang; mh-ang: root.there-mh-ang;
             Text { text: root.has-zone ? root.scap : "Tap to add"; color: root.fg2; font-size: 10.5px; overflow: elide; }
         }
         TouchArea { mouse-cursor: pointer; clicked => { root.editing = true; } }
@@ -1448,6 +1527,7 @@ export component Clock inherits Rectangle {
                 is-there: false; label: "Here";
                 hh: root.here-hh; mm: root.here-mm; date: root.here-date;
                 ch: root.size == 2 ? 44px : 36px; fg: root.fg; fg2: root.fg2;
+                analog: root.analog; light: root.light; hh-ang: root.here-hh-ang; mh-ang: root.here-mh-ang;
                 HorizontalLayout { alignment: start; Text { text: root.here-off; color: root.fg2; font-size: 10.5px; } }
             }
             ClockZone {
@@ -1457,6 +1537,7 @@ export component Clock inherits Rectangle {
                 hh: root.there-hh; mm: root.there-mm;
                 date: root.has-zone ? root.there-date : "Add a name and offset";
                 day: root.there-day; ch: root.size == 2 ? 44px : 36px; fg: root.fg; fg2: root.fg2;
+                analog: root.analog; light: root.light; hh-ang: root.there-hh-ang; mh-ang: root.there-mh-ang;
                 HorizontalLayout {
                     alignment: space-between;
                     Text { text: root.has-zone ? root.there-off : ""; color: root.fg2; font-size: 10.5px; vertical-alignment: center; }
@@ -1464,10 +1545,70 @@ export component Clock inherits Rectangle {
                 }
             }
         }
-        // L: a one-line diff footer (the planning ruler is deferred, see header)
-        if root.size == 2 && root.has-zone: Text {
-            text: root.there-name + " is " + root.diff-words;
-            color: root.fg2; font-size: 12px; overflow: elide;
+        // L: the planning ruler — two 24h strips with a draggable red line.
+        if root.size == 2 && root.has-zone: VerticalLayout {
+            spacing: 4px;
+            // hour labels (here)
+            HorizontalLayout {
+                for lbl in ["0", "6", "12", "18", "24"]: Text {
+                    horizontal-stretch: 1; text: lbl; color: root.fg2; font-size: 9px;
+                    horizontal-alignment: lbl == "0" ? left : lbl == "24" ? right : center;
+                }
+            }
+            ruler := Rectangle {
+                height: 60px;
+                VerticalLayout {
+                    spacing: 4px;
+                    // here strip: night fixed at 00–06 and 18–24
+                    hereStrip := Rectangle {
+                        height: 24px; border-radius: 8px; clip: true;
+                        background: root.light ? #e4ddcc : #2a2724;
+                        Rectangle { x: 0; width: parent.width * 0.25; height: 100%;
+                            background: root.light ? #14161b38 : #0000006b; }
+                        Rectangle { x: parent.width * 0.75; width: parent.width * 0.25; height: 100%;
+                            background: root.light ? #14161b38 : #0000006b; }
+                        Text { x: 6px; y: 4px; text: "Here"; color: root.light ? #14161b : #ece5d4; font-size: 9px; }
+                    }
+                    // there strip: up to two night bands from the offset
+                    thereStrip := Rectangle {
+                        height: 24px; border-radius: 8px; clip: true;
+                        background: root.light ? #e4ddcc : #2a2724;
+                        Rectangle { visible: root.there-n1w > 0; x: parent.width * root.there-n1x;
+                            width: parent.width * root.there-n1w; height: 100%;
+                            background: root.light ? #14161b38 : #0000006b; }
+                        Rectangle { visible: root.there-n2w > 0; x: parent.width * root.there-n2x;
+                            width: parent.width * root.there-n2w; height: 100%;
+                            background: root.light ? #14161b38 : #0000006b; }
+                        Text { x: 6px; y: 4px; text: root.there-name; color: root.light ? #14161b : #ece5d4;
+                            font-size: 9px; overflow: elide; width: parent.width * 0.45; }
+                    }
+                }
+                // red cur line + triangle marker (animates to the snap unless dragging)
+                cur := Rectangle {
+                    x: ruler.width * root.cur-frac - 1px;
+                    y: 4px; width: 2px; height: parent.height - 8px;
+                    background: #ff3d12;
+                    animate x { duration: root.scrubbing ? 0ms : (WidgetMotion.reduced ? 0ms : 260ms); easing: ease-out; }
+                    Path { x: -4px; y: -5px; width: 10px; height: 6px;
+                        commands: "M 0 0 L 10 0 L 5 6 Z"; fill: #ff3d12; }
+                }
+                ta := TouchArea {
+                    mouse-cursor: ew-resize;
+                    property <float> frac: max(0, min(1, self.mouse-x / ruler.width));
+                    moved => { if (self.pressed) { root.scrub(ta.frac); } }
+                    pointer-event(e) => {
+                        if (e.kind == PointerEventKind.down) { root.scrub(ta.frac); }
+                        if (e.kind == PointerEventKind.up) { root.scrub-end(ta.frac); }
+                    }
+                }
+            }
+            // footer: plan sentence + Now
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: root.plan-text; color: root.fg2; font-size: 11px;
+                    horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                PillBtn { text: "Now"; fg: root.fg; clicked => { root.now(); } }
+            }
         }
     }
 

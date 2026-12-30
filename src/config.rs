@@ -96,6 +96,8 @@ pub struct Config {
     pub clock_name: String,
     /// Minutes from UTC, 15-min steps, −720..+840.
     pub clock_offset: i32,
+    /// Clock face: false = digital rolling digits, true = 64px analog face.
+    pub clock_analog: bool,
 }
 
 impl Default for Config {
@@ -125,6 +127,7 @@ impl Default for Config {
             clock_zone: false,
             clock_name: String::new(),
             clock_offset: 0,
+            clock_analog: false,
         }
     }
 }
