@@ -731,7 +731,9 @@ export component AppWindow inherits Window {
             x: (root.width - root.widget-w) / 2;
             y: 104px;
             width: root.widget-w; height: root.widget-h;
-            shown: root.idle && root.layout == 1;
+            // M1 (Reviewer): below ~1264px the centred widget overlaps the two 400px
+            // Shelves columns, so hide it until the window is wide enough for both.
+            shown: root.idle && root.layout == 1 && root.width >= 1264px;
             order: 2;
             if root.widget-kind == 0: MostUsedWidget {
                 width: parent.width; height: parent.height;
