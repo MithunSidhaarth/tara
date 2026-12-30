@@ -72,10 +72,21 @@ fn path() -> PathBuf {
 
 impl Config {
     pub fn load() -> Self {
-        std::fs::read_to_string(path())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        let p = path();
+        // No file yet = first run; that's a normal default, not corruption.
+        let Ok(s) = std::fs::read_to_string(&p) else {
+            return Self::default();
+        };
+        match serde_json::from_str(&s) {
+            Ok(cfg) => cfg,
+            // A corrupt file must NOT be silently overwritten with defaults (that
+            // would wipe favorites, hidden apps, groups and usage history). Keep a
+            // copy at config.bad.json so it can be recovered, then start fresh.
+            Err(_) => {
+                let _ = std::fs::rename(&p, p.with_extension("bad.json"));
+                Self::default()
+            }
+        }
     }
 
     pub fn save(&self) {
@@ -84,7 +95,14 @@ impl Config {
             let _ = std::fs::create_dir_all(dir);
         }
         if let Ok(s) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(p, s);
+            // Write to a temp file then rename over the real one. rename is atomic on
+            // the same volume, so a crash/power-loss mid-write can never leave a
+            // truncated config.json — a reader always sees either the old or new whole
+            // file. (Plain fs::write truncates-then-writes: not crash-safe.)
+            let tmp = p.with_extension("json.tmp");
+            if std::fs::write(&tmp, s).is_ok() {
+                let _ = std::fs::rename(&tmp, &p);
+            }
         }
     }
 
