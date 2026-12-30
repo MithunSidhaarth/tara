@@ -88,6 +88,8 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     ui.set_layout(cfg.layout);
     ui.set_focus_mode(cfg.focus);
+    ui.set_widgets_on(cfg.widgets);
+    ui.set_widget_size(cfg.widget_size);
     ui.set_status("Finding your apps…".into());
     ui.window().set_position(slint::PhysicalPosition::new(area.0, area.1));
     ui.window().set_size(slint::PhysicalSize::new(area.2, area.3));
@@ -703,6 +705,16 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         st.borrow_mut().cfg.focus = v;
         ui.set_focus_mode(v);
         save_and_rebuild(&ui, &st);
+    });
+    on!(on_set_widgets, |ui, st, v: bool| {
+        st.borrow_mut().cfg.widgets = v;
+        ui.set_widgets_on(v);
+        st.borrow().cfg.save();
+    });
+    on!(on_set_widget_size, |ui, st, v: i32| {
+        st.borrow_mut().cfg.widget_size = v;
+        ui.set_widget_size(v);
+        st.borrow().cfg.save();
     });
     on!(on_replay, |ui, st| {
         let was = st.borrow().cfg.welcome;

@@ -39,6 +39,11 @@ pub struct Config {
     pub renames: HashMap<String, String>,
     /// Group names in the order the user arranged them.
     pub group_order: Vec<String>,
+    /// Show the widget host (Most used etc.). Off by default — a clean install
+    /// shows no widgets until the user turns them on in Look.
+    pub widgets: bool,
+    /// Widget size: 0 small (1x1), 1 medium (2x1), 2 large (2x2).
+    pub widget_size: i32,
 }
 
 impl Default for Config {
@@ -58,6 +63,8 @@ impl Default for Config {
             custom_groups: Vec::new(),
             renames: HashMap::new(),
             group_order: Vec::new(),
+            widgets: false,
+            widget_size: 1,
         }
     }
 }

@@ -306,6 +306,63 @@ component Pill inherits Rectangle {
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
+// The "Most used" widget: top apps by frecency, reusing the `for-you` ranking
+// (no new data, no OS calls). It has NO timer — the data is rebuilt on reveal,
+// so nothing runs while Tara is hidden. Any future *timed* widget must pause
+// with IN_FRONT (see the Sky-timer policy / M2 in main.rs).
+component MostUsedWidget inherits Frost {
+    in property <[AppItem]> apps;
+    in property <int> size;   // 0 small (1x1), 1 medium (2x1), 2 large (2x2)
+    callback launch(AppItem, length, length, length);
+    radius: 24px;
+    Caption {
+        x: 18px; y: 13px; width: parent.width - 36px;
+        text: "Most used"; align: left; size: 12px; fg: Theme.muted;
+    }
+    // small: a 2x2 grid of the top 4 (absolute-positioned; extras stay hidden)
+    if root.size == 0: Rectangle {
+        for a[j] in root.apps: AppIcon {
+            app: a; size: 44px;
+            visible: j < 4;
+            x: 20px + mod(j, 2) * 52px;
+            y: 44px + floor(j / 2) * 48px;
+            clicked(px, py, s) => { root.launch(a, px, py, s); }
+        }
+    }
+    // medium: top 4 in a row
+    if root.size == 1: Rectangle {
+        for a[j] in root.apps: AppIcon {
+            app: a; size: 52px;
+            visible: j < 4;
+            x: 18px + j * 62px;
+            y: 48px;
+            clicked(px, py, s) => { root.launch(a, px, py, s); }
+        }
+    }
+    // large: top 5 as rows (icon + name)
+    if root.size == 2: Rectangle {
+        for a[j] in root.apps: Rectangle {
+            visible: j < 5;
+            x: 0; y: 44px + j * 42px; width: parent.width; height: 40px;
+            AppIcon {
+                app: a; size: 32px;
+                x: 18px; y: 4px;
+                clicked(px, py, s) => { root.launch(a, px, py, s); }
+            }
+            Text {
+                x: 62px; width: parent.width - 80px; height: parent.height;
+                text: a.name; color: Theme.text; font-size: 13px;
+                overflow: elide; vertical-alignment: center;
+            }
+            TouchArea {
+                x: 58px; width: parent.width - 58px;
+                mouse-cursor: pointer;
+                clicked => { root.launch(a, self.absolute-position.x, self.absolute-position.y, 32px); }
+            }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "Tara";
     no-frame: true;
@@ -325,6 +382,9 @@ export component AppWindow inherits Window {
     in-out property <string> query;
     in-out property <int> layout: 0;
     in-out property <int> welcome: 0;
+    // Widget host (off by default). widget-size: 0 small, 1 medium, 2 large.
+    in-out property <bool> widgets-on: false;
+    in-out property <int> widget-size: 1;
 
     callback query-edited(string);
     callback launch(int);
@@ -338,6 +398,8 @@ export component AppWindow inherits Window {
     callback toggle-hidden(int);
     callback set-background(int);
     callback set-focus(bool);
+    callback set-widgets(bool);
+    callback set-widget-size(int);
     callback cz-search(string);
     callback group-rename(int, string);
     callback group-new();
@@ -385,6 +447,9 @@ export component AppWindow inherits Window {
     property <length> sy: layout == 0 ? 52px : layout == 1 ? 36px : layout == 2 ? 64px : root.height - 36px - 214px + 20px;
     property <length> sw: layout == 0 ? 580px : layout == 1 ? 400px : layout == 2 ? 552px : 248px;
     property <length> sh: layout == 2 ? 64px : layout == 1 ? 50px : layout == 3 ? 44px : 52px;
+    // widget host size (small 1x1 / medium 2x1 / large 2x2)
+    property <length> widget-w: widget-size == 0 ? 132px : 272px;
+    property <length> widget-h: widget-size == 0 ? 132px : widget-size == 1 ? 132px : 272px;
     // centre of the star glyph inside the search bar (the welcome star docks here)
     property <length> star-cx: sx + 18px + 10px;
     property <length> star-cy: sy + sh / 2;
@@ -620,6 +685,40 @@ export component AppWindow inherits Window {
             }
         }
 
+        // ---------------- widget host ----------------
+        // Shown only where there's room (Library + Shelves); Monolith/Ribbon have
+        // none, so the host is simply absent there. Off by default (widgets-on).
+        // Shelves: the free centre gap between the two columns. Assumes a wide-ish
+        // window (~1150px+); narrower windows would need the columns to narrow —
+        // left to the layout owner. Flagged for a visual pass.
+        if root.widgets-on: Reveal {
+            x: (root.width - root.widget-w) / 2;
+            y: 104px;
+            width: root.widget-w; height: root.widget-h;
+            shown: root.idle && root.layout == 1;
+            order: 2;
+            MostUsedWidget {
+                width: parent.width; height: parent.height;
+                apps: root.for-you; size: root.widget-size;
+                launch(a, x, y, s) => { root.start-launch(a, x, y, s); }
+            }
+        }
+        // Library: the free area under the groups (bottom-centre). A large widget
+        // can overlap a tall (2-row+) grid — flagged; the layout owner should
+        // reserve space properly rather than bottom-anchor.
+        if root.widgets-on: Reveal {
+            x: (root.width - root.widget-w) / 2;
+            y: root.height - root.widget-h - 116px;
+            width: root.widget-w; height: root.widget-h;
+            shown: root.idle && root.layout == 0;
+            order: 6;
+            MostUsedWidget {
+                width: parent.width; height: parent.height;
+                apps: root.for-you; size: root.widget-size;
+                launch(a, x, y, s) => { root.start-launch(a, x, y, s); }
+            }
+        }
+
         // ---------------- Monolith ----------------
         Reveal {
             x: 40px; y: 40px; width: 600px; height: root.height - 80px;
@@ -824,7 +923,7 @@ export component AppWindow inherits Window {
             look-ta := TouchArea { mouse-cursor: pointer; clicked => { root.look-open = !root.look-open; root.menu-open = false; } }
         }
         Rectangle {
-            x: root.width - 396px; y: root.look-open ? 88px : 78px; width: 360px; height: 556px;
+            x: root.width - 396px; y: root.look-open ? 88px : 78px; width: 360px; height: 636px;
             opacity: root.look-open ? 1 : 0;
             visible: self.opacity > 0.01;
             animate opacity { duration: Theme.d * 0.7; easing: ease-out-quint; }
@@ -861,6 +960,16 @@ export component AppWindow inherits Window {
                         spacing: 3px;
                         Seg { text: "Apps I use"; active: root.focus-mode; clicked => { root.set-focus(true); } }
                         Seg { text: "Everything"; active: !root.focus-mode; clicked => { root.set-focus(false); } }
+                    }
+                    Text { text: "Widgets"; color: Theme.muted; font-size: 12px; }
+                    HorizontalLayout {
+                        spacing: 3px;
+                        Seg { text: "Off"; active: !root.widgets-on; clicked => { root.set-widgets(false); } }
+                        Seg { text: "On"; active: root.widgets-on; clicked => { root.set-widgets(true); } }
+                    }
+                    if root.widgets-on: HorizontalLayout {
+                        spacing: 3px;
+                        for t[i] in ["Small", "Medium", "Large"]: Seg { text: t; active: root.widget-size == i; clicked => { root.set-widget-size(i); } }
                     }
                     Rectangle { height: 4px; }
                     Pill { text: "Customize apps and groups"; clicked => { root.look-open = false; root.cz-open = true; } }
