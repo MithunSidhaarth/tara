@@ -9,13 +9,18 @@
 //   • no clip-path: the disc is layered with z-order inside a rounded clip.
 //   • no repeating-radial-gradient: the vinyl is concentric ring Rectangles.
 //   • no color-mix / no variable font-stretch / no woff2: baked stops are passed
-//     in as colours; type uses the bundled Geist TTFs (Bricolage woff2 + its 75%
-//     stretch axis can't load — a static condensed TTF is owed by the Designer).
-//   • no font-features: Geist Mono is tabular by default, so digits don't jitter.
+//     in as colours. Titles use a STATIC condensed Bricolage instance the Designer
+//     baked (800 wt @ 75% width, Latin subset, OFL beside it) since Slint can't
+//     load the woff2 variable face; body + timer numerals stay Geist.
+//     Family name as stored in the TTF is "Bricolage Grotesque 96pt ExtraBold".
+//     UNVERIFIED in a build here (no GUI) — if glyphs/baseline render badly,
+//     swap the title font-family back to "Geist" (Designer OK'd that fallback).
+//   • no font-features: Geist is tabular enough that digits don't jitter.
 
 import "fonts/Geist-400.ttf";
 import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
+import "fonts/BricolageGrotesque-CondensedExtraBold.ttf";
 
 export struct NpTrack {
     title: string,
@@ -65,23 +70,52 @@ export component GlassPane inherits Rectangle {
     @children
 }
 
-// One rolling digit column (0-9), clipped, eased with the no-overshoot roll curve.
-// Forward-only-on-wrap (59->00) is NOT yet handled — it takes the short path and
-// will briefly roll backward on the 9->0 wrap (see notes; needs a small counter).
+// One rolling digit column, clipped, eased with the no-overshoot roll curve.
+// Forward-only-on-wrap (Designer, 2026-12-30): the column is 0-9 plus a DUPLICATE
+// 0 at row 10. Counting up, every digit wraps to 0 (units 9->0, tens 5->0), so a
+// wrap rolls DOWN to the duplicate 0 (forward), then snaps back to the real 0 with
+// no animation — the next tick rolls forward again. A scrub to a smaller non-zero
+// digit keeps the short path (may roll backward), which is acceptable for a manual
+// scrub.
+// ponytail: assumes a wrap always lands on 0 (true for an m:ss up-counter); a scrub
+//           landing exactly on 0 from above also rolls forward. Snap at 440ms >
+//           the 400ms roll; faster-than-1s updates could clip the snap (not hit at
+//           our 1s cadence).
 export component Digit inherits Rectangle {
     in property <int> d;
     in property <length> cw: 22px;
     in property <length> ch: 40px;
     in property <color> fg: #ffffff;
     in property <int> weight: 800;
+    property <int> slot: root.d;     // displayed slot 0..10 (10 = duplicate 0)
+    property <bool> snap: false;     // true = reposition with no animation
     width: cw;
     height: ch;
     clip: true;
+    changed d => {
+        if (root.d == 0 && root.slot > 0) {
+            root.snap = false;
+            root.slot = 10;              // roll forward to the duplicate 0
+            wrap-snap.running = true;    // then snap to the real 0, no animation
+        } else {
+            root.snap = false;
+            root.slot = root.d;
+        }
+    }
+    wrap-snap := Timer {
+        interval: 440ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.snap = true;
+            root.slot = 0;
+        }
+    }
     Rectangle {
-        y: -root.d * root.ch;
-        animate y { duration: 400ms; easing: cubic-bezier(0.2, 0.9, 0.25, 1); }
-        for n in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]: Text {
-            y: n * root.ch;
+        y: -root.slot * root.ch;
+        animate y { duration: root.snap ? 0ms : 400ms; easing: cubic-bezier(0.2, 0.9, 0.25, 1); }
+        for n[i] in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0]: Text {
+            y: i * root.ch;
             width: root.cw;
             height: root.ch;
             text: n;
@@ -352,7 +386,7 @@ export component NowPlaying inherits Rectangle {
             Text {
                 x: 0; y: 2px; width: parent.width;
                 text: root.hide-titles ? "Now playing" : root.track.title;
-                color: root.fg; font-family: "Geist"; font-weight: 800; font-size: 22px;
+                color: root.fg; font-family: "Bricolage Grotesque 96pt ExtraBold"; font-weight: 800; font-size: 22px;
                 overflow: elide;
             }
             Text {
@@ -388,7 +422,7 @@ export component NowPlaying inherits Rectangle {
         Text {
             x: 0; y: 214px; width: parent.width;
             text: root.hide-titles ? "Now playing" : root.track.title;
-            color: root.fg; font-family: "Geist"; font-weight: 800; font-size: 26px; overflow: elide;
+            color: root.fg; font-family: "Bricolage Grotesque 96pt ExtraBold"; font-weight: 800; font-size: 26px; overflow: elide;
         }
         Text {
             x: 0; y: 250px; width: parent.width;
