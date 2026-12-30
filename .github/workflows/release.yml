@@ -32,17 +32,28 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       # Tara makes no network calls (team brief). Fail the build if a networking crate
-      # enters the dependency graph, or if the windows crate's networking features are on.
-      - name: Security guard — no networking crates or features
+      # enters the dependency graph, if any workspace manifest turns on the windows
+      # crate's networking features, or if our own source reaches for a socket API.
+      - name: Security guard — no networking crates, features or socket APIs
         shell: pwsh
         run: |
-          $banned = @('reqwest','hyper','ureq','tokio','rustls','openssl','socket2')
+          $banned = @('reqwest','hyper','ureq','tokio','rustls','openssl','socket2',
+                      'curl','isahc','attohttpc','surf','async-std','smol')
           $meta = cargo metadata --format-version 1 --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json
           $hit = $meta.packages | Where-Object { $banned -contains $_.name } | Select-Object -ExpandProperty name -Unique
           if ($hit) { throw "Banned networking crate(s) in the dependency graph: $($hit -join ', ')" }
-          $net = Select-String -Path Cargo.toml -Pattern 'Networking|WinSock'
-          if ($net) { throw "Windows networking feature enabled in Cargo.toml: $((($net.Line).Trim()) -join '; ')" }
-          Write-Output "Security guard passed: no networking crates, no Windows networking features."
+
+          # Every workspace member's Cargo.toml, not just the root (skip build output).
+          $manifests = Get-ChildItem -Recurse -Filter Cargo.toml | Where-Object { $_.FullName -notmatch '[\\/]target[\\/]' }
+          $net = $manifests | Select-String -Pattern 'Networking|WinSock'
+          if ($net) { throw "Windows networking feature enabled: $((($net.Line).Trim()) -join '; ')" }
+
+          # No raw socket or std::net use in our own Rust source (skip build output).
+          $rs = Get-ChildItem -Recurse -Filter *.rs | Where-Object { $_.FullName -notmatch '[\\/]target[\\/]' }
+          $sock = $rs | Select-String -Pattern 'TcpStream|UdpSocket|std::net::'
+          if ($sock) { throw "Networking API used in source: $((($sock.Line).Trim()) -join '; ')" }
+
+          Write-Output "Security guard passed: no networking crates, features or socket APIs."
 
       # The release profile already strips symbols (strip = true in Cargo.toml),
       # so the published exe ships without debug symbols.
@@ -93,10 +104,17 @@ jobs:
           name: tara-windows
           path: out
       # Integrity gate: the files must match the checksums built on the Windows runner
-      # (covers tara.exe and the installer TaraSetup.exe) before anything is published.
-      - name: Verify SHA256SUMS
+      # (covers tara.exe and the installer TaraSetup.exe), and nothing unlisted may ride
+      # along in the artifact, before anything is published.
+      - name: Verify SHA256SUMS and reject unexpected files
         working-directory: out
-        run: sha256sum -c SHA256SUMS.txt
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          listed=$(awk '{print $2}' SHA256SUMS.txt)
+          for f in *; do
+            [ "$f" = "SHA256SUMS.txt" ] && continue
+            printf '%s\n' "$listed" | grep -qxF -- "$f" || { echo "Unexpected file in out/: $f"; exit 1; }
+          done
       - name: Publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}
