@@ -1258,8 +1258,11 @@ export component AppWindow inherits Window {
             animate opacity { duration: Theme.d; }
             Frost { radius: 20px; hot: look-ta.has-hover; }
             Star { x: 18px; y: 11px; width: 18px; height: 18px; }
-            Text { x: 46px; height: parent.height; vertical-alignment: center; text: "Look"; color: Theme.text; font-size: 13px; font-weight: 500; }
+            Text { x: 46px; height: parent.height; vertical-alignment: center; text: "TARA"; color: Theme.text; font-size: 13px; font-weight: 500; }
             look-ta := TouchArea { mouse-cursor: pointer; clicked => { root.look-open = !root.look-open; root.menu-open = false; } }
+            accessible-role: button;
+            accessible-label: "TARA menu, choose a look";
+            accessible-action-default => { root.look-open = !root.look-open; root.menu-open = false; }
         }
         Rectangle {
             x: root.width - 396px; y: root.look-open ? 88px : 78px; width: 360px; height: 712px;
