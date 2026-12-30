@@ -7,7 +7,8 @@ import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
 import "fonts/Outfit-300.ttf";
 import "fonts/Outfit-400.ttf";
-import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell } from "widgets.slint";
+import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, WidgetMotion } from "widgets.slint";
+export { WidgetMotion }
 
 // One widget in the host stack. kind = 0..5 (Rust maps the stored name), size 0/1/2.
 struct WidgetTile {
@@ -517,7 +518,7 @@ component WidgetStack inherits Rectangle {
                 x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
                 disp: Theme.focus-disp; remaining: Theme.focus-remaining;
                 running: Theme.focus-running; done: Theme.focus-done; status: Theme.focus-status;
-                size: tile.size; reduced: Theme.motion == 2;
+                size: tile.size;
                 bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
                 set-minutes(m) => { root.focus-set(m); }
                 toggle => { root.focus-toggle(); }

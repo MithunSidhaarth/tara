@@ -127,7 +127,11 @@ fn main() -> Result<(), slint::PlatformError> {
         // Honour the OS "Show animations" setting: if the user asked Windows for
         // reduced motion, run as Motion Off for this session (not persisted, and the
         // user can still change it in Look). Accessibility wins over the app default.
-        t.set_motion(if platform::reduced_motion() { 2 } else { cfg.motion });
+        let motion = if platform::reduced_motion() { 2 } else { cfg.motion };
+        t.set_motion(motion);
+        // Mirror to the widget kit (Theme-free): reduced = Motion Off. Freezes every
+        // widget animation in one place.
+        ui.global::<WidgetMotion>().set_reduced(motion == 2);
         t.set_icon_style(cfg.icon_style);
         t.set_overlay(cfg.mode == "overlay");
         t.set_bg(bg_index(&cfg.background));
@@ -1109,6 +1113,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     });
     on!(on_set_motion, |ui, st, v: i32| {
         ui.global::<Theme>().set_motion(v);
+        ui.global::<WidgetMotion>().set_reduced(v == 2);
         st.borrow_mut().cfg.motion = v;
         st.borrow().cfg.save();
     });

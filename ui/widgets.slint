@@ -22,6 +22,14 @@ import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
 import "fonts/BricolageGrotesque-CondensedExtraBold.ttf";
 
+// OS / user reduced-motion for the whole widget kit. Set once by Rust (and on a
+// motion-setting change) to (motion == Off). Every `animate` in this file gates its
+// duration on it, so reduced motion freezes every widget animation in one place.
+// A global (not a Theme import) keeps the kit free of a circular import.
+export global WidgetMotion {
+    in property <bool> reduced: false;
+}
+
 export struct NpTrack {
     title: string,
     artist: string,
@@ -122,7 +130,7 @@ export component Digit inherits Rectangle {
     }
     Rectangle {
         y: -root.slot * root.ch;
-        animate y { duration: root.snap ? 0ms : 400ms; easing: cubic-bezier(0.2, 0.9, 0.25, 1); }
+        animate y { duration: WidgetMotion.reduced || root.snap ? 0ms : 400ms; easing: cubic-bezier(0.2, 0.9, 0.25, 1); }
         for n[i] in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0]: Text {
             y: i * root.ch;
             width: root.cw;
@@ -205,7 +213,7 @@ export component Key inherits Rectangle {
     scale := Rectangle {
         // spring press: 220ms overshoot curve
         property <float> sc: ta.pressed ? 0.9 : 1.0;
-        animate sc { duration: 220ms; easing: cubic-bezier(0.34, 1.8, 0.64, 1); }
+        animate sc { duration: WidgetMotion.reduced ? 0ms : 220ms; easing: cubic-bezier(0.34, 1.8, 0.64, 1); }
         width: parent.width * self.sc;
         height: parent.height * self.sc;
         x: (parent.width - self.width) / 2;
@@ -267,14 +275,14 @@ export component ProgressSlider inherits FocusScope {
         x: 0; y: 8px; height: 3px; border-radius: 1.5px;
         width: parent.width * root.value;
         background: root.fg;
-        animate width { duration: 220ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+        animate width { duration: WidgetMotion.reduced ? 0ms : 220ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
     }
     Rectangle { // knob
         width: root.knob; height: root.knob; border-radius: root.knob / 2;
         x: (parent.width - root.knob) * root.value;
         y: 3px;
         background: root.fg;
-        animate x { duration: 220ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+        animate x { duration: WidgetMotion.reduced ? 0ms : 220ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
     }
     Rectangle { // focus ring
         visible: root.has-focus;
@@ -319,7 +327,7 @@ component Record inherits Rectangle {
     width: d; height: d;
     // slide: tucked behind the cover when idle, out when playing (settle spring)
     x: root.playing ? 0px : -root.peek;
-    animate x { duration: 550ms; easing: cubic-bezier(0.34, 1.35, 0.64, 1); }
+    animate x { duration: WidgetMotion.reduced ? 0ms : 550ms; easing: cubic-bezier(0.34, 1.35, 0.64, 1); }
     Rectangle {
         width: parent.width; height: parent.height; border-radius: parent.width / 2;
         background: @radial-gradient(circle, #1b1b1e 0%, #0e0e10 72%, #17171a 100%);
@@ -487,7 +495,7 @@ export component DayArc inherits Rectangle {
 
     // Direct while scrubbing, spring-back (no overshoot) on release / clock tick.
     property <float> h: root.hour;
-    animate h { duration: root.scrubbing ? 0ms : 520ms; easing: cubic-bezier(0.22, 1, 0.3, 1); }
+    animate h { duration: WidgetMotion.reduced || root.scrubbing ? 0ms : 520ms; easing: cubic-bezier(0.22, 1, 0.3, 1); }
 
     // --- geometry per size (arc width aw, baseline y0, radius ry, in px floats) ---
     property <float> aw: root.size == 0 ? 104 : 364;
@@ -591,7 +599,7 @@ export component DayArc inherits Rectangle {
                 width: self.r; height: self.r; border-radius: self.r / 2;
                 background: root.body-col;
                 opacity: (ta.has-hover || root.scrubbing) ? 0.45 : 0.0;
-                animate opacity { duration: 350ms; }
+                animate opacity { duration: WidgetMotion.reduced ? 0ms : 350ms; }
             }
             // the sun / moon disc with a dark ring
             Rectangle {
@@ -723,7 +731,7 @@ export component FocusDial inherits Rectangle {
     property <float> delta;
     // shown minutes: live while dragging, else the Rust value with a settle spring
     property <float> m: root.dragging ? max(0, min(60, root.drag-min)) : root.disp;
-    animate m { duration: root.dragging ? 0ms : 480ms; easing: cubic-bezier(0.34, 1.35, 0.64, 1); }
+    animate m { duration: WidgetMotion.reduced || root.dragging ? 0ms : 480ms; easing: cubic-bezier(0.34, 1.35, 0.64, 1); }
 
     // wedge angle (cap just under full so the arc never degenerates at 60)
     property <float> ma: min(max(0, min(60, root.m)) * 6, 359.9);
@@ -735,17 +743,17 @@ export component FocusDial inherits Rectangle {
 
     // Zero knock (Designer, 2026-12-30): a single small rotation kick when the timer
     // reaches zero, springing back — "the moment that says done". A quick ease-out
-    // out to -9deg, then the settle spring back to 0. Gated on reduced motion.
-    // (The per-minute detent bump is deferred per the Designer.)
-    in property <bool> reduced: false;
+    // out to -9deg, then the settle spring back to 0. Gated on reduced motion
+    // (WidgetMotion.reduced, the kit-wide signal). The per-minute detent bump is
+    // deferred per the Designer.
     property <angle> knock: 0deg;
     property <bool> knocking: false;
     animate knock {
-        duration: root.knocking ? 110ms : 440ms;
+        duration: WidgetMotion.reduced ? 0ms : (root.knocking ? 110ms : 440ms);
         easing: root.knocking ? ease-out : cubic-bezier(0.34, 1.6, 0.64, 1);
     }
     changed done => {
-        if (root.done && !root.reduced) {
+        if (root.done && !WidgetMotion.reduced) {
             root.knocking = true;
             root.knock = -9deg;
             knock-back.running = true;
@@ -917,7 +925,7 @@ component FlapDigit inherits Rectangle {
     border-radius: 7px;
     clip: true;
     opacity: root.dim ? 0.35 : 1.0;
-    animate opacity { duration: 200ms; }
+    animate opacity { duration: WidgetMotion.reduced ? 0ms : 200ms; }
     // top half (lighter) over bottom half (darker)
     Rectangle { y: 0; width: 100%; height: parent.height / 2;
         background: @linear-gradient(180deg, #2f2c29 0%, #2a2724 100%); }
