@@ -30,6 +30,21 @@ export global WidgetMotion {
     in property <bool> reduced: false;
 }
 
+// The ONE frosted-glass material, shared by folders and every widget host (Designer
+// material.html, 2026-12-31). Rust sets these per phase so a widget pane draws the
+// same patch-of-wallpaper + tint as a folder — they cannot drift into two looks again.
+// A global (not a Theme import) keeps the kit free of a circular import.
+//   patch  = the pre-blurred wallpaper (same image folders use); self-clipped per pane.
+//   ratio  = frost-image pixels per logical pixel (matches Theme.frost-ratio).
+//   scrim  = phase tint drawn at .56 (dawn #2b2026 · day #16222f · dusk #2d1a16 · night #0c1420).
+//   shadow-sign = sun side: dawn/day -1, dusk/night +1 (the shadow x-offset flips with the light).
+export global FrostMat {
+    in property <image> patch;
+    in property <float> ratio: 0.1;
+    in property <color> scrim: #0c1420;
+    in property <float> shadow-sign: 1;
+}
+
 export struct NpTrack {
     title: string,
     artist: string,
@@ -58,47 +73,78 @@ export struct SysCell {
     frac: float,     // fill 0..1 (battery charge / disk used)
 }
 
-// The baked glass pane: gradient fill, 1px rim, top highlight, soft shadow.
-// `light` bakes the bone-paper pane (never a wallpaper-coloured one — dark text
-// on a dark pane failed on Night, per kit.css).
-export component GlassPane inherits Rectangle {
+// The ONE frosted-glass pane (Designer material.html, 2026-12-31). Draws its own patch
+// of the pre-blurred wallpaper (self-clipped by absolute position), ×0.5 to halve the
+// brightest wallpaper, a phase-tinted scrim at .56, a top light, a 1px white rim and a
+// two-layer shadow. Folders (shell `Frost`) inherit this too, so widget panes and folder
+// panes are the same material — the CEO's "no feel of the previous theme" is the two
+// materials (opaque navy widget slabs vs. frosted folders) collapsing into one here.
+// Objects (keycaps, cover art, bars) still sit matte on top via @children.
+//   UNVERIFIED in a build here (no GUI): the two stacked drop-shadows and the
+//   absolute-position patch clip need a real render to confirm; Dev 3's harness covers it.
+// ponytail: dark pane only in v1. `light` (the bone-paper pane, patch lifted toward
+//   white + bone scrim + ink text) lands with the themes (item D) — kept as a no-op
+//   prop so widget call sites don't change when it arrives. The contrast gate
+//   (src/contrast.rs) already models the light worst case for when it does.
+export component FrostPane inherits Rectangle {
     in property <bool> light: false;
-    // Defaults are the neutral ("busy") dark stops — wallpaper-independent, so an
-    // instance with no stops passed is still legible. The host overrides per phase.
-    in property <color> bk1: #34312c;
-    in property <color> bk2: #2a2824;
     in property <length> radius: 26px;
+    in property <bool> hot: false;
+    in property <bool> lifted: false;
     border-radius: radius;
-    // soft contact shadow (kit wants a 9-slice PNG eventually; drop-shadow stands in)
-    drop-shadow-blur: 24px;
-    drop-shadow-offset-y: 12px;
-    drop-shadow-color: #0000003f;
-    background: root.light ? #ece1cb : root.bk2;
+    // near-transparent fill gives Skia a surface to cast the long shadow from (same
+    // trick the shell Frost used). FROST_SHADOW_2: long, x flips with the sun side.
+    background: #00000001;
+    drop-shadow-blur: root.lifted ? 30px : 22px;
+    drop-shadow-offset-y: root.lifted ? 22px : 18px;
+    drop-shadow-offset-x: FrostMat.shadow-sign * 8px;
+    drop-shadow-color: #080a1038;
+    animate drop-shadow-blur, drop-shadow-offset-y {
+        duration: WidgetMotion.reduced ? 0ms : 180ms; easing: ease-out;
+    }
+    // FROST_SHADOW_1: tight contact shadow, under the material.
     Rectangle {
         border-radius: root.radius;
-        clip: true;
-        background: root.light
-            ? @linear-gradient(180deg, #f4efe3 0%, #e8e1d0 100%)
-            : @linear-gradient(180deg, root.bk1 0%, root.bk2 100%);
-    }
-    // ponytail: no pointer-follow specular glare in v1 — the top line + rim carry the
-    // glass look. Future (Designer spec): one low-alpha radial sprite ~120x80, alpha
-    // .10 dark / .16 light, clipped to the pane, moved with the pointer, drawn UNDER
-    // the text. The contrast guard (src/contrast.rs) already models that .10 peak, so
-    // adding it cannot break the AA gate.
-    // top highlight line
-    Rectangle {
-        x: root.radius * 0.5;
-        y: 0;
-        width: root.width - root.radius;
-        height: 1.5px;
-        background: @linear-gradient(90deg, #ffffff00 0%, #ffffff8c 50%, #ffffff00 100%);
-    }
-    // 1px rim
-    Rectangle {
-        border-radius: root.radius;
-        border-width: 1px;
-        border-color: root.light ? #00000022 : #ffffff26;
+        background: #00000001;
+        drop-shadow-blur: 4px;
+        drop-shadow-offset-y: 3px;
+        drop-shadow-offset-x: FrostMat.shadow-sign * 2px;
+        drop-shadow-color: #080a1047;
+        // the frosted material, clipped to the rounded pane
+        Rectangle {
+            border-radius: root.radius;
+            clip: true;
+            // 1 Patch — the pre-blurred wallpaper under this pane, clipped to its position
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: FrostMat.patch;
+                image-fit: fill;
+                image-rendering: smooth;
+                source-clip-x: max(0, root.absolute-position.x / 1px * FrostMat.ratio);
+                source-clip-y: max(0, root.absolute-position.y / 1px * FrostMat.ratio);
+                source-clip-width: max(1, root.width / 1px * FrostMat.ratio);
+                source-clip-height: max(1, root.height / 1px * FrostMat.ratio);
+            }
+            // 1b ×0.50 — halve the brightest wallpaper (black .5 == multiplying patch by 0.5)
+            Rectangle { background: #000000; opacity: 0.50; }
+            // 2 Scrim — phase tint at .56 (warm dawn/dusk, cool day, deep night)
+            Rectangle { background: FrostMat.scrim; opacity: 0.56; }
+            // 3 Top light — glass catching light (its peak is in the contrast worst case)
+            Rectangle { background: @linear-gradient(180deg, #ffffff1a 0%, #ffffff00 38%); }
+            // hover flash
+            Rectangle {
+                background: #ffffff;
+                opacity: root.hot ? 0.07 : 0;
+                animate opacity { duration: WidgetMotion.reduced ? 0ms : 180ms; easing: ease-out; }
+            }
+        }
+        // 4 Rim — 1px inside, white .22; the folder's edge, now on widgets too
+        Rectangle {
+            border-radius: root.radius;
+            border-width: 1px;
+            border-color: #ffffff38;
+        }
     }
     @children
 }
@@ -396,9 +442,9 @@ export component NowPlaying inherits Rectangle {
     property <color> fg2: root.light ? #14161bcc : #ffffffcc;
     property <float> frac: root.track.duration > 0 ? root.pos / root.track.duration : 0;
 
-    GlassPane {
+    FrostPane {
         width: parent.width; height: parent.height;
-        light: root.light; bk1: root.bk1; bk2: root.bk2;
+        light: root.light;
     }
 
     // ---- S: cover fills, one play key ----
@@ -561,9 +607,9 @@ export component DayArc inherits Rectangle {
     property <int> hh: floor(root.h);
     property <int> mm: floor((root.h - root.hh) * 60);
 
-    GlassPane {
+    FrostPane {
         width: parent.width; height: parent.height;
-        light: root.light; bk1: root.bk1; bk2: root.bk2;
+        light: root.light;
     }
 
     // a11y: the whole card is the slider
@@ -814,7 +860,7 @@ export component FocusDial inherits Rectangle {
         }
     }
 
-    GlassPane { width: 100%; height: 100%; light: root.light; bk1: root.bk1; bk2: root.bk2; }
+    FrostPane { width: 100%; height: 100%; light: root.light; }
 
     property <length> dd: root.size == 0 ? 104px : root.size == 2 ? 228px : 140px;
 
@@ -1057,7 +1103,7 @@ export component Countdown inherits Rectangle {
     property <length> fw: root.size == 0 ? 30px : 44px;
     property <length> fh: root.size == 0 ? 48px : 56px;
 
-    GlassPane { width: 100%; height: 100%; light: root.light; bk1: root.bk1; bk2: root.bk2; }
+    FrostPane { width: 100%; height: 100%; light: root.light; }
 
     // ---- FRONT: S (tap opens editor) ----
     if root.size == 0 && !root.editing: Rectangle {
@@ -1230,7 +1276,7 @@ export component MonthGlance inherits Rectangle {
     property <color> ink: #14161b;
     property <color> ink2: #14161ba8;
 
-    GlassPane { width: 100%; height: 100%; light: root.light; bk1: root.bk1; bk2: root.bk2; }
+    FrostPane { width: 100%; height: 100%; light: root.light; }
 
     HorizontalLayout {
         x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
@@ -1495,7 +1541,7 @@ export component Clock inherits Rectangle {
     property <color> fg2: root.light ? #14161bcc : #ffffffcc;
     property <bool> editing: false;
 
-    GlassPane { width: 100%; height: 100%; light: root.light; bk1: root.bk1; bk2: root.bk2; }
+    FrostPane { width: 100%; height: 100%; light: root.light; }
 
     // ---- S: the other zone only; whole tile opens the editor ----
     if root.size == 0 && !root.editing: Rectangle {
@@ -1726,7 +1772,7 @@ export component SystemGlance inherits Rectangle {
     property <color> fg: root.light ? #14161b : #ffffff;
     property <color> fg2: root.light ? #14161bcc : #ffffffcc;
 
-    GlassPane { width: 100%; height: 100%; light: root.light; bk1: root.bk1; bk2: root.bk2; }
+    FrostPane { width: 100%; height: 100%; light: root.light; }
 
     // S: one fact
     if root.size == 0: Rectangle {

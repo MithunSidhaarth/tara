@@ -520,6 +520,29 @@ fn pane_stops(bg: i32, hour: f32) -> (slint::Color, slint::Color) {
     (c(a), c(b))
 }
 
+/// FrostPane scrim tint + shadow x-sign for the current phase (mirrors `pane_stops`).
+/// Wallpaper / live desktop use the night tint. Sun side: dawn/day cast shadows left
+/// (-1), dusk/night right (+1), so the shadow follows the light.
+fn pane_scrim(bg: i32, hour: f32) -> (slint::Color, f32) {
+    use slint::Color;
+    let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    let (tint, sign) = if bg != 0 {
+        (contrast::TINT_NIGHT, 1.0)
+    } else {
+        let h = hour.rem_euclid(24.0);
+        if h < 5.5 || h >= 20.0 {
+            (contrast::TINT_NIGHT, 1.0)
+        } else if h < 8.0 {
+            (contrast::TINT_DAWN, -1.0)
+        } else if h < 17.0 {
+            (contrast::TINT_DAY, -1.0)
+        } else {
+            (contrast::TINT_DUSK, 1.0)
+        }
+    };
+    (c(tint), sign)
+}
+
 /// "Wed 12 Feb 2026" for the countdown's date line.
 fn fmt_cd_date(d: chrono::NaiveDate) -> String {
     format!("{}", d.format("%a %d %b %Y"))
@@ -957,6 +980,11 @@ fn update_sky(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     let (pb1, pb2) = pane_stops(t.get_bg(), hour);
     t.set_pane_bk1(pb1);
     t.set_pane_bk2(pb2);
+    // The shared frosted material (FrostPane): phase scrim tint + sun-side shadow.
+    let (scrim, sign) = pane_scrim(t.get_bg(), hour);
+    let fm = ui.global::<FrostMat>();
+    fm.set_scrim(scrim);
+    fm.set_shadow_sign(sign);
     // Day arc clock: advance real-hour, and keep day-hour on it unless the user is scrubbing.
     t.set_real_hour(hour);
     if !t.get_day_scrubbing() {
@@ -1001,6 +1029,10 @@ fn refresh_frost(ui: &AppWindow) {
             t.set_frost(Image::default());
         }
     }
+    // FrostPane draws the same patch folders do (one material); mirror it.
+    let fm = ui.global::<FrostMat>();
+    fm.set_patch(t.get_frost());
+    fm.set_ratio(t.get_frost_ratio());
 }
 
 // ---------------- welcome ----------------

@@ -23,8 +23,21 @@ pub const PANE_NIGHT: (u32, u32) = (0x223040, 0x18222f);
 /// Wallpaper / live desktop ("busy"): a neutral dark that stays legible over any image.
 pub const PANE_BUSY: (u32, u32) = (0x34312c, 0x2a2824);
 
-/// Light (bone-paper) pane gradient, baked into GlassPane: (top lighter, bottom darker).
+/// Light (bone-paper) pane gradient (future light theme): (top lighter, bottom darker).
 pub const PANE_LIGHT: (u32, u32) = (0xf4efe3, 0xe8e1d0);
+
+/// FrostPane scrim tints (0xRRGGBB), drawn at .56 over the ×0.5 wallpaper patch. The
+/// shared frosted material (widgets.slint FrostPane) uses one of these per phase; Rust
+/// (`pane_scrim`) maps bg/hour to one. Wallpaper / live desktop use the night tint.
+pub const TINT_DAWN: u32 = 0x2b2026;
+pub const TINT_DAY: u32 = 0x16222f;
+pub const TINT_DUSK: u32 = 0x2d1a16;
+pub const TINT_NIGHT: u32 = 0x0c1420;
+
+/// FrostPane recipe: patch ×0.50, scrim at .56, top-light white .10 at the peak.
+const FROST_PATCH_MULT: f64 = 0.50;
+const FROST_SCRIM_ALPHA: f64 = 0.56;
+const FROST_TOPLIGHT_ALPHA: f64 = 0.10;
 
 /// The muted fg2 label: white @ .80 on dark, ink @ .80 on light (kit.css 2026-12-31).
 const FG2_DARK_ALPHA: f64 = 0.80;
@@ -92,6 +105,34 @@ pub fn fg2_contrast_light(bk2: u32) -> f64 {
     contrast(fg2, bg)
 }
 
+/// Worst-case fg2 (white @ .80) contrast over the shared frosted pane under one phase
+/// tint, taken across adversarial wallpaper pixels. The pane is `(patch×0.5)` then the
+/// tint scrim at .56 then the white .10 top-light at its peak; the fg2 label sits over
+/// that. The brightest composite gives white text its lowest contrast, so the worst of
+/// these patches is the worst the text ever sees on that phase — a pass here covers any
+/// wallpaper. Proves AA on ANY wallpaper, not just ours (Designer material.html gate).
+pub fn fg2_contrast_frost(tint: u32) -> f64 {
+    const WHITE: (f64, f64, f64) = (255.0, 255.0, 255.0);
+    // black, white, saturated red/blue, and a bright sky-glow — the extremes a real
+    // wallpaper patch can land on.
+    const PATCHES: [u32; 5] = [0x000000, 0xffffff, 0xff0000, 0x2b6fff, 0xb8e0ff];
+    let mut worst = f64::INFINITY;
+    for p in PATCHES {
+        let dimmed = {
+            let (r, g, b) = rgb(p);
+            (r * FROST_PATCH_MULT, g * FROST_PATCH_MULT, b * FROST_PATCH_MULT)
+        };
+        let scrimmed = over(dimmed, rgb(tint), FROST_SCRIM_ALPHA);
+        let peak = over(scrimmed, WHITE, FROST_TOPLIGHT_ALPHA);
+        let fg2 = over(peak, WHITE, FG2_DARK_ALPHA);
+        let c = contrast(fg2, peak);
+        if c < worst {
+            worst = c;
+        }
+    }
+    worst
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,6 +159,22 @@ mod tests {
     fn light_pane_keeps_fg2_readable() {
         let c = fg2_contrast_light(PANE_LIGHT.1);
         assert!(c >= 4.5, "light fg2 contrast {c:.2} is below 4.5:1");
+    }
+
+    /// The shared frosted pane keeps the muted fg2 label readable on ANY wallpaper, in
+    /// every phase (Designer gate). Worst is a pure-white wallpaper at the top-light
+    /// peak (~4.9:1 — still past 4.5), which is exactly why the patch is halved first.
+    #[test]
+    fn frosted_pane_keeps_fg2_readable_on_any_wallpaper() {
+        for (name, tint) in [
+            ("dawn", TINT_DAWN),
+            ("day", TINT_DAY),
+            ("dusk", TINT_DUSK),
+            ("night", TINT_NIGHT),
+        ] {
+            let c = fg2_contrast_frost(tint);
+            assert!(c >= 4.5, "{name} frosted fg2 contrast {c:.2} is below 4.5:1");
+        }
     }
 
     #[test]

@@ -7,8 +7,8 @@ import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
 import "fonts/Outfit-300.ttf";
 import "fonts/Outfit-400.ttf";
-import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, WidgetMotion } from "widgets.slint";
-export { WidgetMotion }
+import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, WidgetMotion, FrostMat, FrostPane } from "widgets.slint";
+export { WidgetMotion, FrostMat }
 
 // One widget in the host stack. kind = 0..7 (Rust maps the stored name), size 0/1/2.
 struct WidgetTile {
@@ -170,66 +170,16 @@ export global Theme {
     out property <brush> muted: #ffffffcc; // white .80 (kit.css 2026-12-31; raised from .72 for real-blur panes)
 }
 
-// A pane of frosted glass: draws the matching patch of the pre-blurred wallpaper
-// behind itself, then a light gradient, a bright top edge and a hairline rim.
-// v1 decision (2026-12-31): widgets ship BAKED panes (GlassPane), not this real-blur
-// surface — baked keeps animated panes cheap and sidesteps the Dark real-blur AA
-// failure on bright wallpapers. later mode: a real-blur widget pane needs tint ≈ .75
-// or a scrim to pass AA. This Frost stays the shell's own surface (shell-owned).
-component Frost inherits Rectangle {
-    in property <length> radius: 28px;
-    in property <bool> hot: false;
-    in property <float> tint: 1.0;
-    in property <bool> lifted: false;
-    border-radius: radius;
-    clip: true;
-    background: #0a0c1a10;
-    drop-shadow-blur: lifted ? 30px : 0px;
-    drop-shadow-offset-y: lifted ? 14px : 0px;
-    drop-shadow-color: #00000050;
-    Image {
-        width: parent.width;
-        height: parent.height;
-        source: Theme.frost;
-        image-fit: fill;
-        image-rendering: smooth;
-        source-clip-x: max(0, root.absolute-position.x / 1px * Theme.frost-ratio);
-        source-clip-y: max(0, root.absolute-position.y / 1px * Theme.frost-ratio);
-        source-clip-width: max(1, root.width / 1px * Theme.frost-ratio);
-        source-clip-height: max(1, root.height / 1px * Theme.frost-ratio);
-    }
-    Rectangle {
-        visible: Theme.bg == 2;
-        background: #1a1f33b0;
-    }
-    Rectangle {
-        // over a bright sky the glass takes a faint cool tint so white text stays readable
-        visible: Theme.bg == 0;
-        background: #0b1838;
-        opacity: 0.16 - Theme.night * 0.1;
-    }
-    Rectangle {
-        background: @linear-gradient(145deg, #ffffff38 0%, #ffffff0e 55%, #ffffff20 100%);
-        opacity: root.tint;
-    }
-    Rectangle {
-        background: #ffffff;
-        opacity: root.hot ? 0.07 : 0;
-        animate opacity { duration: 180ms; easing: ease-out; }
-    }
-    Rectangle {
-        x: root.radius * 0.55;
-        y: 0;
-        width: max(0px, root.width - root.radius * 1.1);
-        height: 1.5px;
-        background: @linear-gradient(90deg, #ffffff00 0%, #ffffffc0 50%, #ffffff00 100%);
-    }
-    Rectangle {
-        border-radius: root.radius;
-        border-width: 1px;
-        border-color: #ffffff2a;
-    }
-    @children
+// The shell's folder/tile surface. It IS the shared FrostPane (widgets.slint) — the
+// one frosted material folders and widget panes both use, so they can't drift into two
+// looks again (Designer material.html, 2026-12-31). Kept as a named alias so the many
+// `Frost { … }` call sites and `inherits Frost` widgets don't all have to change; it
+// only supplies the shell's default radius. hot/lifted/radius pass straight through.
+// (Replaces the old shell-only surface: Theme.frost patch + sky/live tint + bright top
+//  edge. The per-phase scrim now carries the sky tint; the bright .55 top edge is gone,
+//  which is what made widget slabs read as objects rather than panes.)
+component Frost inherits FrostPane {
+    radius: 28px;
 }
 
 // The Tara mark: a four-pointed star.
