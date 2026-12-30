@@ -418,6 +418,7 @@ export component AppWindow inherits Window {
     callback np-next();
     callback np-prev();
     callback np-seek(float);
+    callback np-set-hide-titles(bool);
     callback cz-search(string);
     callback group-rename(int, string);
     callback group-new();
@@ -966,7 +967,7 @@ export component AppWindow inherits Window {
             look-ta := TouchArea { mouse-cursor: pointer; clicked => { root.look-open = !root.look-open; root.menu-open = false; } }
         }
         Rectangle {
-            x: root.width - 396px; y: root.look-open ? 88px : 78px; width: 360px; height: 680px;
+            x: root.width - 396px; y: root.look-open ? 88px : 78px; width: 360px; height: 712px;
             opacity: root.look-open ? 1 : 0;
             visible: self.opacity > 0.01;
             animate opacity { duration: Theme.d * 0.7; easing: ease-out-quint; }
@@ -1018,6 +1019,13 @@ export component AppWindow inherits Window {
                         spacing: 3px;
                         Seg { text: "Most used"; active: root.widget-kind == 0; clicked => { root.set-widget-kind(0); } }
                         Seg { text: "Now playing"; active: root.widget-kind == 1; clicked => { root.set-widget-kind(1); } }
+                    }
+                    // Now playing reads the real system media session on-device only.
+                    // "Hide titles" blanks the track text (privacy on a shared screen).
+                    if root.widgets-on && root.widget-kind == 1: HorizontalLayout {
+                        spacing: 3px;
+                        Seg { text: "Show titles"; active: !root.np-hide-titles; clicked => { root.np-set-hide-titles(false); } }
+                        Seg { text: "Hide titles"; active: root.np-hide-titles; clicked => { root.np-set-hide-titles(true); } }
                     }
                     Rectangle { height: 4px; }
                     Pill { text: "Customize apps and groups"; clicked => { root.look-open = false; root.cz-open = true; } }

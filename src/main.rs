@@ -4,6 +4,7 @@
 mod backdrop;
 mod categorize;
 mod config;
+mod media;
 mod platform;
 mod search;
 mod sky;
@@ -129,8 +130,14 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_widgets_on(cfg.widgets);
     ui.set_widget_size(cfg.widget_size);
     ui.set_widget_kind(cfg.widget_kind);
+    ui.set_np_hide_titles(cfg.np_hide_titles);
     ui.set_np_track(np_sample_tracks()[0].clone());
     ui.set_np_pos(0);
+    // Start the real media bridge only if Now playing is the active widget. It
+    // replaces the sample track with the live system session, event-driven.
+    if cfg.widgets && cfg.widget_kind == 1 {
+        media::start(ui.as_weak());
+    }
     ui.set_status("Finding your apps…".into());
     ui.window().set_position(slint::PhysicalPosition::new(area.0, area.1));
     ui.window().set_size(slint::PhysicalSize::new(area.2, area.3));
@@ -772,6 +779,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         st.borrow_mut().cfg.widgets = v;
         ui.set_widgets_on(v);
         st.borrow().cfg.save();
+        if v && ui.get_widget_kind() == 1 {
+            media::start(ui.as_weak());
+        }
     });
     on!(on_set_widget_size, |ui, st, v: i32| {
         st.borrow_mut().cfg.widget_size = v;
@@ -782,12 +792,29 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         st.borrow_mut().cfg.widget_kind = v;
         ui.set_widget_kind(v);
         st.borrow().cfg.save();
+        if v == 1 {
+            media::start(ui.as_weak());
+        }
+    });
+    on!(on_np_set_hide_titles, |ui, st, v: bool| {
+        st.borrow_mut().cfg.np_hide_titles = v;
+        ui.set_np_hide_titles(v);
+        st.borrow().cfg.save();
     });
     on!(on_np_toggle, |ui, st| {
+        // Real session: let the OS flip the state; the event updates np-playing.
+        if media::active() {
+            media::toggle();
+            return;
+        }
         let th = ui.global::<Theme>();
         th.set_np_playing(!th.get_np_playing());
     });
     on!(on_np_next, |ui, st| {
+        if media::active() {
+            media::next();
+            return;
+        }
         let tracks = np_sample_tracks();
         let i = {
             let mut s = st.borrow_mut();
@@ -798,6 +825,10 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         ui.set_np_pos(0);
     });
     on!(on_np_prev, |ui, st| {
+        if media::active() {
+            media::prev();
+            return;
+        }
         // within the first ~4s, "previous" restarts the track; otherwise go back one
         if ui.get_np_pos() > 4 {
             ui.set_np_pos(0);
@@ -814,6 +845,10 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     });
     on!(on_np_seek, |ui, st, f: f32| {
         let dur = ui.get_np_track().duration;
+        if media::active() {
+            media::seek(f, dur);
+            return;
+        }
         let p = (f.clamp(0.0, 1.0) * dur as f32).round() as i32;
         ui.set_np_pos(p);
     });

@@ -46,6 +46,9 @@ pub struct Config {
     pub widget_size: i32,
     /// Which widget is shown: 0 Most used, 1 Now playing.
     pub widget_kind: i32,
+    /// Now playing: blank the track title/artist (privacy on a shared screen).
+    /// Only this preference is stored — the track data itself is never written.
+    pub np_hide_titles: bool,
 }
 
 impl Default for Config {
@@ -68,6 +71,7 @@ impl Default for Config {
             widgets: false,
             widget_size: 1,
             widget_kind: 0,
+            np_hide_titles: false,
         }
     }
 }
