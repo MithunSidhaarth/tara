@@ -117,7 +117,10 @@ fn main() -> Result<(), slint::PlatformError> {
 
     {
         let t = ui.global::<Theme>();
-        t.set_motion(cfg.motion);
+        // Honour the OS "Show animations" setting: if the user asked Windows for
+        // reduced motion, run as Motion Off for this session (not persisted, and the
+        // user can still change it in Look). Accessibility wins over the app default.
+        t.set_motion(if platform::reduced_motion() { 2 } else { cfg.motion });
         t.set_icon_style(cfg.icon_style);
         t.set_overlay(cfg.mode == "overlay");
         t.set_bg(bg_index(&cfg.background));
@@ -274,6 +277,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 was_front = true;
                 if th.get_bg() == 0 {
                     update_sky(&ui, &state);
+                }
+                // L4: pull one fresh media snapshot so the Now-playing position/state
+                // that froze while hidden corrects at once, not at the next GSMTC event.
+                if media::active() {
+                    media::refresh(ui.as_weak());
                 }
             }
             if th.get_bg() == 0 && th.get_motion() != 2 {

@@ -70,11 +70,15 @@ mod imp {
             .and_then(|i| i.PlaybackStatus())
             .map(|st| st == PlaybackStatus::Playing)
             .unwrap_or(false);
+        // L3: measure from StartTime, not 0 — a live stream can report a non-zero
+        // StartTime, so duration is EndTime - StartTime and position is relative to it.
         let (pos, dur) = match s.GetTimelineProperties() {
-            Ok(tl) => (
-                tl.Position().map(|p| ticks_to_secs(p.Duration)).unwrap_or(0),
-                tl.EndTime().map(|p| ticks_to_secs(p.Duration)).unwrap_or(0),
-            ),
+            Ok(tl) => {
+                let start = tl.StartTime().map(|p| p.Duration).unwrap_or(0);
+                let end = tl.EndTime().map(|p| p.Duration).unwrap_or(0);
+                let now = tl.Position().map(|p| p.Duration).unwrap_or(0);
+                (ticks_to_secs((now - start).max(0)), ticks_to_secs((end - start).max(0)))
+            }
             Err(_) => (0, 0),
         };
         let _ = weak.upgrade_in_event_loop(move |ui| {
@@ -196,18 +200,35 @@ mod imp {
             ));
             let mut holder: Option<Subs> = None;
             rebuild(&mgr, &weak, &mut holder);
-            // Block until a session change (or forever). `mgr`, `_cur` and `holder`
-            // stay alive for the thread's life so subscriptions keep firing.
+            // `rx` only closes if every sender drops, but `tx` lives inside the
+            // CurrentSessionChanged handler the manager holds for the whole process,
+            // so this loop never ends: mgr / _cur / holder live as long as the thread
+            // (i.e. the process). There is deliberately no teardown path.
             while rx.recv().is_ok() {
                 rebuild(&mgr, &weak, &mut holder);
             }
-            drop((mgr, _cur, holder));
         });
     }
 
     /// True once the real bridge is running — callbacks route to the session then.
     pub fn active() -> bool {
         STARTED.load(Ordering::SeqCst)
+    }
+
+    /// Push one fresh snapshot of the current session (used on the reveal edge so a
+    /// position/state that went stale while hidden corrects immediately, instead of
+    /// waiting for the next GSMTC event). Reads off a short-lived thread so the async
+    /// media-properties fetch never blocks the UI thread.
+    pub fn refresh(weak: slint::Weak<AppWindow>) {
+        let Some(s) = SESSION.lock().unwrap().clone() else {
+            return;
+        };
+        std::thread::spawn(move || {
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            }
+            push_snapshot(&weak, &s);
+        });
     }
 
     fn with_session(f: impl FnOnce(&Session)) {
@@ -244,7 +265,7 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{active, next, prev, seek, start, toggle};
+pub use imp::{active, next, prev, refresh, seek, start, toggle};
 
 // Non-Windows: GSMTC doesn't exist, so the bridge is inert and the widget keeps its
 // sample data.
@@ -254,6 +275,8 @@ pub fn start(_weak: slint::Weak<crate::AppWindow>) {}
 pub fn active() -> bool {
     false
 }
+#[cfg(not(windows))]
+pub fn refresh(_weak: slint::Weak<crate::AppWindow>) {}
 #[cfg(not(windows))]
 pub fn toggle() {}
 #[cfg(not(windows))]

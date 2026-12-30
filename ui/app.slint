@@ -358,9 +358,14 @@ component MostUsedWidget inherits Frost {
     }
     // large: top 5 as rows (icon + name)
     if root.size == 2: Rectangle {
-        for a[j] in root.apps: Rectangle {
+        for a[j] in root.apps: row := Rectangle {
             visible: j < 5;
             x: 0; y: 44px + j * 42px; width: parent.width; height: 40px;
+            // L6 (Reviewer): the row is keyboard- and screen-reader-reachable, like
+            // the NowPlaying controls — not mouse-only.
+            accessible-role: button;
+            accessible-label: a.name;
+            accessible-action-default => { root.launch(a, row.absolute-position.x, row.absolute-position.y, 32px); }
             AppIcon {
                 app: a; size: 32px;
                 x: 18px; y: 4px;
@@ -371,10 +376,24 @@ component MostUsedWidget inherits Frost {
                 text: a.name; color: Theme.text; font-size: 13px;
                 overflow: elide; vertical-alignment: center;
             }
+            Rectangle { // focus ring
+                visible: rowfs.has-focus;
+                border-width: 2px; border-color: #59d0ff; border-radius: 8px;
+            }
+            rowfs := FocusScope {
+                x: 0; y: 0; width: 100%; height: 100%;
+                key-pressed(e) => {
+                    if (e.text == " " || e.text == "\n") {
+                        root.launch(a, row.absolute-position.x, row.absolute-position.y, 32px);
+                        return EventResult.accept;
+                    }
+                    return EventResult.reject;
+                }
+            }
             TouchArea {
                 x: 58px; width: parent.width - 58px;
                 mouse-cursor: pointer;
-                clicked => { root.launch(a, self.absolute-position.x, self.absolute-position.y, 32px); }
+                clicked => { rowfs.focus(); root.launch(a, row.absolute-position.x, row.absolute-position.y, 32px); }
             }
         }
     }
