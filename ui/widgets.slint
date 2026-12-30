@@ -81,6 +81,11 @@ export component GlassPane inherits Rectangle {
             ? @linear-gradient(180deg, #f4efe3 0%, #e8e1d0 100%)
             : @linear-gradient(180deg, root.bk1 0%, root.bk2 100%);
     }
+    // ponytail: no pointer-follow specular glare in v1 — the top line + rim carry the
+    // glass look. Future (Designer spec): one low-alpha radial sprite ~120x80, alpha
+    // .10 dark / .16 light, clipped to the pane, moved with the pointer, drawn UNDER
+    // the text. The contrast guard (src/contrast.rs) already models that .10 peak, so
+    // adding it cannot break the AA gate.
     // top highlight line
     Rectangle {
         x: root.radius * 0.5;
