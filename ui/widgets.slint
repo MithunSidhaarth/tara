@@ -32,6 +32,13 @@ export struct NpTrack {
     label: color,    // the record centre-label colour
 }
 
+// One cell of the Month glance grid. d = 0 is a blank lead/trail cell.
+export struct MonthCell {
+    d: int,
+    now: bool,     // today
+    sel: bool,     // the ticket's selected day
+}
+
 // The baked glass pane: gradient fill, 1px rim, top highlight, soft shadow.
 // `light` bakes the bone-paper pane (never a wallpaper-coloured one — dark text
 // on a dark pane failed on Night, per kit.css).
@@ -1120,6 +1127,166 @@ export component Countdown inherits Rectangle {
                 PillBtn { text: "Back"; fg: root.fg; clicked => { root.editing = false; } }
                 PillBtn { text: "Done"; solid: true; fg: root.fg; inv: root.light ? #ffffff : #14161b;
                     clicked => { root.save(nmIn.text, dtIn.text); root.editing = false; } }
+            }
+        }
+    }
+}
+
+// Month glance (widget 5). A tear-off ticket (today + offset) on a little pad, with
+// the month grid beside it. Facts only — Tara reads NO calendar. Rust computes the
+// day, the facts (weekday, ISO week, day of year, days left) and the 7x6 grid cells
+// (Monday-first), recomputed on the in-front timer + on day change, so it rests while
+// hidden. Tap the ticket (or →) tears the next day; ← drops yesterday back; Today
+// (browsing only) / Home restacks to today.
+//
+// Simplifications vs w-month.html (flagged to Designer, all unverifiable here):
+//   • The physical pull/tear/fling gesture (drag with 45% give, 64px tear, velocity
+//     fling, spring-back) is DEFERRED — it needs TouchArea move tracking + Rust
+//     velocity + a ghost clone; Slint can't verify it here. Tap/keys cover the
+//     function. Same call as the split-flap fold and the Focus flick.
+//   • The month-roll and ticket-settle micro-animations are deferred (static redraw).
+//   • Week starts Monday (the mock says follow the Windows first-day setting; that's a
+//     later platform read — flagged).
+export component MonthGlance inherits Rectangle {
+    in property <int> day;
+    in property <string> weekday;        // "Wednesday"
+    in property <string> month-title;    // "September 2026" (grid header + L ticket)
+    in property <string> ticket-month;   // "Sep 2026" (S/M ticket)
+    in property <int> week;              // ISO week
+    in property <int> doy;               // day of year
+    in property <int> diy;               // days in year
+    in property <int> left;              // days left in year
+    in property <int> year;
+    in property <bool> browsing;         // off != 0
+    in property <[MonthCell]> cells;
+    in property <int> size: 1;
+    in property <bool> light: false;
+    in property <color> bk1: #34312c;
+    in property <color> bk2: #2a2824;
+    callback next();
+    callback prev();
+    callback today();
+
+    // Grid text follows the GLASS treatment (not the bone ticket).
+    property <color> fg: root.light ? #14161b : #ffffff;
+    property <color> fg2: root.light ? #14161bcc : #ffffffb8;
+    property <color> inv: root.light ? #ffffff : #14161b;
+    // The ticket is an opaque bone card with ink text in both treatments.
+    property <color> paper: #ece5d4;
+    property <color> paper2: #d6cdb8;
+    property <color> ink: #14161b;
+    property <color> ink2: #14161ba8;
+
+    GlassPane { width: 100%; height: 100%; light: root.light; bk1: root.bk1; bk2: root.bk2; }
+
+    HorizontalLayout {
+        x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
+        spacing: 16px;
+
+        // ---- the ticket (button: tap = next day) ----
+        ticket := Rectangle {
+            width: root.size == 0 ? 104px : 132px;
+            // pad edges peeking under the ticket
+            Rectangle { x: 6px; width: parent.width - 12px; y: parent.height - 8px; height: 8px;
+                border-radius: 6px; background: root.paper2; }
+            Rectangle { x: 3px; width: parent.width - 6px; y: parent.height - 11px; height: 8px;
+                border-radius: 6px; background: root.paper; }
+            // the ticket card
+            Rectangle {
+                y: 0; width: 100%; height: parent.height - 6px;
+                border-radius: 14px; background: root.paper;
+                // perforation (dashed line near the top)
+                Rectangle { x: 10px; width: parent.width - 20px; y: 10px; height: 1px;
+                    background: root.ink.with-alpha(0.28); }
+                VerticalLayout {
+                    x: 12px; y: 16px; width: parent.width - 24px; height: parent.height - 24px;
+                    spacing: 4px;
+                    Text { text: root.size == 2 ? root.month-title : root.ticket-month;
+                        color: root.ink2; font-size: 10.5px; overflow: elide; }
+                    Text { text: root.day; color: root.ink;
+                        font-family: "Bricolage Grotesque 96pt ExtraBold"; font-weight: 800;
+                        font-size: root.size == 0 ? 40px : 52px; }
+                    Text { text: root.weekday; color: root.ink; font-size: 13px; overflow: elide; }
+                    // meta facts (hidden on S)
+                    if root.size != 0: Text { text: "Wk " + root.week + " · day " + root.doy;
+                        color: root.ink2; font-size: 10.5px; overflow: elide; }
+                    if root.size == 2: Text { text: root.left + " days left in " + root.year;
+                        color: root.ink2; font-size: 11px; overflow: elide; }
+                }
+                // Today pill when browsing (mock hides on S behind a long-press; shown here, flagged)
+                if root.browsing: PillBtn {
+                    x: parent.width - self.width - 10px; y: parent.height - self.height - 10px;
+                    text: "Today"; fg: root.ink;
+                    clicked => { root.today(); }
+                }
+            }
+            fs := FocusScope {
+                key-pressed(e) => {
+                    if (e.text == " " || e.text == "\n" || e.text == Key.RightArrow) { root.next(); return EventResult.accept; }
+                    if (e.text == Key.LeftArrow) { root.prev(); return EventResult.accept; }
+                    if (e.text == Key.Home) { root.today(); return EventResult.accept; }
+                    return EventResult.reject;
+                }
+            }
+            Rectangle { visible: fs.has-focus; border-width: 2px; border-color: #ff3d12;
+                border-radius: 16px; }
+            TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.next(); } }
+            accessible-role: button;
+            accessible-label: root.weekday + " " + root.day + " " + root.month-title
+                + (root.browsing ? ", browsing" : ", today") + ". Tear off for the next day.";
+        }
+
+        // ---- month grid (hidden on S) ----
+        if root.size != 0: VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            // header: month title + Today pill while browsing
+            HorizontalLayout {
+                height: 24px;
+                Text { text: root.month-title; color: root.fg; font-size: 11px;
+                    vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                if root.browsing: PillBtn { text: "Today"; fg: root.fg; clicked => { root.today(); } }
+            }
+            // weekday header (Monday-first)
+            HorizontalLayout {
+                height: 12px;
+                for h in ["M", "T", "W", "T", "F", "S", "S"]: Text {
+                    horizontal-stretch: 1; text: h; color: root.fg2; font-size: 9.5px;
+                    horizontal-alignment: center;
+                }
+            }
+            // 7x6 grid
+            grid := Rectangle {
+                vertical-stretch: 1;
+                property <length> cw: self.width / 7;
+                property <length> rh: root.size == 2 ? 20px : 16px;
+                for c[i] in root.cells: Rectangle {
+                    x: mod(i, 7) * grid.cw;
+                    y: floor(i / 7) * grid.rh;
+                    width: grid.cw;
+                    height: grid.rh;
+                    // selected day: filled pill
+                    Rectangle {
+                        visible: c.sel;
+                        width: 18px; height: parent.height - 2px;
+                        x: (parent.width - self.width) / 2; y: 1px;
+                        border-radius: 8px; background: root.fg;
+                    }
+                    // today: ring (unless also selected)
+                    Rectangle {
+                        visible: c.now && !c.sel;
+                        width: 18px; height: parent.height - 2px;
+                        x: (parent.width - self.width) / 2; y: 1px;
+                        border-radius: 8px; border-width: 1.5px; border-color: root.fg;
+                    }
+                    Text {
+                        visible: c.d > 0;
+                        text: c.d; color: c.sel ? root.inv : root.fg;
+                        font-size: root.size == 2 ? 12px : 10px;
+                        width: 100%; height: 100%;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                }
             }
         }
     }

@@ -45,6 +45,8 @@ struct State {
     /// being hidden (it only ticks while running AND in front).
     focus_set_min: i32,
     focus_end: Option<std::time::Instant>,
+    /// Month glance: day offset from today while browsing (0 = today). Session state.
+    month_off: i32,
 }
 
 /// Sample tracks for the Now-playing widget, shown until the real Windows media
@@ -178,6 +180,7 @@ fn main() -> Result<(), slint::PlatformError> {
         np_i: 0,
         focus_set_min: 25,
         focus_end: None,
+        month_off: 0,
     }));
 
     // Wallpaper frost, prepared once off the UI thread (used by the Wallpaper background).
@@ -250,6 +253,7 @@ fn main() -> Result<(), slint::PlatformError> {
     // Sky: colours follow the clock (checked every minute), clouds drift (10 steps a second).
     update_sky(&ui, &state);
     countdown_update(&ui, &state);
+    month_update(&ui, &state);
     {
         let weak = ui.as_weak();
         let state = state.clone();
@@ -275,6 +279,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let mut np_sub = 0;
         // Second sub-counter for the Countdown recompute (rest rule: only while in front).
         let mut cd_sub = 0;
+        // Last-seen local date, so the Month glance redraws when the day rolls over.
+        let mut last_date = chrono::Local::now().date_naive();
         let t = slint::Timer::default();
         t.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
             // ponytail: gate on IN_FRONT, not true occlusion. In desktop mode this
@@ -299,8 +305,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 if media::active() {
                     media::refresh(ui.as_weak());
                 }
-                // Countdown froze while hidden; correct it on reveal.
+                // Countdown + Month froze while hidden; correct them on reveal.
                 countdown_update(&ui, &state);
+                month_update(&ui, &state);
             }
             if th.get_bg() == 0 && th.get_motion() != 2 {
                 th.set_tick(th.get_tick() + 0.1);
@@ -346,6 +353,12 @@ fn main() -> Result<(), slint::PlatformError> {
             if cd_sub >= 10 {
                 cd_sub = 0;
                 countdown_update(&ui, &state);
+                // Day rollover while open & in front: redraw the Month glance.
+                let d = chrono::Local::now().date_naive();
+                if d != last_date {
+                    last_date = d;
+                    month_update(&ui, &state);
+                }
             }
         });
         std::mem::forget(t);
@@ -585,6 +598,52 @@ fn countdown_update(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         }));
         th.set_cd_foot("This date has passed".into());
     }
+}
+
+/// Recompute the Month glance from today + the browse offset. Facts only — no calendar.
+/// Builds the 7x6 Monday-first grid as a model. Called at startup, on reveal, on the
+/// next/prev/today buttons, and when the day rolls over while in front.
+fn month_update(ui: &AppWindow, state: &Rc<RefCell<State>>) {
+    use chrono::{Datelike, Local, NaiveDate};
+    fn days_in_month(y: i32, m: u32) -> u32 {
+        let (ny, nm) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
+        NaiveDate::from_ymd_opt(ny, nm, 1).unwrap().pred_opt().unwrap().day()
+    }
+    let off = state.borrow().month_off;
+    let today = Local::now().date_naive();
+    let sel = today + chrono::Duration::days(off as i64);
+    let th = ui.global::<Theme>();
+    th.set_mg_day(sel.day() as i32);
+    th.set_mg_weekday(SharedString::from(sel.format("%A").to_string()));
+    th.set_mg_month_title(SharedString::from(sel.format("%B %Y").to_string()));
+    th.set_mg_ticket_month(SharedString::from(sel.format("%b %Y").to_string()));
+    th.set_mg_week(sel.iso_week().week() as i32);
+    th.set_mg_doy(sel.ordinal() as i32);
+    let diy = NaiveDate::from_ymd_opt(sel.year(), 12, 31).unwrap().ordinal() as i32;
+    th.set_mg_diy(diy);
+    th.set_mg_left(diy - sel.ordinal() as i32);
+    th.set_mg_year(sel.year());
+    th.set_mg_browsing(off != 0);
+    // 7x6 grid, Monday-first. ponytail: week starts Monday; the Windows first-day
+    // setting is a later platform read (flagged to Designer).
+    let first = NaiveDate::from_ymd_opt(sel.year(), sel.month(), 1).unwrap();
+    let lead = first.weekday().num_days_from_monday() as i32;
+    let ndays = days_in_month(sel.year(), sel.month()) as i32;
+    let same_month = sel.year() == today.year() && sel.month() == today.month();
+    let mut cells: Vec<MonthCell> = Vec::with_capacity(42);
+    for i in 0..42 {
+        let k = i - lead + 1;
+        if k < 1 || k > ndays {
+            cells.push(MonthCell { d: 0, now: false, sel: false });
+        } else {
+            cells.push(MonthCell {
+                d: k,
+                now: same_month && k == today.day() as i32,
+                sel: k == sel.day() as i32,
+            });
+        }
+    }
+    th.set_mg_cells(ModelRc::new(VecModel::from(cells)));
 }
 
 fn update_sky(ui: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -1091,6 +1150,18 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
             s.cfg.save();
         }
         countdown_update(&ui, &st);
+    });
+    on!(on_mg_next, |ui, st| {
+        st.borrow_mut().month_off += 1;
+        month_update(&ui, &st);
+    });
+    on!(on_mg_prev, |ui, st| {
+        st.borrow_mut().month_off -= 1;
+        month_update(&ui, &st);
+    });
+    on!(on_mg_today, |ui, st| {
+        st.borrow_mut().month_off = 0;
+        month_update(&ui, &st);
     });
     on!(on_np_toggle, |ui, st| {
         // Real session: let the OS flip the state; the event updates np-playing.

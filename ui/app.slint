@@ -7,7 +7,7 @@ import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
 import "fonts/Outfit-300.ttf";
 import "fonts/Outfit-400.ttf";
-import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown } from "widgets.slint";
+import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell } from "widgets.slint";
 
 export struct AppItem {
     name: string,
@@ -104,6 +104,19 @@ export global Theme {
     // raw stored values, for prefilling the edit face (cd-name is a placeholder when empty)
     in-out property <string> cd-raw-name: "";
     in-out property <string> cd-raw-date: "";
+    // Month glance, all Rust-driven (recomputed on the in-front timer + on day change,
+    // so it rests while hidden). Facts only — Tara reads no calendar.
+    in-out property <int> mg-day: 1;
+    in-out property <string> mg-weekday: "";
+    in-out property <string> mg-month-title: "";
+    in-out property <string> mg-ticket-month: "";
+    in-out property <int> mg-week: 1;
+    in-out property <int> mg-doy: 1;
+    in-out property <int> mg-diy: 365;
+    in-out property <int> mg-left: 0;
+    in-out property <int> mg-year: 2026;
+    in-out property <bool> mg-browsing: false;
+    in-out property <[MonthCell]> mg-cells: [];
     // Baked glass pane stops, set by Rust from the current phase (NOT the wallpaper,
     // so dark text never lands on a dark wallpaper-tinted pane). Sky: dawn/day/dusk/
     // night; wallpaper or live desktop: a neutral dark that stays legible over any
@@ -485,6 +498,9 @@ export component AppWindow inherits Window {
     callback focus-toggle();
     callback focus-reset();
     callback cd-save(string, string);
+    callback mg-next();
+    callback mg-prev();
+    callback mg-today();
     callback cz-search(string);
     callback group-rename(int, string);
     callback group-new();
@@ -839,6 +855,19 @@ export component AppWindow inherits Window {
                 bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
                 save(n, d) => { root.cd-save(n, d); }
             }
+            if root.widget-kind == 5: MonthGlance {
+                width: parent.width; height: parent.height;
+                day: Theme.mg-day; weekday: Theme.mg-weekday;
+                month-title: Theme.mg-month-title; ticket-month: Theme.mg-ticket-month;
+                week: Theme.mg-week; doy: Theme.mg-doy; diy: Theme.mg-diy;
+                left: Theme.mg-left; year: Theme.mg-year; browsing: Theme.mg-browsing;
+                cells: Theme.mg-cells;
+                size: root.widget-size;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
+                next => { root.mg-next(); }
+                prev => { root.mg-prev(); }
+                today => { root.mg-today(); }
+            }
         }
         // Library: a reserved right-hand rail. The grid shrank by widget-region-w,
         // so the rail is free space the groups never enter — large size can no
@@ -896,6 +925,19 @@ export component AppWindow inherits Window {
                 size: root.widget-size;
                 bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
                 save(n, d) => { root.cd-save(n, d); }
+            }
+            if root.widget-kind == 5: MonthGlance {
+                width: parent.width; height: parent.height;
+                day: Theme.mg-day; weekday: Theme.mg-weekday;
+                month-title: Theme.mg-month-title; ticket-month: Theme.mg-ticket-month;
+                week: Theme.mg-week; doy: Theme.mg-doy; diy: Theme.mg-diy;
+                left: Theme.mg-left; year: Theme.mg-year; browsing: Theme.mg-browsing;
+                cells: Theme.mg-cells;
+                size: root.widget-size;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
+                next => { root.mg-next(); }
+                prev => { root.mg-prev(); }
+                today => { root.mg-today(); }
             }
         }
 
@@ -1158,6 +1200,7 @@ export component AppWindow inherits Window {
                         Seg { text: "Day arc"; active: root.widget-kind == 2; clicked => { root.set-widget-kind(2); } }
                         Seg { text: "Focus"; active: root.widget-kind == 3; clicked => { root.set-widget-kind(3); } }
                         Seg { text: "Countdown"; active: root.widget-kind == 4; clicked => { root.set-widget-kind(4); } }
+                        Seg { text: "Month"; active: root.widget-kind == 5; clicked => { root.set-widget-kind(5); } }
                     }
                     // Now playing reads the real system media session on-device only.
                     // "Hide titles" blanks the track text (privacy on a shared screen).
