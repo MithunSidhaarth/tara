@@ -820,7 +820,7 @@ export component AppWindow inherits Window {
                 width: parent.width; height: parent.height;
                 disp: Theme.focus-disp; remaining: Theme.focus-remaining;
                 running: Theme.focus-running; done: Theme.focus-done; status: Theme.focus-status;
-                size: root.widget-size;
+                size: root.widget-size; reduced: Theme.motion == 2;
                 bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
                 set-minutes(m) => { root.focus-set(m); }
                 toggle => { root.focus-toggle(); }
@@ -878,7 +878,7 @@ export component AppWindow inherits Window {
                 width: parent.width; height: parent.height;
                 disp: Theme.focus-disp; remaining: Theme.focus-remaining;
                 running: Theme.focus-running; done: Theme.focus-done; status: Theme.focus-status;
-                size: root.widget-size;
+                size: root.widget-size; reduced: Theme.motion == 2;
                 bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
                 set-minutes(m) => { root.focus-set(m); }
                 toggle => { root.focus-toggle(); }

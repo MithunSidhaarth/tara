@@ -726,6 +726,34 @@ export component FocusDial inherits Rectangle {
     // hub number (S): minutes, or seconds under a minute while running
     property <int> hub-n: root.running ? (root.remaining >= 60 ? ceil(root.remaining / 60) : root.remaining) : round(root.m);
 
+    // Zero knock (Designer, 2026-12-30): a single small rotation kick when the timer
+    // reaches zero, springing back — "the moment that says done". A quick ease-out
+    // out to -9deg, then the settle spring back to 0. Gated on reduced motion.
+    // (The per-minute detent bump is deferred per the Designer.)
+    in property <bool> reduced: false;
+    property <angle> knock: 0deg;
+    property <bool> knocking: false;
+    animate knock {
+        duration: root.knocking ? 110ms : 440ms;
+        easing: root.knocking ? ease-out : cubic-bezier(0.34, 1.6, 0.64, 1);
+    }
+    changed done => {
+        if (root.done && !root.reduced) {
+            root.knocking = true;
+            root.knock = -9deg;
+            knock-back.running = true;
+        }
+    }
+    knock-back := Timer {
+        interval: 120ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.knocking = false;
+            root.knock = 0deg;
+        }
+    }
+
     GlassPane { width: 100%; height: 100%; light: root.light; bk1: root.bk1; bk2: root.bk2; }
 
     property <length> dd: root.size == 0 ? 104px : root.size == 2 ? 228px : 140px;
@@ -737,6 +765,7 @@ export component FocusDial inherits Rectangle {
             width: root.dd; height: root.dd;
             x: root.size == 1 ? 0px : (parent.width - root.dd) / 2;
             y: root.size == 2 ? 0px : (parent.height - root.dd) / 2;
+            transform-rotation: root.knock;   // zero knock (rotates about centre)
 
             // face
             Rectangle {
