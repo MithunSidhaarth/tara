@@ -442,3 +442,204 @@ export component NowPlaying inherits Rectangle {
         }
     }
 }
+
+// Day arc (widget 2). The time is the headline; the sun/moon rides a shallow arc
+// across the card with anchor hours underneath. Drag the arc (or arrow keys, 30 min
+// a step) to scrub; release springs back to now. Halo shows on hover only — nothing
+// moves while idle. Sun/moon position uses the SAME arc window as the Sky background
+// (sky::SUN_UP / MOON_UP, passed in), so it matches sky.rs. Reads the local clock
+// only (no location, no web); "Tara sky" model, not real sunrise.
+//
+// Slint port notes vs w-dayarc.html:
+//   • arc track + progress are Path commands built by string interpolation (SVG arc
+//     via lyon); no pathLength needed — the progress arc simply ends at the sun.
+//   • sun colour is a simple warm-by-day / pale-by-night pick (the mock interpolates
+//     a gradient; baked two-state is close enough and cheaper). Dark ring always.
+//   • phase + next-change thresholds are the design's labels (Dawn/Day/Golden hour/
+//     Dusk/Night), independent of sky.rs colour keys.
+export component DayArc inherits Rectangle {
+    in property <float> hour;          // displayed hour (= Theme.day-hour)
+    in property <bool> scrubbing;      // = Theme.day-scrubbing (direct 1:1 while true)
+    in property <float> sun-rise: 5.8;
+    in property <float> sun-set: 18.6;
+    in property <float> moon-rise: 18.4;
+    in property <float> moon-set: 6.2;
+    in property <bool> empty: false;   // sky background is off
+    in property <int> size: 1;         // 0 S, 1 M, 2 L
+    in property <bool> light: false;
+    in property <color> bk1: #51454b;
+    in property <color> bk2: #453b41;
+    callback scrub(float);             // set the scrub hour (turns scrubbing on)
+    callback scrub-end();              // release -> spring back to now
+
+    property <color> fg: root.light ? #14161b : #ffffff;
+    property <color> fg2: root.light ? #14161bcc : #ffffffb8;
+
+    // Direct while scrubbing, spring-back (no overshoot) on release / clock tick.
+    property <float> h: root.hour;
+    animate h { duration: root.scrubbing ? 0ms : 520ms; easing: cubic-bezier(0.22, 1, 0.3, 1); }
+
+    // --- geometry per size (arc width aw, baseline y0, radius ry, in px floats) ---
+    property <float> aw: root.size == 0 ? 104 : 364;
+    property <float> th: root.size == 0 ? 40 : root.size == 2 ? 140 : 70;
+    property <float> y0: root.size == 0 ? 36 : root.size == 2 ? 128 : 64;
+    property <float> ry: root.size == 0 ? 30 : root.size == 2 ? 118 : 58;
+
+    // --- sun/moon fraction along the arc (mirrors sky.rs arc()) ---
+    property <bool> sun-up: root.h >= root.sun-rise && root.h <= root.sun-set;
+    property <float> f-raw: root.sun-up
+        ? (root.h - root.sun-rise) / (root.sun-set - root.sun-rise)
+        : mod(root.h - root.moon-rise + 24, 24) / mod(root.moon-set - root.moon-rise + 24, 24);
+    property <float> fc: max(0, min(1, root.f-raw));
+    property <angle> ang: (1 - root.fc) * 180deg;   // 180deg at rise (left) -> 0deg at set (right)
+    property <float> cx: root.aw / 2 * (1 + cos(root.ang));
+    property <float> cy: root.y0 - root.ry * sin(root.ang);
+    property <color> body-col: root.sun-up ? #ffd27a : #c9d3e6;
+
+    // --- phase + next change (design labels) ---
+    property <string> phase: root.h < 5 || root.h >= 21 ? "Night"
+        : root.h < 8 ? "Dawn" : root.h < 17 ? "Day" : root.h < 19.5 ? "Golden hour" : "Dusk";
+    property <string> next-label: root.h < 5 ? "Dawn 05:00" : root.h < 8 ? "Day 08:00"
+        : root.h < 17 ? "Golden hour 17:00" : root.h < 19.5 ? "Dusk 19:30"
+        : root.h < 21 ? "Night 21:00" : "Dawn 05:00";
+
+    // --- clock digits (reuse the forward-only Digit) ---
+    property <int> hh: floor(root.h);
+    property <int> mm: floor((root.h - root.hh) * 60);
+
+    GlassPane {
+        width: parent.width; height: parent.height;
+        light: root.light; bk1: root.bk1; bk2: root.bk2;
+    }
+
+    // a11y: the whole card is the slider
+    fs := FocusScope {
+        x: 0; y: 0; width: 100%; height: 100%;
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow) { root.scrub(min(24, root.h + 0.5)); return EventResult.accept; }
+            if (e.text == Key.LeftArrow)  { root.scrub(max(0, root.h - 0.5)); return EventResult.accept; }
+            if (e.text == Key.Home) { root.scrub(root.sun-rise); return EventResult.accept; }
+            if (e.text == Key.End)  { root.scrub(root.sun-set); return EventResult.accept; }
+            if (e.text == Key.Escape) { root.scrub-end(); return EventResult.accept; }
+            return EventResult.reject;
+        }
+    }
+    Rectangle {
+        visible: fs.has-focus;
+        border-width: 2px; border-color: #ff3d12; border-radius: parent.border-radius + 3px;
+    }
+
+    content := Rectangle {
+        x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
+        opacity: root.empty ? 0.25 : 1.0;
+
+        // time headline
+        HorizontalLayout {
+            x: 0; y: 0; alignment: start; spacing: 0px;
+            property <length> dch: root.size == 0 ? 36px : 40px;
+            Digit { d: floor(root.hh / 10); ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
+            Digit { d: mod(root.hh, 10);    ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
+            Text { text: ":"; color: root.fg; font-size: parent.dch * 0.78; font-weight: 800; vertical-alignment: center; }
+            Digit { d: floor(root.mm / 10); ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
+            Digit { d: mod(root.mm, 10);    ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
+        }
+
+        // phase + next (M and L only)
+        if root.size != 0: VerticalLayout {
+            x: parent.width - self.preferred-width; y: 2px; alignment: start;
+            Text { text: root.phase; color: root.fg; font-family: "Bricolage Grotesque 96pt ExtraBold"; font-weight: 800; font-size: 20px; horizontal-alignment: right; }
+            Text { text: "Next " + root.next-label + (root.scrubbing ? " · scrubbing" : ""); color: root.fg2; font-size: 10px; horizontal-alignment: right; }
+        }
+
+        // the arc: dashed track + solid progress + the sun/moon
+        arc := Rectangle {
+            x: 0;
+            y: root.size == 2 ? 92px : parent.height - (root.th * 1px) - 14px;
+            width: root.aw * 1px;
+            height: root.th * 1px;
+
+            Path {
+                width: 100%; height: 100%;
+                viewbox-x: 0; viewbox-y: 0; viewbox-width: root.aw; viewbox-height: root.th;
+                stroke: root.fg.with-alpha(0.32); stroke-width: 2px;
+                stroke-line-cap: round;
+                stroke-dash-array: [2px, 6px];
+                // dashed track across the whole window
+                commands: "M 0 \{root.y0} A \{root.aw / 2} \{root.ry} 0 0 1 \{root.aw} \{root.y0}";
+            }
+            // progress: a brighter arc from the left horizon to the sun
+            Path {
+                width: 100%; height: 100%;
+                viewbox-x: 0; viewbox-y: 0; viewbox-width: root.aw; viewbox-height: root.th;
+                stroke: root.fg; stroke-width: 2.5px; stroke-line-cap: round;
+                commands: "M 0 \{root.y0} A \{root.aw / 2} \{root.ry} 0 0 1 \{root.cx} \{root.cy}";
+            }
+            // halo (hover / scrub only)
+            Rectangle {
+                property <length> r: root.size == 0 ? 24px : 36px;
+                x: root.cx * 1px - self.r / 2; y: root.cy * 1px - self.r / 2;
+                width: self.r; height: self.r; border-radius: self.r / 2;
+                background: root.body-col;
+                opacity: (ta.has-hover || root.scrubbing) ? 0.45 : 0.0;
+                animate opacity { duration: 350ms; }
+            }
+            // the sun / moon disc with a dark ring
+            Rectangle {
+                property <length> r: root.size == 0 ? 12px : 18px;
+                x: root.cx * 1px - self.r / 2; y: root.cy * 1px - self.r / 2;
+                width: self.r; height: self.r; border-radius: self.r / 2;
+                background: root.body-col;
+                border-width: 1.5px; border-color: #0f0e0c;
+            }
+            ta := TouchArea {
+                mouse-cursor: ew-resize;
+                clicked => { root.scrub(root.sun-rise + (self.mouse-x / self.width) * (root.sun-set - root.sun-rise)); }
+                moved => {
+                    if (self.pressed) {
+                        root.scrub(root.sun-rise + (self.mouse-x / self.width) * (root.sun-set - root.sun-rise));
+                    }
+                }
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.up) { root.scrub-end(); }
+                }
+            }
+        }
+
+        // anchor-hour labels (M only)
+        if root.size == 1: Rectangle {
+            x: 0; y: parent.height - 12px; width: parent.width; height: 12px;
+            for a in [
+                { h: 5.0, t: "05" }, { h: 8.0, t: "08" }, { h: 12.0, t: "12" },
+                { h: 17.0, t: "17" }, { h: 21.0, t: "21" },
+            ]: Text {
+                x: ((a.h - root.sun-rise) / (root.sun-set - root.sun-rise)) * parent.width - self.width / 2;
+                text: a.t; color: root.fg2; font-size: 10px;
+            }
+        }
+
+        // phase rows (L only): the day's phases, current one marked
+        if root.size == 2: VerticalLayout {
+            x: 0; y: parent.height - 108px; width: parent.width; spacing: 0px;
+            for p in [
+                { name: "Dawn", time: "05:00" }, { name: "Day", time: "08:00" },
+                { name: "Golden hour", time: "17:00" }, { name: "Dusk", time: "19:30" },
+                { name: "Night", time: "21:00" },
+            ]: Rectangle {
+                height: 20px;
+                HorizontalLayout {
+                    Text { text: (root.phase == p.name ? "● " : "") + p.name; color: root.phase == p.name ? root.fg : root.fg2; font-size: 12px; font-weight: 600; }
+                    Rectangle {}
+                    Text { text: p.time; color: root.fg2; font-size: 12px; }
+                }
+                Rectangle { y: 0; width: parent.width; height: 1px; background: root.fg; opacity: 0.16; }
+            }
+        }
+
+        // empty-state note
+        if root.empty: Text {
+            x: 0; y: parent.height - 16px; width: parent.width;
+            text: "Sky background is off. This wakes when it is on.";
+            color: root.fg2; font-size: 12px;
+        }
+    }
+}

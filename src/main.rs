@@ -133,6 +133,18 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_np_hide_titles(cfg.np_hide_titles);
     ui.set_np_track(np_sample_tracks()[0].clone());
     ui.set_np_pos(0);
+    {
+        // Day arc: the sun/moon arc window comes from sky.rs (single source), and the
+        // clock starts at the real local hour.
+        let t = ui.global::<Theme>();
+        t.set_sun_rise(sky::SUN_UP.0);
+        t.set_sun_set(sky::SUN_UP.1);
+        t.set_moon_rise(sky::MOON_UP.0);
+        t.set_moon_set(sky::MOON_UP.1);
+        let h = local_hour();
+        t.set_real_hour(h);
+        t.set_day_hour(h);
+    }
     // Start the real media bridge only if Now playing is the active widget. It
     // replaces the sample track with the live system session, event-driven.
     if cfg.widgets && cfg.widget_kind == 1 {
@@ -373,8 +385,14 @@ fn local_hour() -> f32 {
 }
 
 fn update_sky(ui: &AppWindow, state: &Rc<RefCell<State>>) {
-    let s = sky::at(local_hour());
+    let hour = local_hour();
+    let s = sky::at(hour);
     let t = ui.global::<Theme>();
+    // Day arc clock: advance real-hour, and keep day-hour on it unless the user is scrubbing.
+    t.set_real_hour(hour);
+    if !t.get_day_scrubbing() {
+        t.set_day_hour(hour);
+    }
     t.set_sky_top(sky::color(s.top));
     t.set_sky_mid(sky::color(s.mid));
     t.set_sky_bottom(sky::color(s.bottom));
