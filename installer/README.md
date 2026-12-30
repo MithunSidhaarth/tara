@@ -74,8 +74,12 @@ Output: `target\installer\TaraSetup.exe`.
   startup shortcut (start-with-Windows OFF by default).
 - Silent **uninstall** removes the install dir, `tara.exe`, the licences, the Start-menu
   shortcut and the HKCU uninstall key — nothing left behind.
-- Ran with a separate AppId, shortcut names and throwaway dir, and a taskkill-free test
-  variant, so it never touched the installed Tara.
+- Replaces a running copy via the Windows **Restart Manager** (`CloseApplications=yes`,
+  `CloseApplicationsFilter=tara.exe`, `RestartApplications=no`) — only a process holding
+  this install dir's files is asked to close, gracefully, never force-killed. **No
+  `taskkill`.** Verified: with the CEO's installed Tara *and* Dev 1's debug Tara both
+  running from other paths, a test install+uninstall (separate AppId / dir) left both
+  processes alone.
 
 ## Still unverified / open items
 

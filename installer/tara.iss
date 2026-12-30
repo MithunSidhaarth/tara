@@ -48,7 +48,13 @@ UninstallDisplayName=Tara
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-CloseApplications=no
+; Replace a running copy safely via the Windows Restart Manager instead of taskkill:
+; only a process holding THIS install dir's files is asked to close, matched by name,
+; and it is asked to close gracefully, never force-killed. If Tara is still open, Inno
+; shows its normal "close the application" prompt. Covers both install and uninstall.
+CloseApplications=yes
+CloseApplicationsFilter=tara.exe
+RestartApplications=no
 
 [Tasks]
 ; OFF by default: the user opts in to starting Tara with Windows.
@@ -75,17 +81,5 @@ Name: "{userstartup}\Tara";  Filename: "{app}\tara.exe"; Tasks: startup
 [Run]
 Filename: "{app}\tara.exe"; Description: "Open Tara now"; Flags: nowait postinstall skipifsilent
 
-[UninstallRun]
-; Tara has no taskbar button; stop a running copy so uninstall can remove the exe.
-Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM tara.exe"; Flags: runhidden; RunOnceId: "StopTara"
-
-[Code]
-// Close any running copy (old or new) before replacing the exe.
-function PrepareToInstall(var NeedsRestart: Boolean): String;
-var
-  Code: Integer;
-begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM tara.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  Sleep(400);
-  Result := '';
-end;
+; No [UninstallRun]/[Code] taskkill: CloseApplications (above) lets the Restart Manager
+; close only the install-dir copy, so we never force-kill unrelated tara.exe processes.
