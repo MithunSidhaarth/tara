@@ -863,3 +863,235 @@ export component FocusDial inherits Rectangle {
         }
     }
 }
+
+// One split-flap card. Simplified port of w-countdown.html: a two-tone flap card
+// (split halves + hinge line) with the kit Digit roll inside. The mock's two-phase
+// scaleY fold + rattle needs a transform Slint lacks on these elements, so it is
+// deferred — same call as the Focus flick, flagged to Designer. d < 0 blanks to a dash.
+// ponytail: reuses Digit (tuned for an up-counter), so a counting-DOWN borrow can roll
+//           a digit the short way; cosmetic on a once-a-day borrow.
+component FlapDigit inherits Rectangle {
+    in property <int> d;              // 0..9, or < 0 for a blank dash
+    in property <length> fw: 44px;
+    in property <length> fh: 56px;
+    in property <bool> dim: false;
+    in property <color> fg: #ece5d4;
+    width: root.fw;
+    height: root.fh;
+    border-radius: 7px;
+    clip: true;
+    opacity: root.dim ? 0.35 : 1.0;
+    animate opacity { duration: 200ms; }
+    // top half (lighter) over bottom half (darker)
+    Rectangle { y: 0; width: 100%; height: parent.height / 2;
+        background: @linear-gradient(180deg, #2f2c29 0%, #2a2724 100%); }
+    Rectangle { y: parent.height / 2; width: 100%; height: parent.height / 2;
+        background: @linear-gradient(180deg, #24211e 0%, #1e1c1a 100%); }
+    if root.d >= 0: Digit {
+        d: root.d; cw: root.fw; ch: root.fh; fg: root.fg; weight: 800;
+    }
+    if root.d < 0: Text {
+        width: 100%; height: 100%; text: "–"; color: root.fg;
+        font-family: "Bricolage Grotesque 96pt ExtraBold"; font-weight: 800;
+        font-size: root.fh * 0.5;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    // hinge line + rim (over the digit)
+    Rectangle { y: parent.height / 2 - 0.5px; width: 100%; height: 1px; background: #0000008c; }
+    Rectangle { border-radius: 7px; border-width: 0.5px; border-color: #00000066; }
+}
+
+// Days group: 2 flaps, plus a hundreds flap only when days >= 100.
+component DayFlaps inherits HorizontalLayout {
+    in property <int> dh: -1;
+    in property <int> dt;
+    in property <int> du;
+    in property <length> fw: 44px;
+    in property <length> fh: 56px;
+    in property <color> fg: #ece5d4;
+    spacing: 4px;
+    if root.dh >= 0: FlapDigit { d: root.dh; fw: root.fw; fh: root.fh; fg: root.fg; }
+    FlapDigit { d: root.dt; fw: root.fw; fh: root.fh; fg: root.fg; }
+    FlapDigit { d: root.du; fw: root.fw; fh: root.fh; fg: root.fg; }
+}
+
+// A 2-flap pair (hours / minutes); dim when not counting.
+component PairFlaps inherits HorizontalLayout {
+    in property <int> hi;
+    in property <int> lo;
+    in property <bool> dim: false;
+    in property <length> fw: 44px;
+    in property <length> fh: 56px;
+    in property <color> fg: #ece5d4;
+    spacing: 4px;
+    FlapDigit { d: root.hi; dim: root.dim; fw: root.fw; fh: root.fh; fg: root.fg; }
+    FlapDigit { d: root.lo; dim: root.dim; fw: root.fw; fh: root.fh; fg: root.fg; }
+}
+
+// Countdown (widget 4). A split-flap board counting to a typed date. Rust computes
+// every digit and label (recomputed on the in-front timer, so it rests while hidden).
+// Edit opens a back face: a name field + a typed date (YYYY-MM-DD), validated in Rust.
+//
+// Simplifications vs w-countdown.html (flagged to Designer):
+//   • Flaps use the kit Digit roll, not the two-phase fold/rattle (see FlapDigit).
+//   • The edit face is a plain swap (no edge-on squash); the date is a text field
+//     (Slint has no native date picker). A bad date keeps the old one (Rust-validated).
+//   • L's per-day dot grid is deferred (needs a Rust-built model); L shows flaps +
+//     words + foot.
+export component Countdown inherits Rectangle {
+    in property <int> mode;        // 0 empty / 1 count / 2 today / 3 past
+    in property <int> dh;
+    in property <int> dt;
+    in property <int> du;
+    in property <int> ht;
+    in property <int> hu;
+    in property <int> mt;
+    in property <int> mu;
+    in property <bool> dim-hm;
+    in property <string> name;
+    in property <string> date-label;
+    in property <string> words;
+    in property <string> foot;
+    in property <string> unit;
+    in property <string> raw-name;
+    in property <string> raw-date;
+    in property <int> size: 1;
+    in property <bool> light: false;
+    in property <color> bk1: #34312c;
+    in property <color> bk2: #2a2824;
+    callback save(string, string);
+
+    property <color> fg: root.light ? #14161b : #ffffff;
+    property <color> fg2: root.light ? #14161bcc : #ffffffb8;
+    property <color> flapfg: root.light ? #14161b : #ece5d4;
+    property <bool> editing: false;
+    property <length> fw: root.size == 0 ? 30px : 44px;
+    property <length> fh: root.size == 0 ? 48px : 56px;
+
+    GlassPane { width: 100%; height: 100%; light: root.light; bk1: root.bk1; bk2: root.bk2; }
+
+    // ---- FRONT: S (tap opens editor) ----
+    if root.size == 0 && !root.editing: Rectangle {
+        x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
+        accessible-role: button;
+        accessible-label: "Edit countdown. " + root.name + ", " + root.unit;
+        accessible-action-default => { root.editing = true; }
+        VerticalLayout {
+            alignment: start; spacing: 6px;
+            Text { text: root.name; color: root.fg; font-size: 11px; overflow: elide; }
+            DayFlaps { dh: root.dh; dt: root.dt; du: root.du; fw: root.fw; fh: root.fh; fg: root.flapfg; }
+            Text { text: root.unit; color: root.fg2; font-size: 10.5px; overflow: elide; }
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { root.editing = true; } }
+    }
+
+    // ---- FRONT: M (text left, flaps + Edit right) ----
+    if root.size == 1 && !root.editing: HorizontalLayout {
+        x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: space-between;
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: root.date-label; color: root.fg; font-size: 11px; overflow: elide; }
+                Text { text: root.name; color: root.fg; font-size: 20px;
+                    font-family: "Bricolage Grotesque 96pt ExtraBold"; font-weight: 800; wrap: word-wrap; }
+            }
+            Text { text: root.words; color: root.fg2; font-size: 12px; overflow: elide; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 0;
+            alignment: space-between;
+            spacing: 10px;
+            HorizontalLayout {
+                alignment: end;
+                spacing: 12px;
+                VerticalLayout { spacing: 6px;
+                    DayFlaps { dh: root.dh; dt: root.dt; du: root.du; fw: root.fw; fh: root.fh; fg: root.flapfg; }
+                    Text { text: root.unit; color: root.fg2; font-size: 10.5px; horizontal-alignment: center; }
+                }
+                VerticalLayout { spacing: 6px;
+                    PairFlaps { hi: root.ht; lo: root.hu; dim: root.dim-hm; fw: root.fw; fh: root.fh; fg: root.flapfg; }
+                    Text { text: "hours"; color: root.fg2; font-size: 10.5px; horizontal-alignment: center; }
+                }
+            }
+            HorizontalLayout { alignment: end;
+                PillBtn { text: "Edit"; fg: root.fg; clicked => { root.editing = true; } }
+            }
+        }
+    }
+
+    // ---- FRONT: L (header, big flaps d+h+m, words, foot) ----
+    if root.size == 2 && !root.editing: VerticalLayout {
+        x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
+        spacing: 12px;
+        HorizontalLayout {
+            alignment: space-between;
+            Text { text: root.date-label; color: root.fg; font-size: 12px; vertical-alignment: center; }
+            PillBtn { text: "Edit"; fg: root.fg; clicked => { root.editing = true; } }
+        }
+        Text { text: root.name; color: root.fg; font-size: 22px;
+            font-family: "Bricolage Grotesque 96pt ExtraBold"; font-weight: 800; overflow: elide; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 16px;
+            VerticalLayout { spacing: 6px;
+                DayFlaps { dh: root.dh; dt: root.dt; du: root.du; fw: root.fw; fh: root.fh; fg: root.flapfg; }
+                Text { text: root.unit; color: root.fg2; font-size: 11px; horizontal-alignment: center; }
+            }
+            VerticalLayout { spacing: 6px;
+                PairFlaps { hi: root.ht; lo: root.hu; dim: root.dim-hm; fw: root.fw; fh: root.fh; fg: root.flapfg; }
+                Text { text: "hours"; color: root.fg2; font-size: 11px; horizontal-alignment: center; }
+            }
+            VerticalLayout { spacing: 6px;
+                PairFlaps { hi: root.mt; lo: root.mu; dim: root.dim-hm; fw: root.fw; fh: root.fh; fg: root.flapfg; }
+                Text { text: "min"; color: root.fg2; font-size: 11px; horizontal-alignment: center; }
+            }
+        }
+        Text { text: root.words; color: root.fg2; font-size: 13px; overflow: elide; }
+        Rectangle { vertical-stretch: 1; }
+        Text { text: root.foot; color: root.fg2; font-size: 12px; overflow: elide; }
+    }
+
+    // ---- BACK: edit face (name + typed date) ----
+    if root.editing: Rectangle {
+        x: 18px; y: 16px; width: parent.width - 36px; height: parent.height - 32px;
+        VerticalLayout {
+            alignment: start;
+            spacing: 8px;
+            Text { text: "Count down to"; color: root.fg2; font-size: 10.5px; }
+            Rectangle {
+                height: 30px; border-radius: 10px; background: root.fg.with-alpha(0.10);
+                border-width: 1px; border-color: root.fg.with-alpha(0.14);
+                nmIn := TextInput {
+                    x: 10px; width: parent.width - 20px; height: 100%; vertical-alignment: center;
+                    color: root.fg; font-size: 12px; single-line: true;
+                    // fresh binding on each open (this face is created only while editing)
+                    text: root.raw-name;
+                    accepted => { dtIn.focus(); }
+                }
+                Text { x: 10px; height: 100%; vertical-alignment: center; visible: nmIn.text == "";
+                    text: "What is it?"; color: root.fg2; font-size: 12px; }
+            }
+            Rectangle {
+                height: 30px; border-radius: 10px; background: root.fg.with-alpha(0.10);
+                border-width: 1px; border-color: root.fg.with-alpha(0.14);
+                dtIn := TextInput {
+                    x: 10px; width: parent.width - 20px; height: 100%; vertical-alignment: center;
+                    color: root.fg; font-size: 12px; single-line: true;
+                    text: root.raw-date;
+                    accepted => { root.save(nmIn.text, dtIn.text); root.editing = false; }
+                }
+                Text { x: 10px; height: 100%; vertical-alignment: center; visible: dtIn.text == "";
+                    text: "YYYY-MM-DD"; color: root.fg2; font-size: 12px; }
+            }
+            HorizontalLayout {
+                alignment: end; spacing: 8px;
+                PillBtn { text: "Back"; fg: root.fg; clicked => { root.editing = false; } }
+                PillBtn { text: "Done"; solid: true; fg: root.fg; inv: root.light ? #ffffff : #14161b;
+                    clicked => { root.save(nmIn.text, dtIn.text); root.editing = false; } }
+            }
+        }
+    }
+}

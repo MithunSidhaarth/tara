@@ -249,6 +249,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Sky: colours follow the clock (checked every minute), clouds drift (10 steps a second).
     update_sky(&ui, &state);
+    countdown_update(&ui, &state);
     {
         let weak = ui.as_weak();
         let state = state.clone();
@@ -272,6 +273,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let mut was_front = false;
         // 100ms sub-counter so the Now-playing position advances once a second.
         let mut np_sub = 0;
+        // Second sub-counter for the Countdown recompute (rest rule: only while in front).
+        let mut cd_sub = 0;
         let t = slint::Timer::default();
         t.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
             // ponytail: gate on IN_FRONT, not true occlusion. In desktop mode this
@@ -296,6 +299,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 if media::active() {
                     media::refresh(ui.as_weak());
                 }
+                // Countdown froze while hidden; correct it on reveal.
+                countdown_update(&ui, &state);
             }
             if th.get_bg() == 0 && th.get_motion() != 2 {
                 th.set_tick(th.get_tick() + 0.1);
@@ -334,6 +339,13 @@ fn main() -> Result<(), slint::PlatformError> {
                         th.set_focus_disp(rem / 60.0);
                     }
                 }
+            }
+            // Countdown: recompute once a second while in front (minutes/hours resolution,
+            // so a per-second pass is plenty; digits only roll when a value actually changes).
+            cd_sub += 1;
+            if cd_sub >= 10 {
+                cd_sub = 0;
+                countdown_update(&ui, &state);
             }
         });
         std::mem::forget(t);
@@ -461,6 +473,118 @@ fn pane_stops(bg: i32, hour: f32) -> (slint::Color, slint::Color) {
         }
     };
     (c(a), c(b))
+}
+
+/// "Wed 12 Feb 2026" for the countdown's date line.
+fn fmt_cd_date(d: chrono::NaiveDate) -> String {
+    format!("{}", d.format("%a %d %b %Y"))
+}
+
+/// The honest "in N days/weeks/months" line for a future date.
+fn cd_words(target: chrono::NaiveDate, today: chrono::NaiveDate) -> String {
+    let n = (target - today).num_days();
+    if n == 1 {
+        "Tomorrow".into()
+    } else if n < 14 {
+        format!("In {n} days")
+    } else if n < 60 {
+        if n % 7 == 0 {
+            format!("In {} weeks", n / 7)
+        } else {
+            format!("In about {} weeks", (n as f64 / 7.0).round() as i64)
+        }
+    } else if n < 730 {
+        format!("In about {} months", (n as f64 / 30.44).round() as i64)
+    } else {
+        format!("In about {} years", (n as f64 / 365.25).round() as i64)
+    }
+}
+
+/// Recompute the Countdown widget from the stored date. Called at startup, on save,
+/// and on the in-front gated timer (so it rests while hidden; recomputes on reveal).
+fn countdown_update(ui: &AppWindow, state: &Rc<RefCell<State>>) {
+    use chrono::{Local, NaiveDate};
+    let th = ui.global::<Theme>();
+    let (name, date_str) = {
+        let c = &state.borrow().cfg;
+        (c.countdown_name.clone(), c.countdown_date.clone())
+    };
+    th.set_cd_raw_name(SharedString::from(name.clone()));
+    th.set_cd_raw_date(SharedString::from(date_str.clone()));
+    th.set_cd_name(SharedString::from(if name.is_empty() {
+        "No date yet".to_string()
+    } else {
+        name
+    }));
+    let set_days = |d: i32| {
+        th.set_cd_dh(if d >= 100 { d / 100 } else { -1 });
+        th.set_cd_dt((d / 10) % 10);
+        th.set_cd_du(d % 10);
+    };
+    let Ok(target) = NaiveDate::parse_from_str(&date_str, "%Y-%m-%d") else {
+        th.set_cd_mode(0);
+        set_days(0);
+        th.set_cd_dh(-1);
+        th.set_cd_dt(-1);
+        th.set_cd_du(-1);
+        th.set_cd_ht(-1);
+        th.set_cd_hu(-1);
+        th.set_cd_mt(-1);
+        th.set_cd_mu(-1);
+        th.set_cd_date_label("Set a date".into());
+        th.set_cd_words("Pick a date to start".into());
+        th.set_cd_foot("Press Edit to pick a date".into());
+        th.set_cd_unit("".into());
+        th.set_cd_dim_hm(true);
+        return;
+    };
+    let now = Local::now();
+    let today = now.date_naive();
+    th.set_cd_date_label(SharedString::from(fmt_cd_date(target)));
+    if target > today {
+        let target_dt = target.and_hms_opt(0, 0, 0).unwrap();
+        let mins = (target_dt - now.naive_local()).num_minutes().max(0);
+        let days = (mins / (24 * 60)) as i32;
+        let hours = ((mins % (24 * 60)) / 60) as i32;
+        let m = (mins % 60) as i32;
+        th.set_cd_mode(1);
+        set_days(days.min(999));
+        th.set_cd_ht(hours / 10);
+        th.set_cd_hu(hours % 10);
+        th.set_cd_mt(m / 10);
+        th.set_cd_mu(m % 10);
+        th.set_cd_unit(SharedString::from(if days == 1 { "day" } else { "days" }));
+        th.set_cd_dim_hm(false);
+        th.set_cd_words(SharedString::from(cd_words(target, today)));
+        th.set_cd_foot("To midnight, local time".into());
+    } else if target == today {
+        th.set_cd_mode(2);
+        set_days(0);
+        th.set_cd_ht(0);
+        th.set_cd_hu(0);
+        th.set_cd_mt(0);
+        th.set_cd_mu(0);
+        th.set_cd_unit("today".into());
+        th.set_cd_dim_hm(true);
+        th.set_cd_words("It's today".into());
+        th.set_cd_foot("It's today".into());
+    } else {
+        let days = (today - target).num_days() as i32;
+        th.set_cd_mode(3);
+        set_days(days.min(999));
+        th.set_cd_ht(-1);
+        th.set_cd_hu(-1);
+        th.set_cd_mt(-1);
+        th.set_cd_mu(-1);
+        th.set_cd_unit("days ago".into());
+        th.set_cd_dim_hm(true);
+        th.set_cd_words(SharedString::from(if days == 1 {
+            "Yesterday".to_string()
+        } else {
+            format!("{days} days ago")
+        }));
+        th.set_cd_foot("This date has passed".into());
+    }
 }
 
 fn update_sky(ui: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -951,6 +1075,22 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         th.set_focus_remaining(m * 60);
         th.set_focus_disp(m as f32);
         th.set_focus_status("Ready".into());
+    });
+    on!(on_cd_save, |ui, st, name: SharedString, date: SharedString| {
+        // Typed target date: validate (chrono) before persisting. Empty = clear the date.
+        // An invalid non-empty date keeps the old one, so a typo never wipes a good date.
+        let date = date.trim().to_string();
+        let valid = date.is_empty()
+            || chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d").is_ok();
+        {
+            let mut s = st.borrow_mut();
+            s.cfg.countdown_name = name.trim().to_string();
+            if valid {
+                s.cfg.countdown_date = date;
+            }
+            s.cfg.save();
+        }
+        countdown_update(&ui, &st);
     });
     on!(on_np_toggle, |ui, st| {
         // Real session: let the OS flip the state; the event updates np-playing.

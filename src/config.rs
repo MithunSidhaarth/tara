@@ -49,6 +49,10 @@ pub struct Config {
     /// Now playing: blank the track title/artist (privacy on a shared screen).
     /// Only this preference is stored — the track data itself is never written.
     pub np_hide_titles: bool,
+    /// Countdown widget: what the user is counting to. Date is ISO "YYYY-MM-DD"
+    /// (empty = no date set).
+    pub countdown_name: String,
+    pub countdown_date: String,
 }
 
 impl Default for Config {
@@ -72,6 +76,8 @@ impl Default for Config {
             widget_size: 1,
             widget_kind: 0,
             np_hide_titles: false,
+            countdown_name: String::new(),
+            countdown_date: String::new(),
         }
     }
 }
