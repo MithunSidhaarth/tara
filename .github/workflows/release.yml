@@ -1,0 +1,83 @@
+# Publishes a Tara Windows release when a v* tag is pushed.
+# Builds tara.exe on Windows, then a separate tag-gated job publishes a GitHub
+# PRE-RELEASE (never "Latest") with tara.exe + SHA256SUMS.txt.
+# Everyday CI stays in build.yml; this file only handles tagged releases.
+name: Release
+
+on:
+  workflow_dispatch:   # manual build; publish still only happens on a v* tag
+  push:
+    tags: ["v*"]
+
+# Least privilege by default. Only the publish job below asks for write.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      # The release profile already strips symbols (strip = true in Cargo.toml),
+      # so the published exe ships without debug symbols.
+      - name: Build release
+        run: cargo build --release
+
+      # Stage both files at the workspace root so the artifact has a flat layout.
+      - name: Stage release files + checksum
+        shell: pwsh
+        run: |
+          Copy-Item target\release\tara.exe tara.exe
+          $h = (Get-FileHash tara.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  tara.exe" | Out-File -Encoding ascii -NoNewline SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tara-windows
+          path: |
+            tara.exe
+            SHA256SUMS.txt
+          if-no-files-found: error
+
+  # Runs only for v* tags: publishes the exe + its checksum as a GitHub prerelease.
+  release:
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tara-windows
+          path: out
+      - name: Publish prerelease
+        working-directory: out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ver="${TAG#v}"
+          cat > notes.md <<NOTES
+          Tara ${ver} — a frosted-glass app drawer for Windows.
+
+          **tara.exe** is a single, unsigned executable. Windows SmartScreen will
+          warn on first run ("Windows protected your PC") — choose **More info ▸
+          Run anyway**. Verify your download against \`SHA256SUMS.txt\`.
+
+          Built and tested on Windows 11; Windows 10 is intended but not verified.
+
+          Early preview — not yet widely tested on real machines.
+          NOTES
+          gh release create "$TAG" tara.exe SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --prerelease \
+            --title "Tara ${ver}" --notes-file notes.md

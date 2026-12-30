@@ -2,6 +2,7 @@
 name = "tara"
 version = "0.1.0"
 edition = "2021"
+authors = ["Mithun Sidhaarth A M"]
 description = "Tara — a frosted-glass app drawer that lives on your Windows desktop"
 license = "MIT"
 
