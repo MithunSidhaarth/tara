@@ -447,9 +447,14 @@ export component AppWindow inherits Window {
     property <length> sy: layout == 0 ? 52px : layout == 1 ? 36px : layout == 2 ? 64px : root.height - 36px - 214px + 20px;
     property <length> sw: layout == 0 ? 580px : layout == 1 ? 400px : layout == 2 ? 552px : 248px;
     property <length> sh: layout == 2 ? 64px : layout == 1 ? 50px : layout == 3 ? 44px : 52px;
-    // widget host size (small 1x1 / medium 2x1 / large 2x2)
-    property <length> widget-w: widget-size == 0 ? 132px : 272px;
-    property <length> widget-h: widget-size == 0 ? 132px : widget-size == 1 ? 132px : 272px;
+    // widget host size (roundtable 2026-12-30): small 132x132, medium 392x168,
+    // large 392x360.
+    property <length> widget-w: widget-size == 0 ? 132px : 392px;
+    property <length> widget-h: widget-size == 0 ? 132px : widget-size == 1 ? 168px : 360px;
+    // Reserved right-hand rail in Library when widgets are on: the app grid
+    // shrinks by this so a large widget can never overlap the groups (caveat 2).
+    // Zero when off, so a clean install's layout is unchanged.
+    property <length> widget-region-w: widgets-on ? widget-w + 48px : 0px;
     // centre of the star glyph inside the search bar (the welcome star docks here)
     property <length> star-cx: sx + 18px + 10px;
     property <length> star-cy: sy + sh / 2;
@@ -607,8 +612,9 @@ export component AppWindow inherits Window {
         Rectangle { background: #05060d; opacity: Theme.overlay && Theme.bg != 2 ? 0.35 : 0; }
 
         // ---------------- Library ----------------
-        property <length> lib-w: min(1080px, root.width - 200px);
-        property <length> lib-x: (root.width - lib-w) / 2;
+        // grid lives in the space left of the reserved widget rail (region = 0 off)
+        property <length> lib-w: min(1080px, root.width - 200px - root.widget-region-w);
+        property <length> lib-x: ((root.width - root.widget-region-w) - lib-w) / 2;
         property <length> tile-w: (lib-w - 72px) / 4;
         property <int> lib-rows: ceil(root.lib-groups.length / 4);
         // rows spread to fit the screen, never closer than the tile plus its label
@@ -688,9 +694,10 @@ export component AppWindow inherits Window {
         // ---------------- widget host ----------------
         // Shown only where there's room (Library + Shelves); Monolith/Ribbon have
         // none, so the host is simply absent there. Off by default (widgets-on).
-        // Shelves: the free centre gap between the two columns. Assumes a wide-ish
-        // window (~1150px+); narrower windows would need the columns to narrow —
-        // left to the layout owner. Flagged for a visual pass.
+        // Shelves: the free centre gap between the two 400px columns. With the
+        // 392px medium/large tile this needs a window ~1264px+ to clear both
+        // columns (fine at the 1366 default); narrower windows should fall back to
+        // a one-line pill — see docs/widget-host-plan.md.
         if root.widgets-on: Reveal {
             x: (root.width - root.widget-w) / 2;
             y: 104px;
@@ -703,12 +710,12 @@ export component AppWindow inherits Window {
                 launch(a, x, y, s) => { root.start-launch(a, x, y, s); }
             }
         }
-        // Library: the free area under the groups (bottom-centre). A large widget
-        // can overlap a tall (2-row+) grid — flagged; the layout owner should
-        // reserve space properly rather than bottom-anchor.
+        // Library: a reserved right-hand rail. The grid shrank by widget-region-w,
+        // so the rail is free space the groups never enter — large size can no
+        // longer overlap the grid (caveat 2 fixed). Top-aligned with the grid.
         if root.widgets-on: Reveal {
-            x: (root.width - root.widget-w) / 2;
-            y: root.height - root.widget-h - 116px;
+            x: root.width - root.widget-w - 24px;
+            y: 150px;
             width: root.widget-w; height: root.widget-h;
             shown: root.idle && root.layout == 0;
             order: 6;
