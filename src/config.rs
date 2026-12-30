@@ -130,6 +130,12 @@ impl Default for Config {
 }
 
 fn path() -> PathBuf {
+    // Throwaway/scratch override: run against a disposable dir without touching the
+    // real profile. When set, this is the ONLY place Tara writes (config.json, its
+    // .tmp and a .bad.json on corruption); everything else Tara does is read-only.
+    if let Some(dir) = std::env::var_os("TARA_CONFIG_DIR") {
+        return PathBuf::from(dir).join("config.json");
+    }
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
