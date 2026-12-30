@@ -381,8 +381,8 @@ export component NowPlaying inherits Rectangle {
     callback skip-prev();
     callback seek(float);
     property <color> fg: root.light ? #14161b : #ffffff;
-    // fg2 = muted label: ink .8 on light, white .72 on dark (contrast fix).
-    property <color> fg2: root.light ? #14161bcc : #ffffffb8;
+    // fg2 = muted label: ink .8 on light, white .8 on dark (contrast fix; see src/contrast.rs).
+    property <color> fg2: root.light ? #14161bcc : #ffffffcc;
     property <float> frac: root.track.duration > 0 ? root.pos / root.track.duration : 0;
 
     GlassPane {
@@ -506,8 +506,17 @@ export component DayArc inherits Rectangle {
     callback scrub(float);             // set the scrub hour (turns scrubbing on)
     callback scrub-end();              // release -> spring back to now
 
+    // a11y: the card is a slider over the 24-hour day (keyboard via the FocusScope below).
+    accessible-role: slider;
+    accessible-label: "Time of day";
+    accessible-value: round(root.h);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 24;
+    accessible-action-increment => { root.scrub(min(24, root.h + 0.5)); }
+    accessible-action-decrement => { root.scrub(max(0, root.h - 0.5)); }
+
     property <color> fg: root.light ? #14161b : #ffffff;
-    property <color> fg2: root.light ? #14161bcc : #ffffffb8;
+    property <color> fg2: root.light ? #14161bcc : #ffffffcc;
 
     // Direct while scrubbing, spring-back (no overshoot) on release / clock tick.
     property <float> h: root.hour;
@@ -733,8 +742,17 @@ export component FocusDial inherits Rectangle {
     callback toggle();
     callback reset();
 
+    // a11y: the dial is a 0–60 minute slider (keyboard via the FocusScope below).
+    accessible-role: slider;
+    accessible-label: "Focus minutes";
+    accessible-value: round(root.m);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 60;
+    accessible-action-increment => { root.set-minutes(min(60, round(root.m) + 1)); }
+    accessible-action-decrement => { root.set-minutes(max(0, round(root.m) - 1)); }
+
     property <color> fg: root.light ? #14161b : #ffffff;
-    property <color> fg2: root.light ? #14161bcc : #ffffffb8;
+    property <color> fg2: root.light ? #14161bcc : #ffffffcc;
     property <color> acc: #ff3d12;
     property <color> cap: root.light ? #e4ddcc : #2a2724;
     property <color> capfg: root.light ? #14161b : #ece5d4;
@@ -1022,7 +1040,7 @@ export component Countdown inherits Rectangle {
     callback save(string, string);
 
     property <color> fg: root.light ? #14161b : #ffffff;
-    property <color> fg2: root.light ? #14161bcc : #ffffffb8;
+    property <color> fg2: root.light ? #14161bcc : #ffffffcc;
     property <color> flapfg: root.light ? #14161b : #ece5d4;
     property <bool> editing: false;
     property <length> fw: root.size == 0 ? 30px : 44px;
@@ -1193,7 +1211,7 @@ export component MonthGlance inherits Rectangle {
 
     // Grid text follows the GLASS treatment (not the bone ticket).
     property <color> fg: root.light ? #14161b : #ffffff;
-    property <color> fg2: root.light ? #14161bcc : #ffffffb8;
+    property <color> fg2: root.light ? #14161bcc : #ffffffcc;
     property <color> inv: root.light ? #ffffff : #14161b;
     // The ticket is an opaque bone card with ink text in both treatments.
     property <color> paper: #ece5d4;
@@ -1396,7 +1414,7 @@ export component Clock inherits Rectangle {
     callback remove();
 
     property <color> fg: root.light ? #14161b : #ffffff;
-    property <color> fg2: root.light ? #14161bcc : #ffffffb8;
+    property <color> fg2: root.light ? #14161bcc : #ffffffcc;
     property <bool> editing: false;
 
     GlassPane { width: 100%; height: 100%; light: root.light; bk1: root.bk1; bk2: root.bk2; }
@@ -1529,6 +1547,9 @@ component SysHero inherits VerticalLayout {
     in property <color> fg;
     in property <color> fg2;
     spacing: 8px;
+    // a11y: read the whole fact as one gauge ("Battery, 64%, Charging"), not loose runs.
+    accessible-role: text;
+    accessible-label: root.cell.title + ", " + root.cell.big + root.cell.unit + ", " + root.cell.sub;
     HorizontalLayout {
         height: 14px;
         Text { text: root.cell.title; color: root.fg; font-size: 10.5px; horizontal-stretch: 1; overflow: elide; }
@@ -1562,7 +1583,7 @@ export component SystemGlance inherits Rectangle {
     in property <color> bk1: #34312c;
     in property <color> bk2: #2a2824;
     property <color> fg: root.light ? #14161b : #ffffff;
-    property <color> fg2: root.light ? #14161bcc : #ffffffb8;
+    property <color> fg2: root.light ? #14161bcc : #ffffffcc;
 
     GlassPane { width: 100%; height: 100%; light: root.light; bk1: root.bk1; bk2: root.bk2; }
 
@@ -1591,6 +1612,8 @@ export component SystemGlance inherits Rectangle {
             Text { text: root.hero0.kind == 0 ? "Drives" : "Other drives"; color: root.fg2; font-size: 10.5px; }
             for d in root.list: VerticalLayout {
                 spacing: 4px;
+                accessible-role: text;
+                accessible-label: d.title + ", " + d.sub;
                 HorizontalLayout {
                     Text { text: d.title; color: root.fg; font-size: 12px; horizontal-stretch: 1; overflow: elide; }
                     Text { text: d.sub; color: root.fg2; font-size: 12px; }

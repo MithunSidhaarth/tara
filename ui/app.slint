@@ -10,7 +10,7 @@ import "fonts/Outfit-400.ttf";
 import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, WidgetMotion } from "widgets.slint";
 export { WidgetMotion }
 
-// One widget in the host stack. kind = 0..5 (Rust maps the stored name), size 0/1/2.
+// One widget in the host stack. kind = 0..7 (Rust maps the stored name), size 0/1/2.
 struct WidgetTile {
     kind: int,
     size: int,
@@ -155,11 +155,15 @@ export global Theme {
     out property <duration> d: motion == 2 ? 0ms : motion == 1 ? 280ms : 560ms;
     out property <duration> st: motion == 2 ? 0ms : motion == 1 ? 12ms : 32ms;
     out property <brush> text: #ffffff;
-    out property <brush> muted: #ffffffbf;
+    out property <brush> muted: #ffffffcc; // white .80 (kit.css 2026-12-31; raised from .72 for real-blur panes)
 }
 
 // A pane of frosted glass: draws the matching patch of the pre-blurred wallpaper
 // behind itself, then a light gradient, a bright top edge and a hairline rim.
+// v1 decision (2026-12-31): widgets ship BAKED panes (GlassPane), not this real-blur
+// surface — baked keeps animated panes cheap and sidesteps the Dark real-blur AA
+// failure on bright wallpapers. later mode: a real-blur widget pane needs tint ≈ .75
+// or a scrim to pass AA. This Frost stays the shell's own surface (shell-owned).
 component Frost inherits Rectangle {
     in property <length> radius: 28px;
     in property <bool> hot: false;
@@ -624,7 +628,7 @@ export component AppWindow inherits Window {
     // geometry below. One instance per kind (v1).
     in-out property <bool> widgets-on: false;
     in-out property <[WidgetTile]> widgets-list: [];
-    // per-kind size (index = kind 0..5), -1 = that widget is off. Drives the picker.
+    // per-kind size (index = kind 0..7), -1 = that widget is off. Drives the picker.
     in-out property <[int]> widget-kind-size: [-1, -1, -1, -1, -1, -1, -1, -1];
     // true when even a small widget wouldn't fit — the picker disables further toggles.
     in-out property <bool> widgets-full: false;

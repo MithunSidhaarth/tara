@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// The widget kinds, indexed the same way the UI dispatches them (0..5).
+/// The widget kinds, indexed the same way the UI dispatches them (0..7).
 pub const WIDGET_KINDS: [&str; 8] = [
     "most_used",
     "now_playing",
@@ -17,7 +17,7 @@ pub const WIDGET_KINDS: [&str; 8] = [
     "system",
 ];
 
-/// kind index (0..5) -> stored name. Out-of-range falls back to "most_used".
+/// kind index (0..7) -> stored name. Out-of-range falls back to "most_used".
 pub fn widget_kind_name(i: i32) -> String {
     WIDGET_KINDS
         .get(i.max(0) as usize)
@@ -26,7 +26,7 @@ pub fn widget_kind_name(i: i32) -> String {
         .to_string()
 }
 
-/// stored name -> kind index (0..5). Unknown falls back to 0.
+/// stored name -> kind index (0..7). Unknown falls back to 0.
 pub fn widget_kind_index(name: &str) -> i32 {
     WIDGET_KINDS.iter().position(|k| *k == name).unwrap_or(0) as i32
 }

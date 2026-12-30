@@ -1,9 +1,18 @@
 //! Baked glass-pane stops + a WCAG contrast guard, so retuning the phase colours
-//! can never silently drop the muted fg2 text below 4.5:1. The light (bone-paper)
-//! pane is baked straight into GlassPane in widgets.slint and needs no table here;
-//! these are the dark, wallpaper-independent stops the host picks per phase.
+//! can never silently drop the muted fg2 text below 4.5:1.
 //!
-//! Values: Designer's final table (docs/upgrade/design/tara/v3/kit.css, 2026-12-31).
+//! BAKED ONLY (v1 decision, 2026-12-31): Tara ships baked glass panes for every
+//! widget — no real backdrop-blur mode is exposed to users. So a pane's background
+//! IS these stops (wallpaper-independent), not a composite of live content behind
+//! it. That means contrast is fully determined by the baked stops + the muted text
+//! alpha, with no blur term to model. A later real-blur mode on bright wallpapers
+//! would need tint ≈ .75 or a scrim to pass AA — out of scope here until it exists.
+//!
+//! Dark stops are the per-phase table below (the host picks one by hour). The light
+//! (bone-paper) gradient is baked into GlassPane in widgets.slint; its two stops are
+//! mirrored here only so the test can guard them too.
+//!
+//! Values: Designer's final kit (docs/upgrade/design/tara/v3/kit.css, 2026-12-31).
 
 /// (top/lighter stop, bottom stop) per phase, 0xRRGGBB. `pane_stops()` in main.rs
 /// maps bg/hour to one of these.
@@ -14,8 +23,14 @@ pub const PANE_NIGHT: (u32, u32) = (0x223040, 0x18222f);
 /// Wallpaper / live desktop ("busy"): a neutral dark that stays legible over any image.
 pub const PANE_BUSY: (u32, u32) = (0x34312c, 0x2a2824);
 
-/// The muted fg2 label is white at this alpha on the dark pane (ink @ .8 on light).
-const FG2_DARK_ALPHA: f64 = 0.72;
+/// Light (bone-paper) pane gradient, baked into GlassPane: (top lighter, bottom darker).
+pub const PANE_LIGHT: (u32, u32) = (0xf4efe3, 0xe8e1d0);
+
+/// The muted fg2 label: white @ .80 on dark, ink @ .80 on light (kit.css 2026-12-31).
+const FG2_DARK_ALPHA: f64 = 0.80;
+const FG2_LIGHT_ALPHA: f64 = 0.80;
+/// Light ink colour for muted text on the bone-paper pane.
+const INK: u32 = 0x14161b;
 /// The specular highlight peak over the pane (Designer: .10 dark, .16 light).
 const SPECULAR_DARK_ALPHA: f64 = 0.10;
 
@@ -67,12 +82,22 @@ pub fn fg2_contrast_dark(bk1: u32) -> f64 {
     contrast(fg2, peak)
 }
 
+/// Worst-case contrast of the muted fg2 ink over the light bone-paper pane whose
+/// darker (bottom) stop is `bk2`. The specular is white, which only *lightens* the
+/// backdrop and so *raises* dark-ink contrast — the worst case is the darkest pane
+/// pixel (the bottom stop) with no specular.
+pub fn fg2_contrast_light(bk2: u32) -> f64 {
+    let bg = rgb(bk2);
+    let fg2 = over(bg, rgb(INK), FG2_LIGHT_ALPHA);
+    contrast(fg2, bg)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// Every dark phase keeps the muted fg2 label at the AA body minimum (4.5:1),
-    /// specular peak included. Designer measured the worst (dawn) at ~4.87:1.
+    /// specular peak included. At white @ .80 the worst (dawn) clears ~5.3:1.
     #[test]
     fn every_pane_phase_keeps_fg2_readable() {
         for (name, (bk1, _bk2)) in [
@@ -85,6 +110,14 @@ mod tests {
             let c = fg2_contrast_dark(bk1);
             assert!(c >= 4.5, "{name} fg2 contrast {c:.2} is below 4.5:1");
         }
+    }
+
+    /// The light bone-paper pane keeps muted ink readable too (L1). Ink @ .80 on the
+    /// darker stop clears ~8:1 — well past 4.5.
+    #[test]
+    fn light_pane_keeps_fg2_readable() {
+        let c = fg2_contrast_light(PANE_LIGHT.1);
+        assert!(c >= 4.5, "light fg2 contrast {c:.2} is below 4.5:1");
     }
 
     #[test]
