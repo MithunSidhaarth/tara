@@ -31,7 +31,10 @@ brief; harmless, carried over from the existing script.
 2. `LICENSE` must exist at the repo root (this branch adds it; Dev 1's
    `dev1/tara-foundation` also carries the same MIT text). `origin/main` does
    **not** have it yet.
-3. Install Inno Setup 6 (`ISCC.exe`). Not downloaded here — install manually.
+3. Install **Inno Setup 6.3 or newer** (`ISCC.exe`) — `x64compatible` needs 6.3+;
+   on 6.0–6.2 change the two `Architectures*` lines in `tara.iss` to `x64`. `winget`
+   can fetch it (`winget install JRSoftware.InnoSetup`); a `winget download` only
+   fetches the installer, which you still run to get `iscc.exe`.
 
 ## Build
 
@@ -75,10 +78,13 @@ Output: `target\installer\TaraSetup.exe`.
    fonts with `import "fonts/Geist-400.ttf";` (and the other TTFs). Slint's
    `slint_build::compile` turns each `import "*.ttf"` into bytes compiled into
    `tara.exe`; nothing in `src/` loads a font at runtime (no `register_font*`, no
-   `include_bytes`, no `ui/fonts` path). So the installer ships **no font files** —
-   correct. Note: `main` commits no `ui/fonts/LICENSE-*.txt`; if a shipped font's
-   licence must travel with the binary, that's a repo item for the app, not the
-   installer.
+   `include_bytes`, no `ui/fonts` path). So the installer ships **no `.ttf` files** —
+   correct. But OFL 1.1 still requires each font's licence to travel with the product,
+   so this branch adds `ui/fonts/OFL-Geist.txt` and `OFL-Outfit.txt` (from the Google
+   Fonts canonical mirror) and the installer copies `ui\fonts\OFL-*.txt` to
+   `{app}\licenses` (Reviewer **H1**). **Dev 1 owns `ui/`** and is finalizing the type
+   system — they keep this OFL set in sync and also surface it in an About/Licences
+   screen.
 5. **Reconcile with the existing script** — `origin/widgets-installer` already has
    an `installer/tara.iss`. See the comparison below; the CEO picks which lands.
 
@@ -93,10 +99,10 @@ Both target `target\release\tara.exe`, output `TaraSetup.exe`, and share the sam
 | MIT license page | none | `LicenseFile=..\LICENSE` | **spike** — brief requires it |
 | Start with Windows | task **checked** by default | task `Flags: unchecked` (**OFF**) | **spike** — brief says OFF |
 | Publisher name | `MithunSidhaarth` | `Mithun Sidhaarth A M` | **spike** — matches LICENSE |
-| Font `LICENSE-*.txt` | copies `ui\fonts\LICENSE-*.txt` to `{app}\licenses` | none (fonts embedded; `main` has no such files) | **depends on final font set** — see item 4 |
+| Font OFL licences | copies `ui\fonts\LICENSE-*.txt` to `{app}\licenses` | copies `ui\fonts\OFL-*.txt` (Geist + Outfit added) to `{app}\licenses` | **both ship them** — keep in sync with the final font set |
 | AppId, per-user dirs, Start-menu icon, optional desktop icon (off), taskkill on install/uninstall, `PrepareToInstall` | — | — | identical in both |
 
-Net: keep this spike's script. The only thing worth porting back from the other
-one is the font-`LICENSE-*.txt` copy — **but only once the final font set and its
-licence files are settled in the repo** (the `widgets-installer` fonts had licence
-txts; `main`'s Geist/Outfit don't).
+Net: keep this spike's script. Both now ship font OFL licences; the open piece is
+keeping the OFL set in step with the Designer's final type system (Dev 1 owns `ui/`).
+Retire `origin/widgets-installer`'s script in favour of this one once the font set is
+final (Reviewer **L2**); they share an `AppId`, so only one can ship.

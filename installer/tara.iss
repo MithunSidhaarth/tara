@@ -34,6 +34,8 @@ DisableProgramGroupPage=yes
 ; --- MIT license page (shown during install) ---
 LicenseFile=..\LICENSE
 
+; 'x64compatible' (native x64 + ARM64 able to run x64) needs Inno Setup 6.3 or newer.
+; On Inno 6.0-6.2, change both lines below to 'x64' (that drops ARM64-on-x64 support).
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
@@ -59,9 +61,11 @@ Type: files; Name: "{userstartup}\Tara.lnk"
 
 [Files]
 Source: "..\target\release\tara.exe"; DestDir: "{app}"; Flags: ignoreversion
-; NOTE: fonts under ui\fonts appear to be compiled into tara.exe by Slint's build.rs.
-;       If a build proves they load from disk at runtime, add them here and ship their
-;       LICENSE-*.txt. Left out of this spike on purpose — see README.md, item 4.
+; Fonts are embedded into tara.exe (app.slint imports the TTFs; Slint embeds them),
+; so no .ttf ships. But OFL 1.1 still requires each font's licence to travel with the
+; product, so the OFL texts install to {app}\licenses (Reviewer H1). Dev 1 keeps the
+; set under ui\fonts\ in sync with the final type system and also shows them in-app.
+Source: "..\ui\fonts\OFL-*.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Tara"; Filename: "{app}\tara.exe"
