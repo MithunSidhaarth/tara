@@ -44,6 +44,8 @@ pub struct Config {
     pub widgets: bool,
     /// Widget size: 0 small (1x1), 1 medium (2x1), 2 large (2x2).
     pub widget_size: i32,
+    /// Which widget is shown: 0 Most used, 1 Now playing.
+    pub widget_kind: i32,
 }
 
 impl Default for Config {
@@ -65,6 +67,7 @@ impl Default for Config {
             group_order: Vec::new(),
             widgets: false,
             widget_size: 1,
+            widget_kind: 0,
         }
     }
 }

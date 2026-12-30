@@ -37,6 +37,44 @@ struct State {
     welcome_waiting: bool,
     cz_query: String,
     area_w: u32,
+    /// index into the Now-playing sample tracks (until GSMTC lands)
+    np_i: usize,
+}
+
+/// Sample tracks for the Now-playing widget, shown until the real Windows media
+/// session (GSMTC) is wired. Labelled "Sample" in the artist line.
+fn np_sample_tracks() -> Vec<NpTrack> {
+    use slint::Color;
+    let c = |r, g, b| Color::from_rgb_u8(r, g, b);
+    vec![
+        NpTrack {
+            title: "Blue Hour".into(),
+            artist: "Nila Reddy · Sample".into(),
+            duration: 214,
+            c1: c(0x24, 0x34, 0x4f),
+            c2: c(0xe9, 0xa8, 0x74),
+            c3: c(0xf3, 0xd8, 0xa6),
+            label: c(0xff, 0x3d, 0x12),
+        },
+        NpTrack {
+            title: "Tide Table".into(),
+            artist: "Kavya Rao · Sample".into(),
+            duration: 187,
+            c1: c(0x2b, 0x6f, 0x8f),
+            c2: c(0xd9, 0x54, 0x1e),
+            c3: c(0xe9, 0xdf, 0xc4),
+            label: c(0xe9, 0xdf, 0xc4),
+        },
+        NpTrack {
+            title: "Last Tram".into(),
+            artist: "Arjun Menon · Sample".into(),
+            duration: 243,
+            c1: c(0x1b, 0x1d, 0x22),
+            c2: c(0xff, 0x3d, 0x12),
+            c3: c(0xec, 0xe5, 0xd4),
+            label: c(0xec, 0xe5, 0xd4),
+        },
+    ]
 }
 
 static HWND: AtomicIsize = AtomicIsize::new(0);
@@ -90,6 +128,9 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_focus_mode(cfg.focus);
     ui.set_widgets_on(cfg.widgets);
     ui.set_widget_size(cfg.widget_size);
+    ui.set_widget_kind(cfg.widget_kind);
+    ui.set_np_track(np_sample_tracks()[0].clone());
+    ui.set_np_pos(0);
     ui.set_status("Finding your apps…".into());
     ui.window().set_position(slint::PhysicalPosition::new(area.0, area.1));
     ui.window().set_size(slint::PhysicalSize::new(area.2, area.3));
@@ -101,6 +142,7 @@ fn main() -> Result<(), slint::PlatformError> {
         welcome_waiting: false,
         cz_query: String::new(),
         area_w: area.2,
+        np_i: 0,
     }));
 
     // Wallpaper frost, prepared once off the UI thread (used by the Wallpaper background).
@@ -193,6 +235,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = state.clone();
         // Tracks the front/behind edge so we repaint once on reveal, not forever.
         let mut was_front = false;
+        // 100ms sub-counter so the Now-playing position advances once a second.
+        let mut np_sub = 0;
         let t = slint::Timer::default();
         t.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
             // ponytail: gate on IN_FRONT, not true occlusion. In desktop mode this
@@ -216,6 +260,20 @@ fn main() -> Result<(), slint::PlatformError> {
             if th.get_bg() == 0 && th.get_motion() != 2 {
                 th.set_tick(th.get_tick() + 0.1);
             }
+            // Now-playing record: advance the spin + position only while playing
+            // (and in front — guaranteed here). No separate timer; honours M2.
+            if th.get_np_playing() {
+                if th.get_motion() != 2 {
+                    th.set_spin((th.get_spin() + 20.0).rem_euclid(360.0));
+                }
+                np_sub += 1;
+                if np_sub >= 10 {
+                    np_sub = 0;
+                    let dur = ui.get_np_track().duration;
+                    let next = ui.get_np_pos() + 1;
+                    ui.set_np_pos(if dur > 0 && next >= dur { 0 } else { next });
+                }
+            }
         });
         std::mem::forget(t);
     }
@@ -234,6 +292,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
                 if overlay {
                     IN_FRONT.store(true, Ordering::SeqCst);
+                    ui.global::<Theme>().set_front(true);
                     platform::bring_front(h);
                 }
             }
@@ -279,6 +338,7 @@ fn toggle_front(ui: AppWindow) {
         go_back(&ui);
     } else {
         IN_FRONT.store(true, Ordering::SeqCst);
+        ui.global::<Theme>().set_front(true);
         if overlay {
             let _ = ui.show();
         }
@@ -289,6 +349,7 @@ fn toggle_front(ui: AppWindow) {
 
 fn go_back(ui: &AppWindow) {
     IN_FRONT.store(false, Ordering::SeqCst);
+    ui.global::<Theme>().set_front(false);
     if ui.global::<Theme>().get_overlay() {
         let _ = ui.hide();
     } else {
@@ -638,6 +699,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     macro_rules! on {
         ($setter:ident, |$ui:ident, $st:ident $(, $arg:ident : $ty:ty)*| $body:block) => {{
             let weak = ui.as_weak();
+            #[allow(unused_variables)]
             let $st = state.clone();
             ui.$setter(move |$($arg),*| {
                 #[allow(unused_variables)]
@@ -715,6 +777,45 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         st.borrow_mut().cfg.widget_size = v;
         ui.set_widget_size(v);
         st.borrow().cfg.save();
+    });
+    on!(on_set_widget_kind, |ui, st, v: i32| {
+        st.borrow_mut().cfg.widget_kind = v;
+        ui.set_widget_kind(v);
+        st.borrow().cfg.save();
+    });
+    on!(on_np_toggle, |ui, st| {
+        let th = ui.global::<Theme>();
+        th.set_np_playing(!th.get_np_playing());
+    });
+    on!(on_np_next, |ui, st| {
+        let tracks = np_sample_tracks();
+        let i = {
+            let mut s = st.borrow_mut();
+            s.np_i = (s.np_i + 1) % tracks.len();
+            s.np_i
+        };
+        ui.set_np_track(tracks[i].clone());
+        ui.set_np_pos(0);
+    });
+    on!(on_np_prev, |ui, st| {
+        // within the first ~4s, "previous" restarts the track; otherwise go back one
+        if ui.get_np_pos() > 4 {
+            ui.set_np_pos(0);
+            return;
+        }
+        let tracks = np_sample_tracks();
+        let i = {
+            let mut s = st.borrow_mut();
+            s.np_i = (s.np_i + tracks.len() - 1) % tracks.len();
+            s.np_i
+        };
+        ui.set_np_track(tracks[i].clone());
+        ui.set_np_pos(0);
+    });
+    on!(on_np_seek, |ui, st, f: f32| {
+        let dur = ui.get_np_track().duration;
+        let p = (f.clamp(0.0, 1.0) * dur as f32).round() as i32;
+        ui.set_np_pos(p);
     });
     on!(on_replay, |ui, st| {
         let was = st.borrow().cfg.welcome;

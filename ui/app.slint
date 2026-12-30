@@ -7,6 +7,7 @@ import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
 import "fonts/Outfit-300.ttf";
 import "fonts/Outfit-400.ttf";
+import { NowPlaying, NpTrack } from "widgets.slint";
 
 export struct AppItem {
     name: string,
@@ -60,6 +61,12 @@ export global Theme {
     in property <bool> overlay: false;
     in-out property <int> motion: 0;
     in-out property <int> icon-style: 0;
+    // widget host: front = IN_FRONT mirror (pauses widget loops when behind);
+    // spin = Rust-driven record angle (advances only while np-playing + in front);
+    // np-playing = is the Now-playing sample playing.
+    in-out property <bool> front: false;
+    in-out property <float> spin: 0;
+    in-out property <bool> np-playing: false;
     out property <duration> d: motion == 2 ? 0ms : motion == 1 ? 280ms : 560ms;
     out property <duration> st: motion == 2 ? 0ms : motion == 1 ? 12ms : 32ms;
     out property <brush> text: #ffffff;
@@ -385,6 +392,12 @@ export component AppWindow inherits Window {
     // Widget host (off by default). widget-size: 0 small, 1 medium, 2 large.
     in-out property <bool> widgets-on: false;
     in-out property <int> widget-size: 1;
+    // which widget is shown: 0 Most used, 1 Now playing.
+    in-out property <int> widget-kind: 0;
+    // Now playing (sample data until GSMTC lands).
+    in property <NpTrack> np-track;
+    in-out property <int> np-pos: 0;
+    in property <bool> np-hide-titles: false;
 
     callback query-edited(string);
     callback launch(int);
@@ -400,6 +413,11 @@ export component AppWindow inherits Window {
     callback set-focus(bool);
     callback set-widgets(bool);
     callback set-widget-size(int);
+    callback set-widget-kind(int);
+    callback np-toggle();
+    callback np-next();
+    callback np-prev();
+    callback np-seek(float);
     callback cz-search(string);
     callback group-rename(int, string);
     callback group-new();
@@ -704,10 +722,19 @@ export component AppWindow inherits Window {
             width: root.widget-w; height: root.widget-h;
             shown: root.idle && root.layout == 1;
             order: 2;
-            MostUsedWidget {
+            if root.widget-kind == 0: MostUsedWidget {
                 width: parent.width; height: parent.height;
                 apps: root.for-you; size: root.widget-size;
                 launch(a, x, y, s) => { root.start-launch(a, x, y, s); }
+            }
+            if root.widget-kind == 1: NowPlaying {
+                width: parent.width; height: parent.height;
+                track: root.np-track; pos: root.np-pos; playing: Theme.np-playing;
+                size: root.widget-size; hide-titles: root.np-hide-titles; spin: Theme.spin;
+                toggle-play => { root.np-toggle(); }
+                skip-next => { root.np-next(); }
+                skip-prev => { root.np-prev(); }
+                seek(f) => { root.np-seek(f); }
             }
         }
         // Library: a reserved right-hand rail. The grid shrank by widget-region-w,
@@ -719,10 +746,19 @@ export component AppWindow inherits Window {
             width: root.widget-w; height: root.widget-h;
             shown: root.idle && root.layout == 0;
             order: 6;
-            MostUsedWidget {
+            if root.widget-kind == 0: MostUsedWidget {
                 width: parent.width; height: parent.height;
                 apps: root.for-you; size: root.widget-size;
                 launch(a, x, y, s) => { root.start-launch(a, x, y, s); }
+            }
+            if root.widget-kind == 1: NowPlaying {
+                width: parent.width; height: parent.height;
+                track: root.np-track; pos: root.np-pos; playing: Theme.np-playing;
+                size: root.widget-size; hide-titles: root.np-hide-titles; spin: Theme.spin;
+                toggle-play => { root.np-toggle(); }
+                skip-next => { root.np-next(); }
+                skip-prev => { root.np-prev(); }
+                seek(f) => { root.np-seek(f); }
             }
         }
 
@@ -930,7 +966,7 @@ export component AppWindow inherits Window {
             look-ta := TouchArea { mouse-cursor: pointer; clicked => { root.look-open = !root.look-open; root.menu-open = false; } }
         }
         Rectangle {
-            x: root.width - 396px; y: root.look-open ? 88px : 78px; width: 360px; height: 636px;
+            x: root.width - 396px; y: root.look-open ? 88px : 78px; width: 360px; height: 680px;
             opacity: root.look-open ? 1 : 0;
             visible: self.opacity > 0.01;
             animate opacity { duration: Theme.d * 0.7; easing: ease-out-quint; }
@@ -977,6 +1013,11 @@ export component AppWindow inherits Window {
                     if root.widgets-on: HorizontalLayout {
                         spacing: 3px;
                         for t[i] in ["Small", "Medium", "Large"]: Seg { text: t; active: root.widget-size == i; clicked => { root.set-widget-size(i); } }
+                    }
+                    if root.widgets-on: HorizontalLayout {
+                        spacing: 3px;
+                        Seg { text: "Most used"; active: root.widget-kind == 0; clicked => { root.set-widget-kind(0); } }
+                        Seg { text: "Now playing"; active: root.widget-kind == 1; clicked => { root.set-widget-kind(1); } }
                     }
                     Rectangle { height: 4px; }
                     Pill { text: "Customize apps and groups"; clicked => { root.look-open = false; root.cz-open = true; } }
