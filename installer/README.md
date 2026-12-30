@@ -2,9 +2,9 @@
 
 A per-user Windows installer for Tara, built with **Inno Setup 6** (`installer/tara.iss`).
 
-> Spike status: the `.iss` is **written but not compiled** — Inno Setup is not
-> installed in the environment where this was authored, so the build below is a
-> dry-run checklist, not a verified run. See "Unverified" at the bottom.
+> Spike status: **compiled and install/uninstall-tested** with Inno Setup 6.7.3 —
+> silent per-user install in a throwaway dir, with a test AppId and a stub exe (the
+> real Skia build was skipped to save disk). See "Verified" / "Still unverified" below.
 
 ## What it does (maps to the brief)
 
@@ -65,16 +65,30 @@ Output: `target\installer\TaraSetup.exe`.
       `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\...Tara...` is gone.
 - [ ] Reinstall + uninstall leaves no orphaned shortcuts.
 
-## Unverified / open items
+## Verified (Inno Setup 6.7.3, this machine)
 
-1. **Not compiled or run** — no Inno Setup in this environment. Every row above
-   is a checklist, not a result.
-2. **`{autopf}` → `%LOCALAPPDATA%`** relies on `PrivilegesRequired=lowest`. Verified
-   by reading Inno's docs, not by running the installer.
-3. **Code signing / SmartScreen**: the exe and setup are unsigned, so Windows
+- `iscc installer\tara.iss` compiles clean (exit 0). `ArchitecturesAllowed=x64compatible`
+  is accepted — confirms the Inno 6.3+ requirement (L1).
+- Silent **per-user** install (HKCU, no admin): installs `tara.exe` and the OFL licences
+  to `{app}\licenses`, creates the Start-menu shortcut, and does **not** create the
+  startup shortcut (start-with-Windows OFF by default).
+- Silent **uninstall** removes the install dir, `tara.exe`, the licences, the Start-menu
+  shortcut and the HKCU uninstall key — nothing left behind.
+- Ran with a separate AppId, shortcut names and throwaway dir, and a taskkill-free test
+  variant, so it never touched the installed Tara.
+
+## Still unverified / open items
+
+1. **Real exe not built** — a stub stood in for `tara.exe` (real Skia build skipped to
+   save disk), so no app launch / Explorer-icon / embedded-font check.
+2. **Default path** `{autopf}` → `%LOCALAPPDATA%\Programs\Tara` wasn't exercised (the
+   test used a `/DIR` override); relied on Inno's docs.
+3. **MIT license page** display wasn't seen (silent install skips the wizard UI); the
+   `LicenseFile` directive itself compiles fine.
+4. **Code signing / SmartScreen**: the exe and setup are unsigned, so Windows
    SmartScreen will warn on first run. Out of scope for this spike (brief said do
    not sign).
-4. **Fonts — confirmed from source** (not run-verified): `ui/app.slint` embeds the
+5. **Fonts — confirmed from source** (not run-verified): `ui/app.slint` embeds the
    fonts with `import "fonts/Geist-400.ttf";` (and the other TTFs). Slint's
    `slint_build::compile` turns each `import "*.ttf"` into bytes compiled into
    `tara.exe`; nothing in `src/` loads a font at runtime (no `register_font*`, no
@@ -85,7 +99,7 @@ Output: `target\installer\TaraSetup.exe`.
    `{app}\licenses` (Reviewer **H1**). **Dev 1 owns `ui/`** and is finalizing the type
    system — they keep this OFL set in sync and also surface it in an About/Licences
    screen.
-5. **Reconcile with the existing script** — `origin/widgets-installer` already has
+6. **Reconcile with the existing script** — `origin/widgets-installer` already has
    an `installer/tara.iss`. See the comparison below; the CEO picks which lands.
 
 ## This script vs the one on `origin/widgets-installer`
