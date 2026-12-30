@@ -31,6 +31,19 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
+      # Tara makes no network calls (team brief). Fail the build if a networking crate
+      # enters the dependency graph, or if the windows crate's networking features are on.
+      - name: Security guard — no networking crates or features
+        shell: pwsh
+        run: |
+          $banned = @('reqwest','hyper','ureq','tokio','rustls','openssl','socket2')
+          $meta = cargo metadata --format-version 1 --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json
+          $hit = $meta.packages | Where-Object { $banned -contains $_.name } | Select-Object -ExpandProperty name -Unique
+          if ($hit) { throw "Banned networking crate(s) in the dependency graph: $($hit -join ', ')" }
+          $net = Select-String -Path Cargo.toml -Pattern 'Networking|WinSock'
+          if ($net) { throw "Windows networking feature enabled in Cargo.toml: $((($net.Line).Trim()) -join '; ')" }
+          Write-Output "Security guard passed: no networking crates, no Windows networking features."
+
       # The release profile already strips symbols (strip = true in Cargo.toml),
       # so the published exe ships without debug symbols.
       - name: Build release
@@ -42,7 +55,7 @@ jobs:
         if: ${{ hashFiles('installer/tara.iss') != '' }}
         shell: pwsh
         run: |
-          choco install innosetup --no-progress -y
+          choco install innosetup --version=6.7.3 --no-progress -y
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           & $iscc /Q "installer\tara.iss"
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
@@ -79,6 +92,11 @@ jobs:
         with:
           name: tara-windows
           path: out
+      # Integrity gate: the files must match the checksums built on the Windows runner
+      # (covers tara.exe and the installer TaraSetup.exe) before anything is published.
+      - name: Verify SHA256SUMS
+        working-directory: out
+        run: sha256sum -c SHA256SUMS.txt
       - name: Publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}
