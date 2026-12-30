@@ -379,3 +379,20 @@ and Geist Mono / JetBrains Mono).
 Build-time / dev-only crates (NOT linked into tara.exe; listed for reference)
 ------------------------------------------------------------
   autocfg 1.5.2, bindgen 0.73.2, cc 1.14.0, cfg_aliases 0.2.2, gl_generator 0.14.0, pkg-config 0.3.34, regex 1.13.2, rustc_version 0.4.1, slint-build 1.19.1, tar 0.4.47, toml 1.2.3+spec-1.1.0, version_check 0.9.5, winresource 0.1.34
+
+------------------------------------------------------------
+Crates that ship NO license file (full text must be fetched upstream)
+------------------------------------------------------------
+
+These crates declare an SPDX license (above) but do not bundle the license TEXT in
+their package, so a complete notices file must fetch each one's LICENSE from its
+repository (do not copy from memory). Source: Researcher, docs/research/tara-notices/.
+
+  accesskit, accesskit_consumer, accesskit_windows, accesskit_winit,
+  clipboard-win (BSL-1.0), gl_generator, khronos_api, lyon_algorithms, lyon_extra,
+  lyon_geom, lyon_path, profiling, rspolib, skia-bindings, skia-safe, spirv, taffy
+
+Follow-up: run the Researcher's generator
+  cargo metadata --format-version 1 --filter-platform x86_64-pc-windows-msvc > meta.json
+  python -I docs/research/tara-notices/gen-notices.py meta.json out.txt
+(or cargo-about when disk allows) and fold the full per-crate texts in here.
