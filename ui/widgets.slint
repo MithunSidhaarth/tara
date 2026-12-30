@@ -643,3 +643,220 @@ export component DayArc inherits Rectangle {
         }
     }
 }
+
+// Small matte pill button for the Focus timer side/row controls.
+component PillBtn inherits Rectangle {
+    in property <string> text;
+    in property <bool> solid: false;
+    in property <color> fg: #ffffff;
+    in property <color> inv: #14161b;
+    callback clicked();
+    height: 24px;
+    width: txt.preferred-width + 20px;
+    border-radius: 12px;
+    background: root.solid ? root.fg : (ta.has-hover ? root.fg.with-alpha(0.18) : root.fg.with-alpha(0.12));
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    txt := Text {
+        text: root.text; color: root.solid ? root.inv : root.fg;
+        font-size: 10px; font-weight: 600;
+        horizontal-alignment: center; vertical-alignment: center;
+        width: 100%; height: 100%;
+    }
+    Rectangle { visible: fs.has-focus; border-width: 2px; border-color: #ff3d12; border-radius: parent.border-radius + 2px; }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == " " || e.text == "\n") { root.clicked(); return EventResult.accept; }
+            return EventResult.reject;
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.clicked(); } }
+}
+
+// Focus timer (widget 3). A mechanical ring dial, like a kitchen timer. Turn the
+// dial (pointer 1:1, or arrows) to set minutes; tap / Start / Space to run — the
+// dial unwinds and the digits count down. The countdown runs in Rust, gated on
+// running AND in front (recomputed from the end instant on reveal), so idle = no
+// timer. Sizes: S shows the minutes left; M adds a text column; L adds a bottom row.
+//
+// Port notes vs w-focus.html: the wedge is a Path arc (not a conic mask); 12 major
+// tick dots stand in for the rotating numbered ring (a pre-rendered dial Image is
+// the upgrade path). Release snaps to the nearest whole minute with the settle
+// spring — the velocity-carried flick (project target by last-90ms velocity) is
+// NOT ported (Slint animate carries no velocity); deferred, flagged to Designer.
+export component FocusDial inherits Rectangle {
+    in property <float> disp;        // dial minutes shown (Rust-driven while running)
+    in property <int> remaining;     // seconds left
+    in property <bool> running: false;
+    in property <bool> done: false;
+    in property <string> status: "Ready";
+    in property <int> size: 1;
+    in property <bool> light: false;
+    in property <color> bk1: #51454b;
+    in property <color> bk2: #453b41;
+    callback set-minutes(float);
+    callback toggle();
+    callback reset();
+
+    property <color> fg: root.light ? #14161b : #ffffff;
+    property <color> fg2: root.light ? #14161bcc : #ffffffb8;
+    property <color> acc: #ff3d12;
+    property <color> cap: root.light ? #e4ddcc : #2a2724;
+    property <color> capfg: root.light ? #14161b : #ece5d4;
+
+    // drag state (Slint-local, 1:1); release -> set-minutes(round)
+    property <bool> dragging: false;
+    property <float> drag-min;
+    property <float> last-deg;
+    property <float> cur-deg;
+    property <float> delta;
+    // shown minutes: live while dragging, else the Rust value with a settle spring
+    property <float> m: root.dragging ? max(0, min(60, root.drag-min)) : root.disp;
+    animate m { duration: root.dragging ? 0ms : 480ms; easing: cubic-bezier(0.34, 1.35, 0.64, 1); }
+
+    // wedge angle (cap just under full so the arc never degenerates at 60)
+    property <float> ma: min(max(0, min(60, root.m)) * 6, 359.9);
+    property <float> ex: 60 + 46 * sin(root.ma * 1deg);
+    property <float> ey: 60 - 46 * cos(root.ma * 1deg);
+    property <int> big-arc: root.ma > 180 ? 1 : 0;
+    // hub number (S): minutes, or seconds under a minute while running
+    property <int> hub-n: root.running ? (root.remaining >= 60 ? ceil(root.remaining / 60) : root.remaining) : round(root.m);
+
+    GlassPane { width: 100%; height: 100%; light: root.light; bk1: root.bk1; bk2: root.bk2; }
+
+    property <length> dd: root.size == 0 ? 104px : root.size == 2 ? 228px : 140px;
+
+    content := Rectangle {
+        x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
+
+        dial := Rectangle {
+            width: root.dd; height: root.dd;
+            x: root.size == 1 ? 0px : (parent.width - root.dd) / 2;
+            y: root.size == 2 ? 0px : (parent.height - root.dd) / 2;
+
+            // face
+            Rectangle {
+                width: 100%; height: 100%; border-radius: root.dd / 2;
+                background: root.fg.with-alpha(0.06);
+                border-width: 1px; border-color: root.fg.with-alpha(0.14);
+            }
+            // track ring + remaining wedge (viewbox 120)
+            Path {
+                width: 100%; height: 100%;
+                viewbox-x: 0; viewbox-y: 0; viewbox-width: 120; viewbox-height: 120;
+                stroke: root.fg.with-alpha(0.12); stroke-width: 8px;
+                commands: "M 60 14 A 46 46 0 1 1 60 106 A 46 46 0 1 1 60 14";
+            }
+            Path {
+                width: 100%; height: 100%;
+                viewbox-x: 0; viewbox-y: 0; viewbox-width: 120; viewbox-height: 120;
+                stroke: root.acc; stroke-width: 8px; stroke-line-cap: round;
+                commands: "M 60 14 A 46 46 0 \{root.big-arc} 1 \{root.ex} \{root.ey}";
+            }
+            // 12 major tick dots
+            for k in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]: Rectangle {
+                width: 2.4px; height: 2.4px; border-radius: 1.2px;
+                background: root.fg.with-alpha(0.5);
+                x: root.dd / 2 + (root.dd * 52 / 120) * sin(k * 30deg) - self.width / 2;
+                y: root.dd / 2 - (root.dd * 52 / 120) * cos(k * 30deg) - self.height / 2;
+            }
+            // hub: S shows the number; M/L show the play/pause knob
+            if root.size == 0: VerticalLayout {
+                x: 0; y: 0; width: 100%; height: 100%; alignment: center;
+                Text { text: root.hub-n; color: root.fg; font-weight: 800; font-size: 30px; horizontal-alignment: center; }
+                Text { text: (root.running && root.remaining < 60) ? "sec" : "min"; color: root.fg2; font-size: 10px; horizontal-alignment: center; }
+            }
+            if root.size != 0: Rectangle {
+                width: root.dd * 0.36; height: root.dd * 0.36; border-radius: self.width / 2;
+                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                background: root.cap;
+                drop-shadow-blur: 4px; drop-shadow-offset-y: 1px; drop-shadow-color: #0000004d;
+                KeyGlyph {
+                    sym: root.running ? "pause" : "play"; fill: root.capfg; s: root.dd * 0.16;
+                    x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                }
+            }
+            // focus ring
+            Rectangle {
+                visible: fs.has-focus;
+                width: 100%; height: 100%; border-radius: root.dd / 2;
+                border-width: 2px; border-color: #ff3d12;
+            }
+            fs := FocusScope {
+                key-pressed(e) => {
+                    if (e.text == Key.UpArrow || e.text == Key.RightArrow) { root.set-minutes(min(60, round(root.m) + 1)); return EventResult.accept; }
+                    if (e.text == Key.DownArrow || e.text == Key.LeftArrow) { root.set-minutes(max(0, round(root.m) - 1)); return EventResult.accept; }
+                    if (e.text == Key.Home) { root.set-minutes(0); return EventResult.accept; }
+                    if (e.text == Key.End) { root.set-minutes(60); return EventResult.accept; }
+                    if (e.text == " " || e.text == "\n") { root.toggle(); return EventResult.accept; }
+                    return EventResult.reject;
+                }
+            }
+            ta := TouchArea {
+                mouse-cursor: pointer;
+                moved => {
+                    if (!root.dragging) {
+                        root.dragging = true;
+                        root.drag-min = root.m;
+                        root.last-deg = atan2((self.mouse-x - root.dd / 2) / 1px, -(self.mouse-y - root.dd / 2) / 1px) / 1deg;
+                    } else {
+                        root.cur-deg = atan2((self.mouse-x - root.dd / 2) / 1px, -(self.mouse-y - root.dd / 2) / 1px) / 1deg;
+                        root.delta = mod(root.cur-deg - root.last-deg + 540, 360) - 180;
+                        root.drag-min = max(0, min(60, root.drag-min - root.delta / 6));
+                        root.last-deg = root.cur-deg;
+                    }
+                }
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down) {
+                        fs.focus();
+                        root.dragging = false;
+                    }
+                    if (e.kind == PointerEventKind.up) {
+                        if (root.dragging) {
+                            root.set-minutes(round(root.drag-min));
+                            root.dragging = false;
+                        } else {
+                            root.toggle();
+                        }
+                    }
+                }
+            }
+        }
+
+        // M: text column to the right of the dial
+        if root.size == 1: VerticalLayout {
+            x: root.dd + 24px; y: 0; width: parent.width - root.dd - 24px; height: 100%;
+            padding-top: 4px; spacing: 4px;
+            Text { text: "Focus"; color: root.fg2; font-size: 10px; }
+            TimeRoll { sec: root.remaining; ch: 30px; fg: root.fg; weight: 800; }
+            Text { text: root.status; color: root.fg2; font-size: 12px; }
+            Rectangle {} // spacer
+            HorizontalLayout {
+                spacing: 8px;
+                PillBtn { text: root.running ? "Pause" : root.done ? "Again" : "Start"; solid: true; fg: root.fg; inv: root.light ? #ffffff : #14161b; clicked => { root.toggle(); } }
+                PillBtn { text: "Reset"; fg: root.fg; clicked => { root.reset(); } }
+            }
+        }
+
+        // L: bottom row under the dial
+        if root.size == 2: HorizontalLayout {
+            x: 0; y: parent.height - 72px; width: parent.width; height: 72px;
+            alignment: space-between;
+            VerticalLayout {
+                alignment: end;
+                Text { text: "Focus"; color: root.fg2; font-size: 10px; }
+                TimeRoll { sec: root.remaining; ch: 32px; fg: root.fg; weight: 800; }
+            }
+            VerticalLayout {
+                alignment: end; spacing: 8px;
+                Text { text: root.status; color: root.fg2; font-size: 12px; horizontal-alignment: right; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    PillBtn { text: root.running ? "Pause" : root.done ? "Again" : "Start"; solid: true; fg: root.fg; inv: root.light ? #ffffff : #14161b; clicked => { root.toggle(); } }
+                    PillBtn { text: "Reset"; fg: root.fg; clicked => { root.reset(); } }
+                }
+            }
+        }
+    }
+}

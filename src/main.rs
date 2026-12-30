@@ -40,6 +40,11 @@ struct State {
     area_w: u32,
     /// index into the Now-playing sample tracks (until GSMTC lands)
     np_i: usize,
+    /// Focus timer: the set length (minutes) and when the current run ends. The
+    /// countdown is always computed from `focus_end`, so it stays correct across
+    /// being hidden (it only ticks while running AND in front).
+    focus_set_min: i32,
+    focus_end: Option<std::time::Instant>,
 }
 
 /// Sample tracks for the Now-playing widget, shown until the real Windows media
@@ -147,6 +152,12 @@ fn main() -> Result<(), slint::PlatformError> {
         let h = local_hour();
         t.set_real_hour(h);
         t.set_day_hour(h);
+        // Focus timer defaults: 25 min, ready.
+        t.set_focus_disp(25.0);
+        t.set_focus_remaining(25 * 60);
+        t.set_focus_running(false);
+        t.set_focus_done(false);
+        t.set_focus_status("Ready".into());
     }
     // Start the real media bridge only if Now playing is the active widget. It
     // replaces the sample track with the live system session, event-driven.
@@ -165,6 +176,8 @@ fn main() -> Result<(), slint::PlatformError> {
         cz_query: String::new(),
         area_w: area.2,
         np_i: 0,
+        focus_set_min: 25,
+        focus_end: None,
     }));
 
     // Wallpaper frost, prepared once off the UI thread (used by the Wallpaper background).
@@ -301,6 +314,27 @@ fn main() -> Result<(), slint::PlatformError> {
                     ui.set_np_pos(if dur > 0 && next >= dur { 0 } else { next });
                 }
             }
+            // Focus timer: unwind while running. Computed from the stored end instant,
+            // so it is correct after being hidden (this timer is already IN_FRONT-gated,
+            // so it ticks only while running AND in front). Idle = no extra timer.
+            if th.get_focus_running() {
+                let end = state.borrow().focus_end;
+                if let Some(end) = end {
+                    let now = std::time::Instant::now();
+                    let rem = if end > now { (end - now).as_secs_f32() } else { 0.0 };
+                    if rem <= 0.0 {
+                        th.set_focus_running(false);
+                        th.set_focus_done(true);
+                        th.set_focus_remaining(0);
+                        th.set_focus_disp(0.0);
+                        th.set_focus_status(SharedString::from(format!("Done {}", clock_hhmm())));
+                        state.borrow_mut().focus_end = None;
+                    } else {
+                        th.set_focus_remaining(rem.ceil() as i32);
+                        th.set_focus_disp(rem / 60.0);
+                    }
+                }
+            }
         });
         std::mem::forget(t);
     }
@@ -390,6 +424,20 @@ fn local_hour() -> f32 {
     use chrono::Timelike;
     let now = chrono::Local::now();
     now.hour() as f32 + now.minute() as f32 / 60.0
+}
+
+/// "HH:MM" of the current local time (Focus timer "Done …").
+fn clock_hhmm() -> String {
+    use chrono::Timelike;
+    let n = chrono::Local::now();
+    format!("{:02}:{:02}", n.hour(), n.minute())
+}
+
+/// "HH:MM" `secs` from now (Focus timer "Ends …").
+fn ends_hhmm(secs: i32) -> String {
+    use chrono::Timelike;
+    let n = chrono::Local::now() + chrono::Duration::seconds(secs as i64);
+    format!("{:02}:{:02}", n.hour(), n.minute())
 }
 
 fn update_sky(ui: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -826,6 +874,56 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         st.borrow_mut().cfg.np_hide_titles = v;
         ui.set_np_hide_titles(v);
         st.borrow().cfg.save();
+    });
+    on!(on_focus_set, |ui, st, f: f32| {
+        // Dial release / keyboard: set the focus length. Not persisted (a timer is
+        // session state, not a preference).
+        let m = f.max(0.0).min(60.0);
+        {
+            let mut s = st.borrow_mut();
+            s.focus_set_min = m.round() as i32;
+            s.focus_end = None;
+        }
+        let th = ui.global::<Theme>();
+        th.set_focus_running(false);
+        th.set_focus_done(false);
+        th.set_focus_disp(m);
+        th.set_focus_remaining((m * 60.0).round() as i32);
+        th.set_focus_status(SharedString::from(if m <= 0.0 { "Set a time" } else { "Ready" }));
+    });
+    on!(on_focus_toggle, |ui, st| {
+        let th = ui.global::<Theme>();
+        if th.get_focus_running() {
+            th.set_focus_running(false);
+            st.borrow_mut().focus_end = None;
+            th.set_focus_status("Paused".into());
+            return;
+        }
+        let secs = if th.get_focus_done() {
+            st.borrow().focus_set_min * 60
+        } else {
+            th.get_focus_remaining()
+        };
+        if secs <= 0 {
+            return;
+        }
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(secs as u64);
+        st.borrow_mut().focus_end = Some(end);
+        th.set_focus_running(true);
+        th.set_focus_done(false);
+        th.set_focus_remaining(secs);
+        th.set_focus_disp(secs as f32 / 60.0);
+        th.set_focus_status(SharedString::from(format!("Ends {}", ends_hhmm(secs))));
+    });
+    on!(on_focus_reset, |ui, st| {
+        let m = st.borrow().focus_set_min;
+        st.borrow_mut().focus_end = None;
+        let th = ui.global::<Theme>();
+        th.set_focus_running(false);
+        th.set_focus_done(false);
+        th.set_focus_remaining(m * 60);
+        th.set_focus_disp(m as f32);
+        th.set_focus_status("Ready".into());
     });
     on!(on_np_toggle, |ui, st| {
         // Real session: let the OS flip the state; the event updates np-playing.

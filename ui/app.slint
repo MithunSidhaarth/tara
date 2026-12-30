@@ -7,7 +7,7 @@ import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
 import "fonts/Outfit-300.ttf";
 import "fonts/Outfit-400.ttf";
-import { NowPlaying, NpTrack, DayArc } from "widgets.slint";
+import { NowPlaying, NpTrack, DayArc, FocusDial } from "widgets.slint";
 
 export struct AppItem {
     name: string,
@@ -77,6 +77,13 @@ export global Theme {
     in property <float> sun-set: 18.6;
     in property <float> moon-rise: 18.4;
     in property <float> moon-set: 6.2;
+    // Focus timer: disp = dial minutes shown (counts down while running, Rust-driven);
+    // remaining = seconds left; status = short line ("Ends 10:42" / "Paused" / "Done …").
+    in-out property <float> focus-disp: 25;
+    in-out property <int> focus-remaining: 1500;
+    in-out property <bool> focus-running: false;
+    in-out property <bool> focus-done: false;
+    in-out property <string> focus-status: "Ready";
     out property <duration> d: motion == 2 ? 0ms : motion == 1 ? 280ms : 560ms;
     out property <duration> st: motion == 2 ? 0ms : motion == 1 ? 12ms : 32ms;
     out property <brush> text: #ffffff;
@@ -448,6 +455,9 @@ export component AppWindow inherits Window {
     callback np-prev();
     callback np-seek(float);
     callback np-set-hide-titles(bool);
+    callback focus-set(float);
+    callback focus-toggle();
+    callback focus-reset();
     callback cz-search(string);
     callback group-rename(int, string);
     callback group-new();
@@ -777,6 +787,15 @@ export component AppWindow inherits Window {
                 scrub(f) => { Theme.day-hour = f; Theme.day-scrubbing = true; }
                 scrub-end => { Theme.day-scrubbing = false; Theme.day-hour = Theme.real-hour; }
             }
+            if root.widget-kind == 3: FocusDial {
+                width: parent.width; height: parent.height;
+                disp: Theme.focus-disp; remaining: Theme.focus-remaining;
+                running: Theme.focus-running; done: Theme.focus-done; status: Theme.focus-status;
+                size: root.widget-size;
+                set-minutes(m) => { root.focus-set(m); }
+                toggle => { root.focus-toggle(); }
+                reset => { root.focus-reset(); }
+            }
         }
         // Library: a reserved right-hand rail. The grid shrank by widget-region-w,
         // so the rail is free space the groups never enter — large size can no
@@ -809,6 +828,15 @@ export component AppWindow inherits Window {
                 empty: Theme.bg != 0; size: root.widget-size;
                 scrub(f) => { Theme.day-hour = f; Theme.day-scrubbing = true; }
                 scrub-end => { Theme.day-scrubbing = false; Theme.day-hour = Theme.real-hour; }
+            }
+            if root.widget-kind == 3: FocusDial {
+                width: parent.width; height: parent.height;
+                disp: Theme.focus-disp; remaining: Theme.focus-remaining;
+                running: Theme.focus-running; done: Theme.focus-done; status: Theme.focus-status;
+                size: root.widget-size;
+                set-minutes(m) => { root.focus-set(m); }
+                toggle => { root.focus-toggle(); }
+                reset => { root.focus-reset(); }
             }
         }
 
@@ -1069,6 +1097,7 @@ export component AppWindow inherits Window {
                         Seg { text: "Most used"; active: root.widget-kind == 0; clicked => { root.set-widget-kind(0); } }
                         Seg { text: "Now playing"; active: root.widget-kind == 1; clicked => { root.set-widget-kind(1); } }
                         Seg { text: "Day arc"; active: root.widget-kind == 2; clicked => { root.set-widget-kind(2); } }
+                        Seg { text: "Focus"; active: root.widget-kind == 3; clicked => { root.set-widget-kind(3); } }
                     }
                     // Now playing reads the real system media session on-device only.
                     // "Hide titles" blanks the track text (privacy on a shared screen).
