@@ -96,6 +96,9 @@ What it reads and stores, all locally:
 - **Your settings**, in `%APPDATA%\Tara\config.json`: layout, icon style, motion,
   the groups you moved apps to, the apps you hid, your per-app launch counts, and
   whether Start-with-Windows is on. Nothing in this file leaves your PC.
+- **What's playing** (only when the Now playing widget is on). Tara reads the song
+  title and artist your media apps report to Windows, to show them. That text stays
+  in memory, is never saved or sent, and you can hide it ("Hide titles").
 
 The one time Tara reaches outside itself is when you press **Enter** on a search that
 matches **no installed app**. Tara then asks Windows to open your **default browser**
