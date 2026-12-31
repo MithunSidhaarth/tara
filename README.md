@@ -2,8 +2,8 @@
 
 *Your apps, right on your desktop.*
 
-Tara is a frosted-glass app drawer for Windows. It's built and tested on Windows 11;
-Windows 10 is intended but not verified. It sits on your desktop, under your windows,
+Tara is a frosted-glass app drawer for Windows. It's developed and run on Windows 11
+and not yet widely tested; Windows 10 hasn't been tested. It sits on your desktop, under your windows,
 like a living wallpaper of all your apps. Press **Alt + Space** from anywhere to bring
 it forward, start typing, and press **Enter**.
 
@@ -14,12 +14,12 @@ local match can hand your text to your browser — see [Privacy](#privacy).)
 
 ## What it does
 
-- **Finds every app** the Start menu knows about: classic programs and Store apps,
+- **Finds the apps** in your Start menu: classic programs and Store apps,
   with their real icons. Uninstallers, readmes and web links are left out.
 - **Sorts them into groups** automatically (Development, Study, Creative, Social,
   Games, Web & Files, Office & Media, Utilities). Right-click any app to move it to
   another group or hide it; Tara remembers.
-- **Four layouts**, switched from the **Look** button (top right):
+- **Four layouts**, switched from the **TARA** button (top right):
   - Library: App Library-style glass groups.
   - Shelves: glass strips down both edges, leaving the middle free.
   - Monolith: one tall frosted column.
@@ -32,13 +32,13 @@ local match can hand your text to your browser — see [Privacy](#privacy).)
   always the first group.
 - **Only the apps you use**: Tara reads how often you've opened each app (from
   Windows' own records, plus launches from Tara) and shows just those. Everything
-  else stays in search and in "Everything else". Switch it in Look → Show. What this
+  else stays in search and in "Everything else". Switch it in the TARA menu → Show. What this
   reads and where it's stored is spelled out under [Privacy](#privacy).
-- **Customize** (Look → Customize apps and groups):
+- **Customize** (TARA menu → Customize apps and groups):
   - show or hide any app, and star favorites;
   - move apps between groups;
   - create, rename, reorder and delete your own groups.
-- **Backgrounds** (Look → Background):
+- **Backgrounds** (TARA menu → Background):
   - Sky: follows your clock through dawn, day, sunset and night, with sun, moon,
     stars and drifting clouds.
   - Wallpaper: your desktop picture, frosted.
@@ -50,7 +50,7 @@ local match can hand your text to your browser — see [Privacy](#privacy).)
   (see [Privacy](#privacy)).
 - **Motion**: an opening sequence, folders that zoom out of their tile, a search bar
   that glides between layouts, and an icon that blooms when you launch it.
-  Set Motion to Calm or Off in Look.
+  Set Motion to Calm or Off in the TARA menu.
 
 ## Build and run
 
@@ -169,7 +169,7 @@ instead of living on the desktop. **TARA button → When Tara opens** sets the s
 - On a second monitor, Tara uses the main screen only.
 - The wallpaper is read at start-up. Restart Tara after changing it.
 - Switching to or from Live desktop restarts Tara (it needs a see-through window).
-- **tara.exe is unsigned**, so Windows SmartScreen warns on first run ("Windows
+- **tara.exe is unsigned**, so Windows SmartScreen may warn on first run ("Windows
   protected your PC"). Choose **More info → Run anyway**, or verify the download
   against `SHA256SUMS.txt` from the release.
 - While Tara runs it claims **Alt + Space** globally, so that shortcut opens Tara
