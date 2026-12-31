@@ -5,6 +5,7 @@
 import "fonts/Geist-400.ttf";
 import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
+import { AboutSlint } from "std-widgets.slint";
 import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, WidgetMotion, FrostMat, FrostPane } from "widgets.slint";
 export { WidgetMotion, FrostMat }
 
@@ -664,8 +665,12 @@ export component AppWindow inherits Window {
     in property <[GroupRow]> cz-groups;
     in property <[AppRow]> cz-apps;
     in property <string> cz-note;
+    // Shown on the About screen; set from Rust to env!("CARGO_PKG_VERSION") so it
+    // always matches the built binary.
+    in property <string> version;
     in-out property <bool> focus-mode: true;
     property <bool> cz-open: false;
+    property <bool> about-open: false;
     callback toggle-fav(int);
 
     property <bool> ready: welcome >= 4;
@@ -1330,11 +1335,57 @@ export component AppWindow inherits Window {
                     Rectangle { height: 4px; }
                     Pill { text: "Customize apps and groups"; clicked => { root.look-open = false; root.cz-open = true; } }
                     Pill { text: "Replay welcome"; clicked => { root.look-open = false; root.replay(); } }
+                    Pill { text: "About & privacy"; clicked => { root.look-open = false; root.about-open = true; } }
                     HorizontalLayout {
                         spacing: 8px;
                         Pill { text: "Back to desktop"; clicked => { root.look-open = false; root.to-desktop(); } }
                         Pill { text: "Quit Tara"; clicked => { root.quit(); } }
                     }
+                }
+            }
+        }
+
+        // ---------------- About & privacy / licences ----------------
+        if root.about-open: Rectangle {
+            Rectangle {
+                background: #04050c;
+                opacity: 0.45;
+                TouchArea { clicked => { root.about-open = false; } }
+            }
+            Frost {
+                x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+                width: min(520px, root.width - 80px); height: min(640px, root.height - 60px);
+                radius: 26px;
+                lifted: true;
+                TouchArea { }
+                Rectangle {
+                    x: parent.width - 60px; y: 24px; width: 36px; height: 36px; border-radius: 18px;
+                    background: abx.has-hover ? #ffffff30 : #ffffff18;
+                    Text { text: "✕"; color: Theme.text; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                    abx := TouchArea { mouse-cursor: pointer; clicked => { root.about-open = false; } }
+                }
+                VerticalLayout {
+                    x: 26px; y: 26px; width: parent.width - 52px; spacing: 8px;
+                    Text { text: "About Tara"; color: Theme.text; font-size: 24px; font-weight: 600; }
+                    Text { text: "Version " + root.version + " · early version for Windows"; color: Theme.muted; font-size: 13px; }
+                    Text {
+                        text: "Your apps, right on your desktop. A frosted-glass app drawer for Windows, built in Rust with Slint.";
+                        color: Theme.muted; font-size: 13px; wrap: word-wrap;
+                    }
+                    // Native "Made with Slint" badge + slint.dev link.
+                    AboutSlint { }
+                    Text { text: "Privacy"; color: Theme.text; font-size: 15px; font-weight: 600; }
+                    Text {
+                        text: "Tara runs entirely on your PC and has no networking code of its own. It reads how often you open each app from Windows' own usage records (UserAssist, under HKEY_CURRENT_USER) and from Tara's own launch counts in %APPDATA%\\Tara\\config.json — none of which leaves your PC. The only time Tara reaches out is when you press Enter on a search with no installed-app match: it hands that text to your browser, as the URL you typed or a DuckDuckGo search. Your browser does the networking, not Tara.";
+                        color: Theme.muted; font-size: 13px; wrap: word-wrap;
+                    }
+                    Text { text: "Licences"; color: Theme.text; font-size: 15px; font-weight: 600; }
+                    Text {
+                        text: "Tara is released under the MIT License.\nBuilt with Slint (slint.dev), used under its royalty-free desktop licence.\nBundled fonts — Geist, Geist Mono and Bricolage Grotesque — under the SIL Open Font License 1.1.";
+                        color: Theme.muted; font-size: 13px; wrap: word-wrap;
+                    }
+                    Rectangle { height: 2px; }
+                    Pill { text: "Done"; clicked => { root.about-open = false; } }
                 }
             }
         }

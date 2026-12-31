@@ -151,6 +151,8 @@ fn main() -> Result<(), slint::PlatformError> {
         )));
     }
     ui.set_layout(cfg.layout);
+    // About screen: the version always tracks the built binary.
+    ui.set_version(env!("CARGO_PKG_VERSION").into());
     ui.set_focus_mode(cfg.focus);
     ui.set_widgets_on(cfg.widgets);
     ui.set_np_hide_titles(cfg.np_hide_titles);
