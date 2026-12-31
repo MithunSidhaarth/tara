@@ -1,0 +1,138 @@
+# Publishes a Tara Windows release when a v* tag is pushed.
+# Builds tara.exe (and the installer, once installer/tara.iss has merged in) on
+# Windows, then a tag-gated job publishes a GitHub PRE-RELEASE (never "Latest") with
+# the exe, the installer and SHA256SUMS.txt. Everyday CI stays in build.yml.
+#
+# Actions are pinned to full commit SHAs (supply-chain hardening); the trailing
+# comment records the human-readable version each SHA pointed to when pinned.
+name: Release
+
+on:
+  workflow_dispatch:   # manual build for testing; publish still happens only on a v* tag
+  push:
+    tags: ["v*"]
+
+# Least privilege by default. Only the publish job below asks for write.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      # Tara makes no network calls (team brief). Fail the build if a networking crate
+      # enters the dependency graph, if any workspace manifest turns on the windows
+      # crate's networking features, or if our own source reaches for a socket API.
+      - name: Security guard — no networking crates, features or socket APIs
+        shell: pwsh
+        run: |
+          $banned = @('reqwest','hyper','ureq','tokio','rustls','openssl','socket2',
+                      'curl','isahc','attohttpc','surf','async-std','smol')
+          $meta = cargo metadata --format-version 1 --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json
+          $hit = $meta.packages | Where-Object { $banned -contains $_.name } | Select-Object -ExpandProperty name -Unique
+          if ($hit) { throw "Banned networking crate(s) in the dependency graph: $($hit -join ', ')" }
+
+          # Every workspace member's Cargo.toml, not just the root (skip build output).
+          $manifests = Get-ChildItem -Recurse -Filter Cargo.toml | Where-Object { $_.FullName -notmatch '[\\/]target[\\/]' }
+          $net = $manifests | Select-String -Pattern 'Networking|WinSock'
+          if ($net) { throw "Windows networking feature enabled: $((($net.Line).Trim()) -join '; ')" }
+
+          # No raw socket or std::net use in our own Rust source (skip build output).
+          $rs = Get-ChildItem -Recurse -Filter *.rs | Where-Object { $_.FullName -notmatch '[\\/]target[\\/]' }
+          $sock = $rs | Select-String -Pattern 'TcpStream|TcpListener|UdpSocket|std::net::'
+          if ($sock) { throw "Networking API used in source: $((($sock.Line).Trim()) -join '; ')" }
+
+          Write-Output "Security guard passed: no networking crates, features or socket APIs."
+
+      # The release profile already strips symbols (strip = true in Cargo.toml),
+      # so the published exe ships without debug symbols.
+      - name: Build release
+        run: cargo build --release
+
+      # Build the installer too, once the Inno script has merged in. Guarded so this
+      # workflow still runs cleanly on branches that don't have the installer yet.
+      - name: Build installer (Inno Setup, if installer/tara.iss is present)
+        if: ${{ hashFiles('installer/tara.iss') != '' }}
+        shell: pwsh
+        run: |
+          choco install innosetup --version=6.7.3 --no-progress -y
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc /Q "installer\tara.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
+
+      - name: Stage release files + checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\tara.exe dist\tara.exe
+          if (Test-Path target\installer\TaraSetup.exe) { Copy-Item target\installer\TaraSetup.exe dist\TaraSetup.exe }
+          Push-Location dist
+          $lines = Get-ChildItem -File -Exclude SHA256SUMS.txt | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          }
+          ($lines -join "`n") | Out-File -Encoding ascii -NoNewline SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+          Pop-Location
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tara-windows
+          path: dist/*
+          if-no-files-found: error
+
+  # Runs only for v* tags: publishes everything built as a GitHub prerelease.
+  release:
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: tara-windows
+          path: out
+      # Integrity gate: the files must match the checksums built on the Windows runner
+      # (covers tara.exe and the installer TaraSetup.exe), and nothing unlisted may ride
+      # along in the artifact, before anything is published.
+      - name: Verify SHA256SUMS and reject unexpected files
+        working-directory: out
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          listed=$(awk '{print $2}' SHA256SUMS.txt)
+          for f in *; do
+            [ "$f" = "SHA256SUMS.txt" ] && continue
+            printf '%s\n' "$listed" | grep -qxF -- "$f" || { echo "Unexpected file in out/: $f"; exit 1; }
+          done
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ver="${TAG#v}"
+          cat > notes.md <<NOTES
+          Tara ${ver} — a frosted-glass app drawer for Windows.
+
+          Downloads below are **unsigned**; Windows SmartScreen will warn on first run
+          ("Windows protected your PC") — choose **More info ▸ Run anyway**. Verify each
+          file against \`SHA256SUMS.txt\`.
+
+          - \`TaraSetup.exe\` — per-user installer (no admin), when present.
+          - \`tara.exe\` — the bare executable.
+
+          Built and tested on Windows 11; Windows 10 is intended but not verified.
+          Early preview — not yet widely tested on real machines.
+          NOTES
+          gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --prerelease \
+            --title "Tara ${ver}" --notes-file notes.md
