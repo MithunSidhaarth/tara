@@ -41,6 +41,11 @@ const KEYS: &[(f32, u32, u32, u32, u32, u32, f32)] = &[
     (24.0, 0x03050f, 0x0a1030, 0x1a1f4a, 0x3a4570, 0x141a38, 1.0),
 ];
 
+/// Hours the sun and moon are above the horizon, as (rise, set). Single source for
+/// both `at()` here and any widget (e.g. the Day arc) that plots the same arc.
+pub const SUN_UP: (f32, f32) = (5.8, 18.6);
+pub const MOON_UP: (f32, f32) = (18.4, 6.2);
+
 pub fn at(hour: f32) -> SkyState {
     let h = hour.rem_euclid(24.0);
     let i = KEYS.iter().rposition(|k| k.0 <= h).unwrap_or(0).min(KEYS.len() - 2);
@@ -67,8 +72,8 @@ pub fn at(hour: f32) -> SkyState {
         cloud: mix(a.4, b.4),
         cloud_shade: mix(a.5, b.5),
         night: a.6 + (b.6 - a.6) * t,
-        sun: arc(5.8, 18.6, h),
-        moon: arc(18.4, 6.2, h),
+        sun: arc(SUN_UP.0, SUN_UP.1, h),
+        moon: arc(MOON_UP.0, MOON_UP.1, h),
     }
 }
 

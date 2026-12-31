@@ -3,7 +3,11 @@
 
 mod backdrop;
 mod categorize;
+mod clock;
 mod config;
+mod contrast;
+mod sysinfo;
+mod media;
 mod platform;
 mod search;
 mod sky;
@@ -37,6 +41,56 @@ struct State {
     welcome_waiting: bool,
     cz_query: String,
     area_w: u32,
+    /// index into the Now-playing sample tracks (until GSMTC lands)
+    np_i: usize,
+    /// Focus timer: the set length (minutes) and when the current run ends. The
+    /// countdown is always computed from `focus_end`, so it stays correct across
+    /// being hidden (it only ticks while running AND in front).
+    focus_set_min: i32,
+    focus_end: Option<std::time::Instant>,
+    /// Month glance: day offset from today while browsing (0 = today). Session state.
+    month_off: i32,
+    /// Clock planning ruler: planned minute-of-day (None = live). Session state.
+    clk_scrub: Option<i32>,
+    /// Clock analog: last unwrapped hand angles [here-h, here-m, there-h, there-m] in
+    /// degrees, so hands roll forward across the 59→00 wrap. NaN = not yet set.
+    clk_ang: [f32; 4],
+}
+
+/// Sample tracks for the Now-playing widget, shown until the real Windows media
+/// session (GSMTC) is wired. Labelled "Sample" in the artist line.
+fn np_sample_tracks() -> Vec<NpTrack> {
+    use slint::Color;
+    let c = |r, g, b| Color::from_rgb_u8(r, g, b);
+    vec![
+        NpTrack {
+            title: "Blue Hour".into(),
+            artist: "Nila Reddy · Sample".into(),
+            duration: 214,
+            c1: c(0x24, 0x34, 0x4f),
+            c2: c(0xe9, 0xa8, 0x74),
+            c3: c(0xf3, 0xd8, 0xa6),
+            label: c(0xff, 0x3d, 0x12),
+        },
+        NpTrack {
+            title: "Tide Table".into(),
+            artist: "Kavya Rao · Sample".into(),
+            duration: 187,
+            c1: c(0x2b, 0x6f, 0x8f),
+            c2: c(0xd9, 0x54, 0x1e),
+            c3: c(0xe9, 0xdf, 0xc4),
+            label: c(0xe9, 0xdf, 0xc4),
+        },
+        NpTrack {
+            title: "Last Tram".into(),
+            artist: "Arjun Menon · Sample".into(),
+            duration: 243,
+            c1: c(0x1b, 0x1d, 0x22),
+            c2: c(0xff, 0x3d, 0x12),
+            c3: c(0xec, 0xe5, 0xd4),
+            label: c(0xec, 0xe5, 0xd4),
+        },
+    ]
 }
 
 static HWND: AtomicIsize = AtomicIsize::new(0);
@@ -78,7 +132,14 @@ fn main() -> Result<(), slint::PlatformError> {
 
     {
         let t = ui.global::<Theme>();
-        t.set_motion(cfg.motion);
+        // Honour the OS "Show animations" setting: if the user asked Windows for
+        // reduced motion, run as Motion Off for this session (not persisted, and the
+        // user can still change it in Look). Accessibility wins over the app default.
+        let motion = if platform::reduced_motion() { 2 } else { cfg.motion };
+        t.set_motion(motion);
+        // Mirror to the widget kit (Theme-free): reduced = Motion Off. Freezes every
+        // widget animation in one place.
+        ui.global::<WidgetMotion>().set_reduced(motion == 2);
         t.set_icon_style(cfg.icon_style);
         t.set_overlay(cfg.mode == "overlay");
         t.set_bg(bg_index(&cfg.background));
@@ -88,6 +149,33 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     ui.set_layout(cfg.layout);
     ui.set_focus_mode(cfg.focus);
+    ui.set_widgets_on(cfg.widgets);
+    ui.set_np_hide_titles(cfg.np_hide_titles);
+    ui.set_np_track(np_sample_tracks()[0].clone());
+    ui.set_np_pos(0);
+    {
+        // Day arc: the sun/moon arc window comes from sky.rs (single source), and the
+        // clock starts at the real local hour.
+        let t = ui.global::<Theme>();
+        t.set_sun_rise(sky::SUN_UP.0);
+        t.set_sun_set(sky::SUN_UP.1);
+        t.set_moon_rise(sky::MOON_UP.0);
+        t.set_moon_set(sky::MOON_UP.1);
+        let h = local_hour();
+        t.set_real_hour(h);
+        t.set_day_hour(h);
+        // Focus timer defaults: 25 min, ready.
+        t.set_focus_disp(25.0);
+        t.set_focus_remaining(25 * 60);
+        t.set_focus_running(false);
+        t.set_focus_done(false);
+        t.set_focus_status("Ready".into());
+    }
+    // Start the real media bridge only if Now playing is one of the shown widgets. It
+    // replaces the sample track with the live system session, event-driven.
+    if cfg.widgets && cfg.widgets_list.iter().any(|w| w.kind == "now_playing") {
+        media::start(ui.as_weak());
+    }
     ui.set_status("Finding your apps…".into());
     ui.window().set_position(slint::PhysicalPosition::new(area.0, area.1));
     ui.window().set_size(slint::PhysicalSize::new(area.2, area.3));
@@ -99,6 +187,12 @@ fn main() -> Result<(), slint::PlatformError> {
         welcome_waiting: false,
         cz_query: String::new(),
         area_w: area.2,
+        np_i: 0,
+        focus_set_min: 25,
+        focus_end: None,
+        month_off: 0,
+        clk_scrub: None,
+        clk_ang: [f32::NAN; 4],
     }));
 
     // Wallpaper frost, prepared once off the UI thread (used by the Wallpaper background).
@@ -170,25 +264,125 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Sky: colours follow the clock (checked every minute), clouds drift (10 steps a second).
     update_sky(&ui, &state);
+    countdown_update(&ui, &state);
+    month_update(&ui, &state);
+    clock_update(&ui, &state);
+    system_update(&ui, &state);
+    widgets_rebuild(&ui, &state);
     {
         let weak = ui.as_weak();
         let state = state.clone();
         let t = slint::Timer::default();
         t.start(slint::TimerMode::Repeated, Duration::from_secs(60), move || {
+            // Don't recompute the sky while the drawer is behind other windows /
+            // hidden; the reveal edge below refreshes it when it next comes front.
+            if !IN_FRONT.load(Ordering::SeqCst) {
+                return;
+            }
             if let Some(ui) = weak.upgrade() {
                 update_sky(&ui, &state);
+                // Clock minute roll: 60 s cadence (may lag the true :00 by <60 s;
+                // the reveal edge corrects it). HH:MM only, so no seconds needed.
+                clock_update(&ui, &state);
             }
         });
         std::mem::forget(t);
     }
     {
         let weak = ui.as_weak();
+        let state = state.clone();
+        // Tracks the front/behind edge so we repaint once on reveal, not forever.
+        let mut was_front = false;
+        // 100ms sub-counter so the Now-playing position advances once a second.
+        let mut np_sub = 0;
+        // Second sub-counter for the Countdown recompute (rest rule: only while in front).
+        let mut cd_sub = 0;
+        // Last-seen local date, so the Month glance redraws when the day rolls over.
+        let mut last_date = chrono::Local::now().date_naive();
         let t = slint::Timer::default();
         t.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
-            if let Some(ui) = weak.upgrade() {
-                let th = ui.global::<Theme>();
-                if th.get_bg() == 0 && th.get_motion() != 2 {
-                    th.set_tick(th.get_tick() + 0.1);
+            // ponytail: gate on IN_FRONT, not true occlusion. In desktop mode this
+            // also freezes the clouds whenever Tara isn't the front window (even on a
+            // bare desktop); the win is no 10 fps full-screen repaint while covered.
+            // Upgrade path: real occlusion detection if desktop-mode live clouds matter.
+            if !IN_FRONT.load(Ordering::SeqCst) {
+                was_front = false;
+                return;
+            }
+            let Some(ui) = weak.upgrade() else { return };
+            let th = ui.global::<Theme>();
+            // Just came to the front: refresh the sky once so colour/clouds aren't
+            // stale after sitting behind (covers the gated 60 s timer too).
+            if !was_front {
+                was_front = true;
+                if th.get_bg() == 0 {
+                    update_sky(&ui, &state);
+                }
+                // L4: pull one fresh media snapshot so the Now-playing position/state
+                // that froze while hidden corrects at once, not at the next GSMTC event.
+                if media::active() {
+                    media::refresh(ui.as_weak());
+                }
+                // Countdown + Month froze while hidden; correct them on reveal.
+                countdown_update(&ui, &state);
+                month_update(&ui, &state);
+                // Clock corrects to the real minute; System re-reads battery/disk
+                // (reveal is the only time the System glance reads — no polling).
+                clock_update(&ui, &state);
+                system_update(&ui, &state);
+                // Rebuild the widget stack on reveal (also recomputes the region for
+                // any window resize that happened while hidden).
+                widgets_rebuild(&ui, &state);
+            }
+            if th.get_bg() == 0 && th.get_motion() != 2 {
+                th.set_tick(th.get_tick() + 0.1);
+            }
+            // Now-playing record: advance the spin + position only while playing
+            // (and in front — guaranteed here). No separate timer; honours M2.
+            if th.get_np_playing() {
+                if th.get_motion() != 2 {
+                    th.set_spin((th.get_spin() + 20.0).rem_euclid(360.0));
+                }
+                np_sub += 1;
+                if np_sub >= 10 {
+                    np_sub = 0;
+                    let dur = ui.get_np_track().duration;
+                    let next = ui.get_np_pos() + 1;
+                    ui.set_np_pos(if dur > 0 && next >= dur { 0 } else { next });
+                }
+            }
+            // Focus timer: unwind while running. Computed from the stored end instant,
+            // so it is correct after being hidden (this timer is already IN_FRONT-gated,
+            // so it ticks only while running AND in front). Idle = no extra timer.
+            if th.get_focus_running() {
+                let end = state.borrow().focus_end;
+                if let Some(end) = end {
+                    let now = std::time::Instant::now();
+                    let rem = if end > now { (end - now).as_secs_f32() } else { 0.0 };
+                    if rem <= 0.0 {
+                        th.set_focus_running(false);
+                        th.set_focus_done(true);
+                        th.set_focus_remaining(0);
+                        th.set_focus_disp(0.0);
+                        th.set_focus_status(SharedString::from(format!("Done {}", clock_hhmm())));
+                        state.borrow_mut().focus_end = None;
+                    } else {
+                        th.set_focus_remaining(rem.ceil() as i32);
+                        th.set_focus_disp(rem / 60.0);
+                    }
+                }
+            }
+            // Countdown: recompute once a second while in front (minutes/hours resolution,
+            // so a per-second pass is plenty; digits only roll when a value actually changes).
+            cd_sub += 1;
+            if cd_sub >= 10 {
+                cd_sub = 0;
+                countdown_update(&ui, &state);
+                // Day rollover while open & in front: redraw the Month glance.
+                let d = chrono::Local::now().date_naive();
+                if d != last_date {
+                    last_date = d;
+                    month_update(&ui, &state);
                 }
             }
         });
@@ -209,6 +403,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
                 if overlay {
                     IN_FRONT.store(true, Ordering::SeqCst);
+                    ui.global::<Theme>().set_front(true);
                     platform::bring_front(h);
                 }
             }
@@ -254,6 +449,7 @@ fn toggle_front(ui: AppWindow) {
         go_back(&ui);
     } else {
         IN_FRONT.store(true, Ordering::SeqCst);
+        ui.global::<Theme>().set_front(true);
         if overlay {
             let _ = ui.show();
         }
@@ -264,6 +460,7 @@ fn toggle_front(ui: AppWindow) {
 
 fn go_back(ui: &AppWindow) {
     IN_FRONT.store(false, Ordering::SeqCst);
+    ui.global::<Theme>().set_front(false);
     if ui.global::<Theme>().get_overlay() {
         let _ = ui.hide();
     } else {
@@ -275,13 +472,524 @@ fn go_back(ui: &AppWindow) {
 
 fn local_hour() -> f32 {
     use chrono::Timelike;
+    // Dev/QA override: TARA_HOUR=14.5 forces the sky phase so the screenshot harness can
+    // shoot dawn/day/dusk/night in one pass. Unset in normal use → real local time.
+    if let Ok(v) = std::env::var("TARA_HOUR") {
+        if let Ok(h) = v.trim().parse::<f32>() {
+            return h.rem_euclid(24.0);
+        }
+    }
     let now = chrono::Local::now();
     now.hour() as f32 + now.minute() as f32 / 60.0
 }
 
+/// "HH:MM" of the current local time (Focus timer "Done …").
+fn clock_hhmm() -> String {
+    use chrono::Timelike;
+    let n = chrono::Local::now();
+    format!("{:02}:{:02}", n.hour(), n.minute())
+}
+
+/// "HH:MM" `secs` from now (Focus timer "Ends …").
+fn ends_hhmm(secs: i32) -> String {
+    use chrono::Timelike;
+    let n = chrono::Local::now() + chrono::Duration::seconds(secs as i64);
+    format!("{:02}:{:02}", n.hour(), n.minute())
+}
+
+/// Baked glass-pane stops by phase — wallpaper-INDEPENDENT so dark text never lands
+/// on a dark wallpaper-tinted pane (the contrast fix). Sky mode picks the time-of-day
+/// phase; wallpaper / live desktop use a neutral dark that stays legible over any image.
+fn pane_stops(bg: i32, hour: f32) -> (slint::Color, slint::Color) {
+    use slint::Color;
+    let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    let (a, b) = if bg != 0 {
+        contrast::PANE_BUSY // wallpaper / live: neutral dark
+    } else {
+        let h = hour.rem_euclid(24.0);
+        if h < 5.5 || h >= 20.0 {
+            contrast::PANE_NIGHT
+        } else if h < 8.0 {
+            contrast::PANE_DAWN
+        } else if h < 17.0 {
+            contrast::PANE_DAY
+        } else {
+            contrast::PANE_DUSK
+        }
+    };
+    (c(a), c(b))
+}
+
+/// FrostPane scrim tint + shadow x-sign for the current phase (mirrors `pane_stops`).
+/// Wallpaper / live desktop use the night tint. Sun side: dawn/day cast shadows left
+/// (-1), dusk/night right (+1), so the shadow follows the light.
+fn pane_scrim(bg: i32, hour: f32) -> (slint::Color, f32) {
+    use slint::Color;
+    let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    let (tint, sign) = if bg != 0 {
+        (contrast::TINT_NIGHT, 1.0)
+    } else {
+        let h = hour.rem_euclid(24.0);
+        if h < 5.5 || h >= 20.0 {
+            (contrast::TINT_NIGHT, 1.0)
+        } else if h < 8.0 {
+            (contrast::TINT_DAWN, -1.0)
+        } else if h < 17.0 {
+            (contrast::TINT_DAY, -1.0)
+        } else {
+            (contrast::TINT_DUSK, 1.0)
+        }
+    };
+    (c(tint), sign)
+}
+
+/// "Wed 12 Feb 2026" for the countdown's date line.
+fn fmt_cd_date(d: chrono::NaiveDate) -> String {
+    format!("{}", d.format("%a %d %b %Y"))
+}
+
+/// The honest "in N days/weeks/months" line for a future date.
+fn cd_words(target: chrono::NaiveDate, today: chrono::NaiveDate) -> String {
+    let n = (target - today).num_days();
+    if n == 1 {
+        "Tomorrow".into()
+    } else if n < 14 {
+        format!("In {n} days")
+    } else if n < 60 {
+        if n % 7 == 0 {
+            format!("In {} weeks", n / 7)
+        } else {
+            format!("In about {} weeks", (n as f64 / 7.0).round() as i64)
+        }
+    } else if n < 730 {
+        format!("In about {} months", (n as f64 / 30.44).round() as i64)
+    } else {
+        format!("In about {} years", (n as f64 / 365.25).round() as i64)
+    }
+}
+
+/// Recompute the Countdown widget from the stored date. Called at startup, on save,
+/// and on the in-front gated timer (so it rests while hidden; recomputes on reveal).
+fn countdown_update(ui: &AppWindow, state: &Rc<RefCell<State>>) {
+    use chrono::{Local, NaiveDate};
+    let th = ui.global::<Theme>();
+    let (name, date_str) = {
+        let c = &state.borrow().cfg;
+        (c.countdown_name.clone(), c.countdown_date.clone())
+    };
+    th.set_cd_raw_name(SharedString::from(name.clone()));
+    th.set_cd_raw_date(SharedString::from(date_str.clone()));
+    th.set_cd_name(SharedString::from(if name.is_empty() {
+        "No date yet".to_string()
+    } else {
+        name
+    }));
+    let set_days = |d: i32| {
+        th.set_cd_dh(if d >= 100 { d / 100 } else { -1 });
+        th.set_cd_dt((d / 10) % 10);
+        th.set_cd_du(d % 10);
+    };
+    let Ok(target) = NaiveDate::parse_from_str(&date_str, "%Y-%m-%d") else {
+        th.set_cd_mode(0);
+        set_days(0);
+        th.set_cd_dh(-1);
+        th.set_cd_dt(-1);
+        th.set_cd_du(-1);
+        th.set_cd_ht(-1);
+        th.set_cd_hu(-1);
+        th.set_cd_mt(-1);
+        th.set_cd_mu(-1);
+        th.set_cd_date_label("Set a date".into());
+        th.set_cd_words("Pick a date to start".into());
+        th.set_cd_foot("Press Edit to pick a date".into());
+        th.set_cd_unit("".into());
+        th.set_cd_dim_hm(true);
+        return;
+    };
+    let now = Local::now();
+    let today = now.date_naive();
+    th.set_cd_date_label(SharedString::from(fmt_cd_date(target)));
+    if target > today {
+        let target_dt = target.and_hms_opt(0, 0, 0).unwrap();
+        let mins = (target_dt - now.naive_local()).num_minutes().max(0);
+        let days = (mins / (24 * 60)) as i32;
+        let hours = ((mins % (24 * 60)) / 60) as i32;
+        let m = (mins % 60) as i32;
+        th.set_cd_mode(1);
+        set_days(days.min(999));
+        th.set_cd_ht(hours / 10);
+        th.set_cd_hu(hours % 10);
+        th.set_cd_mt(m / 10);
+        th.set_cd_mu(m % 10);
+        th.set_cd_unit(SharedString::from(if days == 1 { "day" } else { "days" }));
+        th.set_cd_dim_hm(false);
+        th.set_cd_words(SharedString::from(cd_words(target, today)));
+        th.set_cd_foot("To midnight, local time".into());
+    } else if target == today {
+        th.set_cd_mode(2);
+        set_days(0);
+        th.set_cd_ht(0);
+        th.set_cd_hu(0);
+        th.set_cd_mt(0);
+        th.set_cd_mu(0);
+        th.set_cd_unit("today".into());
+        th.set_cd_dim_hm(true);
+        th.set_cd_words("It's today".into());
+        th.set_cd_foot("It's today".into());
+    } else {
+        let days = (today - target).num_days() as i32;
+        th.set_cd_mode(3);
+        set_days(days.min(999));
+        th.set_cd_ht(-1);
+        th.set_cd_hu(-1);
+        th.set_cd_mt(-1);
+        th.set_cd_mu(-1);
+        th.set_cd_unit("days ago".into());
+        th.set_cd_dim_hm(true);
+        th.set_cd_words(SharedString::from(if days == 1 {
+            "Yesterday".to_string()
+        } else {
+            format!("{days} days ago")
+        }));
+        th.set_cd_foot("This date has passed".into());
+    }
+}
+
+/// Recompute the Month glance from today + the browse offset. Facts only — no calendar.
+/// Builds the 7x6 Monday-first grid as a model. Called at startup, on reveal, on the
+/// next/prev/today buttons, and when the day rolls over while in front.
+fn month_update(ui: &AppWindow, state: &Rc<RefCell<State>>) {
+    use chrono::{Datelike, Local, NaiveDate};
+    fn days_in_month(y: i32, m: u32) -> u32 {
+        let (ny, nm) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
+        NaiveDate::from_ymd_opt(ny, nm, 1).unwrap().pred_opt().unwrap().day()
+    }
+    let off = state.borrow().month_off;
+    let today = Local::now().date_naive();
+    let sel = today + chrono::Duration::days(off as i64);
+    let th = ui.global::<Theme>();
+    th.set_mg_day(sel.day() as i32);
+    th.set_mg_weekday(SharedString::from(sel.format("%A").to_string()));
+    th.set_mg_month_title(SharedString::from(sel.format("%B %Y").to_string()));
+    th.set_mg_ticket_month(SharedString::from(sel.format("%b %Y").to_string()));
+    th.set_mg_week(sel.iso_week().week() as i32);
+    th.set_mg_doy(sel.ordinal() as i32);
+    let diy = NaiveDate::from_ymd_opt(sel.year(), 12, 31).unwrap().ordinal() as i32;
+    th.set_mg_diy(diy);
+    th.set_mg_left(diy - sel.ordinal() as i32);
+    th.set_mg_year(sel.year());
+    th.set_mg_browsing(off != 0);
+    // 7x6 grid, Monday-first. ponytail: week starts Monday; the Windows first-day
+    // setting is a later platform read (flagged to Designer).
+    let first = NaiveDate::from_ymd_opt(sel.year(), sel.month(), 1).unwrap();
+    let lead = first.weekday().num_days_from_monday() as i32;
+    let ndays = days_in_month(sel.year(), sel.month()) as i32;
+    let same_month = sel.year() == today.year() && sel.month() == today.month();
+    let mut cells: Vec<MonthCell> = Vec::with_capacity(42);
+    for i in 0..42 {
+        let k = i - lead + 1;
+        if k < 1 || k > ndays {
+            cells.push(MonthCell { d: 0, now: false, sel: false });
+        } else {
+            cells.push(MonthCell {
+                d: k,
+                now: same_month && k == today.day() as i32,
+                sel: k == sel.day() as i32,
+            });
+        }
+    }
+    th.set_mg_cells(ModelRc::new(VecModel::from(cells)));
+}
+
+/// Height a slot occupies by size (roundtable: S 132, M 168, L 360).
+fn widget_slot_h(size: u8) -> f32 {
+    match size {
+        0 => 132.0,
+        1 => 168.0,
+        _ => 360.0,
+    }
+}
+
+/// Rebuild the widget stack from config: keep the list in order, cap to what fits the
+/// region height, and set the geometry the host + grid read. Called at startup, on
+/// reveal, and after a toggle/size change — never on a timer.
+fn widgets_rebuild(ui: &AppWindow, state: &Rc<RefCell<State>>) {
+    const GAP: f32 = 16.0;
+    let (on, list) = {
+        let c = &state.borrow().cfg;
+        (c.widgets, c.widgets_list.clone())
+    };
+    // Region height budget from the window (falls back to the default drawer height).
+    let scale = ui.window().scale_factor().max(0.1);
+    let win_h = ui.window().size().height as f32 / scale;
+    let region_h = (win_h - 190.0).max(132.0);
+
+    let mut tiles: Vec<WidgetTile> = Vec::new();
+    let mut kind_size = [-1i32; 8];
+    let mut used = 0.0f32;
+    let mut any_wide = false;
+    if on {
+        for s in &list {
+            let h = widget_slot_h(s.size);
+            let need = if tiles.is_empty() { h } else { used + GAP + h };
+            if need > region_h {
+                continue; // doesn't fit — dropped; the picker disables toggling more
+            }
+            used = need;
+            if s.size > 0 {
+                any_wide = true;
+            }
+            let k = config::widget_kind_index(&s.kind);
+            if (0..8).contains(&k) {
+                kind_size[k as usize] = s.size as i32;
+            }
+            tiles.push(WidgetTile {
+                kind: k,
+                size: s.size as i32,
+            });
+        }
+    }
+    let stack_w = if tiles.is_empty() {
+        0.0
+    } else if any_wide {
+        392.0
+    } else {
+        132.0
+    };
+    // "full" = even a small (132) widget can't be added on top of what's kept.
+    let full = on && {
+        let need = if tiles.is_empty() { 132.0 } else { used + GAP + 132.0 };
+        need > region_h
+    };
+
+    ui.set_widgets_list(ModelRc::new(VecModel::from(tiles)));
+    ui.set_widget_kind_size(ModelRc::new(VecModel::from(kind_size.to_vec())));
+    ui.set_widget_stack_w(stack_w);
+    ui.set_widget_stack_h(used);
+    ui.set_widget_region_w(if stack_w > 0.0 { stack_w + 48.0 } else { 0.0 });
+    ui.set_widgets_full(full);
+}
+
+/// Recompute the Clock widget: local time always, plus a manually-set second zone
+/// (fixed UTC offset — no tz database, no DST shifts). Called at startup, on reveal,
+/// each minute while in front, and after an edit. Pure offset math lives in `clock`.
+fn clock_update(ui: &AppWindow, state: &Rc<RefCell<State>>) {
+    use chrono::{Duration, Local, Offset, Timelike};
+    let (zone, name, offset, analog, scrub) = {
+        let c = &state.borrow().cfg;
+        (
+            c.clock_zone,
+            c.clock_name.clone(),
+            c.clock_offset,
+            c.clock_analog,
+            state.borrow().clk_scrub,
+        )
+    };
+    let th = ui.global::<Theme>();
+    th.set_ck_analog(analog);
+    let now = Local::now();
+    let here_off = now.offset().fix().local_minus_utc() / 60; // minutes from UTC
+    let here_now = now.hour() as i32 * 60 + now.minute() as i32;
+    // Shown HERE time: the planned minute while scrubbing, else live. Planning stays
+    // within today's 0..1440, so here never crosses its own calendar day.
+    let here_shown = scrub.unwrap_or(here_now);
+    th.set_ck_here_hh(here_shown / 60);
+    th.set_ck_here_mm(here_shown % 60);
+    th.set_ck_here_date(SharedString::from(now.format("%a %-d %b").to_string()));
+    th.set_ck_here_off(SharedString::from(clock::fmt_offset(here_off)));
+    th.set_ck_cur_frac(here_shown as f32 / 1440.0);
+
+    th.set_ck_has_zone(zone);
+    th.set_ck_raw_name(SharedString::from(name.clone()));
+    th.set_ck_raw_off(SharedString::from(if zone {
+        clock::fmt_offset(offset).trim_start_matches("UTC").to_string()
+    } else {
+        String::new()
+    }));
+
+    // Unwrap hand angles so 59→00 rolls forward, not back 354°. NaN = first set.
+    let set_ang = |st: &Rc<RefCell<State>>, idx: usize, target: f32| -> f32 {
+        let prev = st.borrow().clk_ang[idx];
+        let v = if prev.is_nan() {
+            target
+        } else {
+            prev + (((target - prev) % 360.0) + 540.0) % 360.0 - 180.0
+        };
+        st.borrow_mut().clk_ang[idx] = v;
+        v
+    };
+    let hand_angles = |m: i32| ((m % 720) as f32 * 0.5, (m % 60) as f32 * 6.0);
+
+    let (hh_a, mh_a) = hand_angles(here_shown);
+    th.set_ck_here_hh_ang(set_ang(state, 0, hh_a));
+    th.set_ck_here_mh_ang(set_ang(state, 1, mh_a));
+
+    if !zone {
+        th.set_ck_plan_text(SharedString::from("Add a second zone to plan across both"));
+        return;
+    }
+
+    let delta = offset - here_off; // there is `delta` minutes ahead of here
+    let there_raw = here_shown + delta;
+    let there_cross = there_raw.div_euclid(1440); // -1 yesterday, 0 same, +1 tomorrow
+    let there_shown = there_raw.rem_euclid(1440);
+    th.set_ck_there_hh(there_shown / 60);
+    th.set_ck_there_mm(there_shown % 60);
+    th.set_ck_there_name(SharedString::from(if name.trim().is_empty() {
+        clock::fmt_offset(offset)
+    } else {
+        name.clone()
+    }));
+    let (t_hh_a, t_mh_a) = hand_angles(there_shown);
+    th.set_ck_there_hh_ang(set_ang(state, 2, t_hh_a));
+    th.set_ck_there_mh_ang(set_ang(state, 3, t_mh_a));
+
+    let there_date = now.date_naive() + Duration::days(there_cross as i64);
+    let day_word = match there_cross {
+        1 => " · tomorrow",
+        -1 => " · yesterday",
+        _ => "",
+    };
+    th.set_ck_there_date(SharedString::from(format!(
+        "{}{}",
+        there_date.format("%a %-d %b"),
+        day_word
+    )));
+    th.set_ck_there_off(SharedString::from(clock::fmt_offset(offset)));
+    th.set_ck_there_day(clock::is_day((there_shown / 60) as u32));
+    th.set_ck_diff_words(SharedString::from(clock::diff_words(delta)));
+
+    // S caption uses the LIVE weekday + difference (a constant relationship).
+    let live_cross = (here_now + delta).div_euclid(1440);
+    let live_there_date = now.date_naive() + Duration::days(live_cross as i64);
+    th.set_ck_scap(SharedString::from(format!(
+        "{} · {}",
+        live_there_date.format("%a"),
+        clock::fmt_diff(delta)
+    )));
+
+    // There's night bands on the here-axis: there's day window 06:00–18:00 maps to
+    // here-minutes [360 − delta, 1080 − delta].
+    let bands = clock::night_bands(360 - delta, 1080 - delta);
+    let (n1, n2) = (bands.first().copied(), bands.get(1).copied());
+    th.set_ck_there_n1x(n1.map_or(0.0, |b| b.0));
+    th.set_ck_there_n1w(n1.map_or(0.0, |b| b.1));
+    th.set_ck_there_n2x(n2.map_or(0.0, |b| b.0));
+    th.set_ck_there_n2w(n2.map_or(0.0, |b| b.1));
+
+    // Footer: the plan sentence while scrubbing, else the live relationship.
+    let plan = if scrub.is_some() {
+        format!(
+            "Planned: {:02}:{:02} here is {:02}:{:02} there",
+            here_shown / 60,
+            here_shown % 60,
+            there_shown / 60,
+            there_shown % 60
+        )
+    } else {
+        let disp = if name.trim().is_empty() {
+            clock::fmt_offset(offset)
+        } else {
+            name
+        };
+        format!("{} is {}", disp, clock::diff_words(delta))
+    };
+    th.set_ck_plan_text(SharedString::from(plan));
+}
+
+/// Read battery + fixed-disk free space ONCE and publish it to the System glance.
+/// Called only on reveal + startup — no polling, no timers (see src/sysinfo.rs).
+fn system_update(ui: &AppWindow, _state: &Rc<RefCell<State>>) {
+    use chrono::{Local, Timelike};
+    let info = sysinfo::read();
+    let th = ui.global::<Theme>();
+    let now = Local::now();
+    th.set_sys_read_at(SharedString::from(format!("{:02}:{:02}", now.hour(), now.minute())));
+
+    let na = |title: &str| SysCell {
+        kind: 2,
+        title: title.into(),
+        big: "—".into(),
+        unit: "".into(),
+        sub: "Couldn't read".into(),
+        low: false,
+        frac: 0.0,
+    };
+
+    let mut cells: Vec<SysCell> = Vec::new();
+    if let Some(b) = &info.battery {
+        let low = sysinfo::battery_low(b.pct, b.status);
+        let sub = match b.status {
+            sysinfo::BatStatus::Charging => "Charging".to_string(),
+            sysinfo::BatStatus::Full => "Plugged in · full".to_string(),
+            sysinfo::BatStatus::Discharging => match b.minutes_left {
+                Some(m) => format!("{}{} left", if low { "Low · " } else { "" }, sysinfo::hm(m)),
+                None => "On battery".to_string(),
+            },
+        };
+        cells.push(SysCell {
+            kind: 0,
+            title: "Battery".into(),
+            big: b.pct.to_string().into(),
+            unit: "%".into(),
+            sub: sub.into(),
+            low,
+            frac: b.pct as f32 / 100.0,
+        });
+    }
+    for d in &info.drives {
+        let (fv, fu) = sysinfo::gb_label(d.free_gib);
+        let (sv, su) = sysinfo::gb_label(d.size_gib);
+        let low = sysinfo::disk_low(d.free_gib, d.size_gib);
+        let used = if d.size_gib > 0.0 {
+            (1.0 - d.free_gib / d.size_gib) as f32
+        } else {
+            0.0
+        };
+        let where_ = if d.label.trim().is_empty() {
+            d.letter.clone()
+        } else {
+            format!("{} ({})", d.label, d.letter)
+        };
+        cells.push(SysCell {
+            kind: 1,
+            title: format!("Free on {where_}").into(),
+            big: fv.into(),
+            unit: fu.into(),
+            sub: format!("{}of {} {}", if low { "Low · " } else { "" }, sv, su).into(),
+            low,
+            frac: used,
+        });
+    }
+
+    let hero0 = cells.first().cloned().unwrap_or_else(|| na("Battery"));
+    let hero1 = cells.get(1).cloned().unwrap_or_else(|| na("Disk"));
+    th.set_sys_hero0(hero0);
+    th.set_sys_hero1(hero1);
+    // L layout drive list: every drive (kind 1), or a "couldn't read" row if none.
+    let list: Vec<SysCell> = cells.iter().filter(|c| c.kind == 1).cloned().collect();
+    let list = if list.is_empty() { vec![na("Disk")] } else { list };
+    th.set_sys_list(ModelRc::new(VecModel::from(list)));
+}
+
 fn update_sky(ui: &AppWindow, state: &Rc<RefCell<State>>) {
-    let s = sky::at(local_hour());
+    let hour = local_hour();
+    let s = sky::at(hour);
     let t = ui.global::<Theme>();
+    // Contrast fix: refresh the widget pane stops for the current phase.
+    let (pb1, pb2) = pane_stops(t.get_bg(), hour);
+    t.set_pane_bk1(pb1);
+    t.set_pane_bk2(pb2);
+    // The shared frosted material (FrostPane): phase scrim tint + sun-side shadow.
+    let (scrim, sign) = pane_scrim(t.get_bg(), hour);
+    let fm = ui.global::<FrostMat>();
+    fm.set_scrim(scrim);
+    fm.set_shadow_sign(sign);
+    // Day arc clock: advance real-hour, and keep day-hour on it unless the user is scrubbing.
+    t.set_real_hour(hour);
+    if !t.get_day_scrubbing() {
+        t.set_day_hour(hour);
+    }
     t.set_sky_top(sky::color(s.top));
     t.set_sky_mid(sky::color(s.mid));
     t.set_sky_bottom(sky::color(s.bottom));
@@ -321,6 +1029,10 @@ fn refresh_frost(ui: &AppWindow) {
             t.set_frost(Image::default());
         }
     }
+    // FrostPane draws the same patch folders do (one material); mirror it.
+    let fm = ui.global::<FrostMat>();
+    fm.set_patch(t.get_frost());
+    fm.set_ratio(t.get_frost_ratio());
 }
 
 // ---------------- welcome ----------------
@@ -613,6 +1325,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     macro_rules! on {
         ($setter:ident, |$ui:ident, $st:ident $(, $arg:ident : $ty:ty)*| $body:block) => {{
             let weak = ui.as_weak();
+            #[allow(unused_variables)]
             let $st = state.clone();
             ui.$setter(move |$($arg),*| {
                 #[allow(unused_variables)]
@@ -660,6 +1373,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     });
     on!(on_set_motion, |ui, st, v: i32| {
         ui.global::<Theme>().set_motion(v);
+        ui.global::<WidgetMotion>().set_reduced(v == 2);
         st.borrow_mut().cfg.motion = v;
         st.borrow().cfg.save();
     });
@@ -680,6 +1394,236 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         st.borrow_mut().cfg.focus = v;
         ui.set_focus_mode(v);
         save_and_rebuild(&ui, &st);
+    });
+    on!(on_set_widgets, |ui, st, v: bool| {
+        st.borrow_mut().cfg.widgets = v;
+        ui.set_widgets_on(v);
+        st.borrow().cfg.save();
+        widgets_rebuild(&ui, &st);
+        if v && st.borrow().cfg.widgets_list.iter().any(|w| w.kind == "now_playing") {
+            media::start(ui.as_weak());
+        }
+    });
+    on!(on_toggle_widget, |ui, st, kind: i32, on: bool| {
+        let name = config::widget_kind_name(kind);
+        {
+            let mut s = st.borrow_mut();
+            if on {
+                if !s.cfg.widgets_list.iter().any(|w| w.kind == name) {
+                    s.cfg.widgets_list.push(config::WidgetSlot {
+                        kind: name.clone(),
+                        size: 1,
+                    });
+                }
+            } else {
+                s.cfg.widgets_list.retain(|w| w.kind != name);
+            }
+            s.cfg.save();
+        }
+        widgets_rebuild(&ui, &st);
+        if on && kind == 1 {
+            media::start(ui.as_weak());
+        }
+    });
+    on!(on_set_slot_size, |ui, st, kind: i32, size: i32| {
+        let name = config::widget_kind_name(kind);
+        {
+            let mut s = st.borrow_mut();
+            let sz = size.clamp(0, 2) as u8;
+            for w in s.cfg.widgets_list.iter_mut() {
+                if w.kind == name {
+                    w.size = sz;
+                }
+            }
+            s.cfg.save();
+        }
+        widgets_rebuild(&ui, &st);
+    });
+    on!(on_np_set_hide_titles, |ui, st, v: bool| {
+        st.borrow_mut().cfg.np_hide_titles = v;
+        ui.set_np_hide_titles(v);
+        st.borrow().cfg.save();
+    });
+    on!(on_focus_set, |ui, st, f: f32| {
+        // Dial release / keyboard: set the focus length. Not persisted (a timer is
+        // session state, not a preference).
+        let m = f.max(0.0).min(60.0);
+        {
+            let mut s = st.borrow_mut();
+            s.focus_set_min = m.round() as i32;
+            s.focus_end = None;
+        }
+        let th = ui.global::<Theme>();
+        th.set_focus_running(false);
+        th.set_focus_done(false);
+        th.set_focus_disp(m);
+        th.set_focus_remaining((m * 60.0).round() as i32);
+        th.set_focus_status(SharedString::from(if m <= 0.0 { "Set a time" } else { "Ready" }));
+    });
+    on!(on_focus_toggle, |ui, st| {
+        let th = ui.global::<Theme>();
+        if th.get_focus_running() {
+            th.set_focus_running(false);
+            st.borrow_mut().focus_end = None;
+            th.set_focus_status("Paused".into());
+            return;
+        }
+        let secs = if th.get_focus_done() {
+            st.borrow().focus_set_min * 60
+        } else {
+            th.get_focus_remaining()
+        };
+        if secs <= 0 {
+            return;
+        }
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(secs as u64);
+        st.borrow_mut().focus_end = Some(end);
+        th.set_focus_running(true);
+        th.set_focus_done(false);
+        th.set_focus_remaining(secs);
+        th.set_focus_disp(secs as f32 / 60.0);
+        th.set_focus_status(SharedString::from(format!("Ends {}", ends_hhmm(secs))));
+    });
+    on!(on_focus_reset, |ui, st| {
+        let m = st.borrow().focus_set_min;
+        st.borrow_mut().focus_end = None;
+        let th = ui.global::<Theme>();
+        th.set_focus_running(false);
+        th.set_focus_done(false);
+        th.set_focus_remaining(m * 60);
+        th.set_focus_disp(m as f32);
+        th.set_focus_status("Ready".into());
+    });
+    on!(on_cd_save, |ui, st, name: SharedString, date: SharedString| {
+        // Typed target date: validate (chrono) before persisting. Empty = clear the date.
+        // An invalid non-empty date keeps the old one, so a typo never wipes a good date.
+        let date = date.trim().to_string();
+        let valid = date.is_empty()
+            || chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d").is_ok();
+        {
+            let mut s = st.borrow_mut();
+            s.cfg.countdown_name = name.trim().to_string();
+            if valid {
+                s.cfg.countdown_date = date;
+            }
+            s.cfg.save();
+        }
+        countdown_update(&ui, &st);
+    });
+    on!(on_mg_next, |ui, st| {
+        st.borrow_mut().month_off += 1;
+        month_update(&ui, &st);
+    });
+    on!(on_mg_prev, |ui, st| {
+        st.borrow_mut().month_off -= 1;
+        month_update(&ui, &st);
+    });
+    on!(on_mg_today, |ui, st| {
+        st.borrow_mut().month_off = 0;
+        month_update(&ui, &st);
+    });
+    on!(on_ck_save, |ui, st, name: SharedString, off: SharedString| {
+        // Typed UTC offset: validate before persisting. A bad offset keeps the old
+        // zone (so a typo never clears a good one) but still saves the label.
+        let parsed = clock::parse_offset(off.as_str());
+        {
+            let mut s = st.borrow_mut();
+            s.cfg.clock_name = name.trim().to_string();
+            if let Some(min) = parsed {
+                s.cfg.clock_offset = min;
+                s.cfg.clock_zone = true;
+            }
+            s.cfg.save();
+        }
+        clock_update(&ui, &st);
+    });
+    on!(on_ck_remove, |ui, st| {
+        {
+            let mut s = st.borrow_mut();
+            s.cfg.clock_zone = false;
+            s.cfg.clock_name.clear();
+            s.cfg.save();
+        }
+        clock_update(&ui, &st);
+    });
+    on!(on_ck_scrub, |ui, st, f: f32| {
+        // 1:1 drag: plan to this fraction of the day (clamped to 00:00–23:45).
+        let m = ((f * 1440.0).round() as i32).clamp(0, 1425);
+        st.borrow_mut().clk_scrub = Some(m);
+        ui.global::<Theme>().set_ck_scrubbing(true);
+        clock_update(&ui, &st);
+    });
+    on!(on_ck_scrub_end, |ui, st, f: f32| {
+        // Release: spring to the nearest 15 minutes and keep the plan.
+        let raw = (f * 1440.0).round() as i32;
+        let m = ((raw as f32 / 15.0).round() as i32 * 15).clamp(0, 1425);
+        st.borrow_mut().clk_scrub = Some(m);
+        ui.global::<Theme>().set_ck_scrubbing(false);
+        clock_update(&ui, &st);
+    });
+    on!(on_ck_now, |ui, st| {
+        st.borrow_mut().clk_scrub = None;
+        ui.global::<Theme>().set_ck_scrubbing(false);
+        clock_update(&ui, &st);
+    });
+    on!(on_ck_set_analog, |ui, st, on: bool| {
+        {
+            let mut s = st.borrow_mut();
+            s.cfg.clock_analog = on;
+            s.cfg.save();
+        }
+        clock_update(&ui, &st);
+    });
+    on!(on_np_toggle, |ui, st| {
+        // Real session: let the OS flip the state; the event updates np-playing.
+        if media::active() {
+            media::toggle();
+            return;
+        }
+        let th = ui.global::<Theme>();
+        th.set_np_playing(!th.get_np_playing());
+    });
+    on!(on_np_next, |ui, st| {
+        if media::active() {
+            media::next();
+            return;
+        }
+        let tracks = np_sample_tracks();
+        let i = {
+            let mut s = st.borrow_mut();
+            s.np_i = (s.np_i + 1) % tracks.len();
+            s.np_i
+        };
+        ui.set_np_track(tracks[i].clone());
+        ui.set_np_pos(0);
+    });
+    on!(on_np_prev, |ui, st| {
+        if media::active() {
+            media::prev();
+            return;
+        }
+        // within the first ~4s, "previous" restarts the track; otherwise go back one
+        if ui.get_np_pos() > 4 {
+            ui.set_np_pos(0);
+            return;
+        }
+        let tracks = np_sample_tracks();
+        let i = {
+            let mut s = st.borrow_mut();
+            s.np_i = (s.np_i + tracks.len() - 1) % tracks.len();
+            s.np_i
+        };
+        ui.set_np_track(tracks[i].clone());
+        ui.set_np_pos(0);
+    });
+    on!(on_np_seek, |ui, st, f: f32| {
+        let dur = ui.get_np_track().duration;
+        if media::active() {
+            media::seek(f, dur);
+            return;
+        }
+        let p = (f.clamp(0.0, 1.0) * dur as f32).round() as i32;
+        ui.set_np_pos(p);
     });
     on!(on_replay, |ui, st| {
         let was = st.borrow().cfg.welcome;

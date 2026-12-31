@@ -115,4 +115,18 @@ mod tests {
         assert_eq!(rank("edit a photo", &items, 3)[0], 3);
         assert_eq!(rank("spo", &items, 3)[0], 2);
     }
+
+    // Non-ASCII input must never panic (all matching is char-based, no byte slicing)
+    // and an Indic prefix must still match. Researcher's Indic-fallback check, logic side.
+    #[test]
+    fn non_ascii_input_is_safe() {
+        let items = [s("ಕನ್ನಡ", "kannada group"), s("Spotify", "music")];
+        // Kannada prefix matches the Kannada name, ranked first.
+        assert_eq!(rank("ಕನ್", &items, 3).first(), Some(&0));
+        // Longer Indic and CJK queries must not panic on char boundaries.
+        let _ = rank("ದೇವನಾಗರಿ", &items, 3);
+        let _ = rank("日本語ひらがな", &items, 3);
+        // A non-matching multibyte query simply scores nothing for an ASCII app.
+        assert!(score("ಕ", &items[1]).is_none());
+    }
 }

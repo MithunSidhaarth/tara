@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 
 use windows::core::{w, Interface, HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE, HWND, RECT, SIZE};
+use windows::Win32::Foundation::{BOOL, ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE, HWND, RECT, SIZE};
 use windows::Win32::System::Registry::{RegCloseKey, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ};
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER,
@@ -31,7 +31,8 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, SetForegroundWindow,
     SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, GWLP_HWNDPARENT, GWL_EXSTYLE,
-    HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, MSG, SM_CXSCREEN, SM_CYSCREEN, SPI_GETDESKWALLPAPER, SPI_GETWORKAREA,
+    HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, MSG, SM_CXSCREEN, SM_CYSCREEN,
+    SPI_GETCLIENTAREAANIMATION, SPI_GETDESKWALLPAPER, SPI_GETWORKAREA,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOWNORMAL,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_HOTKEY, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
@@ -72,6 +73,23 @@ pub fn work_area() -> (i32, i32, u32, u32) {
         let (w, h) = screen_size();
         (0, 0, w, h)
     }
+}
+
+/// True when Windows "Show animations" (SPI_GETCLIENTAREAANIMATION) is OFF — the
+/// user asked the OS for reduced motion. Defaults to false (animations allowed) if
+/// the query fails, so a bad read never freezes motion.
+pub fn reduced_motion() -> bool {
+    let mut anim = BOOL(1);
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(&mut anim as *mut BOOL as *mut c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+        .is_ok()
+    };
+    ok && !anim.as_bool()
 }
 
 /// How many times each program was started, from Windows' own records (UserAssist).

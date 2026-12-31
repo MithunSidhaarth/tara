@@ -17,9 +17,13 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # Skia draws through Direct3D on Windows: smoother animation than the OpenGL renderer.
 slint = { version = "1.19", features = ["renderer-skia"] }
 windows = { version = "0.58", features = [
+  "Foundation",            # TimeSpan, IAsyncOperation, TypedEventHandler (GSMTC)
+  "Media_Control",         # Global System Media Transport Controls — Now playing
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
+  "Win32_Storage_FileSystem", # System glance: disk free / drive type / volume label
   "Win32_System_Com",
+  "Win32_System_Power",       # System glance: GetSystemPowerStatus (battery)
   "Win32_System_LibraryLoader",
   "Win32_System_Registry",
   "Win32_System_Threading",

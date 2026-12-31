@@ -73,6 +73,10 @@ pub fn wallpaper_path() -> Option<PathBuf> {
     None
 }
 
+pub fn reduced_motion() -> bool {
+    false
+}
+
 pub fn configure_window(_raw: isize, _desktop_mode: bool) {}
 pub fn send_back(_raw: isize) {}
 pub fn bring_front(_raw: isize) {}
