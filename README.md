@@ -2,12 +2,13 @@
 
 *Every app, always on display.*
 
-Tara is a frosted-glass app drawer for Windows 10 and 11. It sits on your desktop,
-under your windows, like a living wallpaper of all your apps. Press **Alt + Space**
-from anywhere to bring it forward, start typing, and press **Enter**.
+Tara is a frosted-glass app drawer for Windows. It's built and tested on Windows 11;
+Windows 10 is intended but not verified. It sits on your desktop, under your windows,
+like a living wallpaper of all your apps. Press **Alt + Space** from anywhere to bring
+it forward, start typing, and press **Enter**.
 
 Built in Rust with [Slint](https://slint.dev): one small native program, no browser
-engine, no background polling, no web results.
+engine, no network access, no web results — and nothing runs while Tara is hidden.
 
 ## What it does
 
@@ -94,8 +95,10 @@ instead of living on the desktop.
   patch of that copy, so it looks like frosted glass over your wallpaper, but nothing
   is blurred while Tara runs.
 - **Little runs while idle.** Slint only redraws when something changes. The Sky's
-  clouds move 10 times a second and its colours update once a minute. Set Motion to
-  Off to freeze them, or use the Wallpaper background for zero idle work.
+  clouds move 10 times a second and its colours update once a minute — and both pause
+  when Tara isn't the front window, so nothing animates while it's hidden behind your
+  work. Set Motion to Off to freeze them, or use the Wallpaper background for zero idle
+  work.
 - **Drawn on the graphics card.** On Windows, Tara uses Slint's Skia renderer
   (Direct3D).
 - **Icons** are read once at 96 px. A few hundred apps take a few MB.
@@ -120,3 +123,9 @@ instead of living on the desktop.
 - On a second monitor, Tara uses the main screen only.
 - The wallpaper is read at start-up. Restart Tara after changing it.
 - Switching to or from Live desktop restarts Tara (it needs a see-through window).
+- **tara.exe is unsigned**, so Windows SmartScreen warns on first run ("Windows
+  protected your PC"). Choose **More info → Run anyway**, or verify the download
+  against `SHA256SUMS.txt` from the release.
+- While Tara runs it claims **Alt + Space** globally, so that shortcut opens Tara
+  instead of the window's system menu (move / size / close). Quit Tara to get the
+  system menu back.
