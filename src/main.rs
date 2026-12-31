@@ -6,6 +6,7 @@ mod categorize;
 mod clock;
 mod config;
 mod contrast;
+mod handoff;
 mod sysinfo;
 mod media;
 mod platform;
@@ -1360,6 +1361,12 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
                 go_back(&ui);
             }
         });
+    });
+    on!(on_handoff, |ui, st, q: SharedString| {
+        // Read the chosen browser (may be None) and hand off. The typed text is
+        // passed straight to handoff and never logged or stored.
+        let browser = st.borrow().cfg.browser.clone();
+        handoff::perform(q.as_str(), browser.as_deref().map(std::path::Path::new));
     });
     on!(on_set_layout, |ui, st, l: i32| {
         ui.set_layout(l);

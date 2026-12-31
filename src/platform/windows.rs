@@ -268,6 +268,24 @@ pub fn launch(id: &str) {
     }
 }
 
+/// Open a URL in the OS default browser. SECURITY: `ShellExecuteW "open"` runs
+/// whatever handler is registered for the scheme (including `file:`, `ms-*`, an
+/// `.exe` path), so the caller MUST pass only an already-validated http/https URL
+/// (see `handoff::safe_http_url`). Parameters and working directory stay null.
+pub fn open_url_default(url: &str) {
+    let target = HSTRING::from(url);
+    unsafe {
+        ShellExecuteW(
+            HWND::default(),
+            w!("open"),
+            &target,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+    }
+}
+
 pub fn wallpaper_path() -> Option<PathBuf> {
     let mut buf = [0u16; 520];
     unsafe {

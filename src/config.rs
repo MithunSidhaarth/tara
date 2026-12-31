@@ -98,6 +98,10 @@ pub struct Config {
     pub clock_offset: i32,
     /// Clock face: false = digital rolling digits, true = 64px analog face.
     pub clock_analog: bool,
+    /// Browser the first-use chooser picked, as an absolute path to its `.exe`
+    /// (Aki or any browser). None = not chosen yet; the hand-off falls back to the
+    /// OS default browser. Only the path is stored — never anything the user typed.
+    pub browser: Option<String>,
 }
 
 impl Default for Config {
@@ -128,6 +132,7 @@ impl Default for Config {
             clock_name: String::new(),
             clock_offset: 0,
             clock_analog: false,
+            browser: None,
         }
     }
 }

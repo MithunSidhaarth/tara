@@ -69,6 +69,10 @@ pub fn launch(id: &str) {
     println!("Tara (demo): would launch {id}");
 }
 
+pub fn open_url_default(url: &str) {
+    println!("Tara (demo): would open {url} in the default browser");
+}
+
 pub fn wallpaper_path() -> Option<PathBuf> {
     None
 }

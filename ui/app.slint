@@ -619,6 +619,8 @@ export component AppWindow inherits Window {
 
     callback query-edited(string);
     callback launch(int);
+    // Enter on the search box with no app match: hand the typed text to the browser.
+    callback handoff(string);
     callback set-layout(int);
     callback set-icons(int);
     callback set-motion(int);
@@ -1093,7 +1095,16 @@ export component AppWindow inherits Window {
                 font-weight: root.layout == 2 ? 300 : 400;
                 single-line: true;
                 edited => { root.query = self.text; root.query-edited(self.text); }
-                accepted => { if (root.results.length > 0) { root.start-launch(root.results[0], root.width / 2 - 32px, 220px, 64px); root.clear-search(); } }
+                accepted => {
+                    if (root.results.length > 0) {
+                        root.start-launch(root.results[0], root.width / 2 - 32px, 220px, 64px);
+                        root.clear-search();
+                    } else if (root.query != "") {
+                        // No app matched: a URL or unrecognised text goes to the browser.
+                        root.handoff(root.query);
+                        root.clear-search();
+                    }
+                }
             }
             Text {
                 x: 50px; height: parent.height; vertical-alignment: center;
