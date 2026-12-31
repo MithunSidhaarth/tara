@@ -94,13 +94,14 @@ What it reads and stores, all locally:
   Tara's own tally of launches you make from Tara. This is used only to rank and
   filter apps.
 - **Your settings**, in `%APPDATA%\Tara\config.json`: layout, icon style, motion,
-  the groups you moved apps to, the apps you hid, your per-app launch counts, and
-  whether Start-with-Windows is on. Nothing in this file leaves your PC.
+  the groups you moved apps to, the apps you hid, your per-app launch counts and
+  last-opened times, and whether Start-with-Windows is on. Nothing in this file leaves
+  your PC.
 - **What's playing** (only when the Now playing widget is on). Tara reads the song
   title and artist your media apps report to Windows, to show them. That text is kept
   in memory only, not saved or sent anywhere, and you can hide it ("Hide titles").
 - **System details** (only when the System widget is on). Tara reads your battery
-  status, your fixed drives (letters and volume labels) and their free and total
+  status, your fixed drives (letters and volume labels) and their available and total
   space, once when it opens. Kept in memory only, not saved or sent anywhere. Both
   the Now playing and System widgets are off until you turn them on.
 
