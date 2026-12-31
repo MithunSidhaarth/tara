@@ -220,8 +220,11 @@ export component Digit inherits Rectangle {
     }
 }
 
-// m:ss as rolling digits. `sec` is clamped >= 0.
-export component TimeRoll inherits HorizontalLayout {
+// m:ss as one Text. The old version drew each digit and the colon as separate
+// glyphs; the colon cell drifted ~22px below onto the pane rim and the digits
+// read as "00 00" (real-vs-mock.md #1). Geist Mono fixes the width per digit so
+// the time never reflows as it ticks. `sec` is clamped >= 0.
+export component TimeRoll inherits Text {
     in property <int> sec;
     in property <length> ch: 40px;
     in property <color> fg: #ffffff;
@@ -229,13 +232,15 @@ export component TimeRoll inherits HorizontalLayout {
     property <int> s: max(0, root.sec);
     property <int> mm: floor(s / 60);
     property <int> ss: mod(s, 60);
-    alignment: start;
-    spacing: 0px;
-    Digit { d: floor(mm / 10); cw: root.ch * 0.52; ch: root.ch; fg: root.fg; weight: root.weight; }
-    Digit { d: mod(mm, 10); cw: root.ch * 0.52; ch: root.ch; fg: root.fg; weight: root.weight; }
-    Text { text: ":"; color: root.fg; font-size: root.ch * 0.8; font-weight: root.weight; vertical-alignment: center; }
-    Digit { d: floor(ss / 10); cw: root.ch * 0.52; ch: root.ch; fg: root.fg; weight: root.weight; }
-    Digit { d: mod(ss, 10); cw: root.ch * 0.52; ch: root.ch; fg: root.fg; weight: root.weight; }
+    property <string> mm2: root.mm < 10 ? "0\{root.mm}" : "\{root.mm}";
+    property <string> ss2: root.ss < 10 ? "0\{root.ss}" : "\{root.ss}";
+    text: "\{root.mm2}:\{root.ss2}";
+    color: root.fg;
+    font-family: "Geist Mono";
+    font-size: root.ch * 0.82;
+    font-weight: root.weight;
+    height: root.ch;
+    vertical-alignment: center;
 }
 
 // The glyph drawn on a Key (no icon assets needed): play / pause / next / prev.
