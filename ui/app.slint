@@ -64,6 +64,8 @@ export global Theme {
     // frost-image pixels per logical pixel
     in property <float> frost-ratio: 0.1;
     in property <bool> overlay: false;
+    // Start Tara when Windows starts (settings mirror of config.startup).
+    in-out property <bool> startup: false;
     in-out property <int> motion: 0;
     in-out property <int> icon-style: 0;
     // widget host: front = IN_FRONT mirror (pauses widget loops when behind);
@@ -632,6 +634,8 @@ export component AppWindow inherits Window {
     callback set-background(int);
     callback set-focus(bool);
     callback set-widgets(bool);
+    callback set-startup(bool);        // start Tara when Windows starts
+    callback set-start-hidden(bool);   // true = start hidden (open with the hotkey)
     callback toggle-widget(int, bool);   // kind, on
     callback set-slot-size(int, int);    // kind, size
     callback np-toggle();
@@ -1265,6 +1269,18 @@ export component AppWindow inherits Window {
                         spacing: 3px;
                         Seg { text: "Apps I use"; active: root.focus-mode; clicked => { root.set-focus(true); } }
                         Seg { text: "Everything"; active: !root.focus-mode; clicked => { root.set-focus(false); } }
+                    }
+                    Text { text: "Start with Windows"; color: Theme.muted; font-size: 12px; }
+                    HorizontalLayout {
+                        spacing: 3px;
+                        Seg { text: "Off"; active: !Theme.startup; clicked => { root.set-startup(false); } }
+                        Seg { text: "On"; active: Theme.startup; clicked => { root.set-startup(true); } }
+                    }
+                    Text { text: "When Tara opens"; color: Theme.muted; font-size: 12px; }
+                    HorizontalLayout {
+                        spacing: 3px;
+                        Seg { text: "Show Tara"; active: !Theme.overlay; clicked => { root.set-start-hidden(false); } }
+                        Seg { text: "Start hidden"; active: Theme.overlay; clicked => { root.set-start-hidden(true); } }
                     }
                     Text { text: "Widgets"; color: Theme.muted; font-size: 12px; }
                     HorizontalLayout {

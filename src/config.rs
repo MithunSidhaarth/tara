@@ -102,6 +102,9 @@ pub struct Config {
     /// (Aki or any browser). None = not chosen yet; the hand-off falls back to the
     /// OS default browser. Only the path is stored — never anything the user typed.
     pub browser: Option<String>,
+    /// Start Tara when Windows starts (per-user HKCU Run entry; no admin). Off by
+    /// default — a fresh install never adds itself to startup until the user asks.
+    pub startup: bool,
 }
 
 impl Default for Config {
@@ -133,6 +136,7 @@ impl Default for Config {
             clock_offset: 0,
             clock_analog: false,
             browser: None,
+            startup: false,
         }
     }
 }

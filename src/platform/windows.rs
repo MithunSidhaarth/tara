@@ -8,8 +8,11 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 
 use windows::core::{w, Interface, HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{BOOL, ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE, HWND, RECT, SIZE};
-use windows::Win32::System::Registry::{RegCloseKey, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ};
+use windows::Win32::Foundation::{BOOL, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE, HWND, RECT, SIZE};
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegDeleteValueW, RegEnumValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
+    HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_SZ,
+};
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER,
     BI_RGB, DIB_RGB_COLORS, HBITMAP, HGDIOBJ,
@@ -283,6 +286,33 @@ pub fn open_url_default(url: &str) {
             PCWSTR::null(),
             SW_SHOWNORMAL,
         );
+    }
+}
+
+/// Enable or disable "start Tara when Windows starts" for the current user, via the
+/// HKCU `…\CurrentVersion\Run` value (no admin). `value` is the already-quoted exe
+/// path from `startup::run_value`; nothing else is written. Returns whether the
+/// change took effect (deleting an absent value counts as success).
+pub fn set_run_at_startup(enable: bool, value: &str) -> bool {
+    let path = HSTRING::from("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+    let name = HSTRING::from(crate::startup::RUN_VALUE_NAME);
+    unsafe {
+        let mut key = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, &path, 0, KEY_SET_VALUE, &mut key) != ERROR_SUCCESS {
+            return false;
+        }
+        let ok = if enable {
+            // REG_SZ wants a NUL-terminated UTF-16 string, sized in bytes.
+            let wide: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+            let bytes =
+                std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2);
+            RegSetValueExW(key, &name, 0, REG_SZ, Some(bytes)) == ERROR_SUCCESS
+        } else {
+            let r = RegDeleteValueW(key, &name);
+            r == ERROR_SUCCESS || r == ERROR_FILE_NOT_FOUND
+        };
+        let _ = RegCloseKey(key);
+        ok
     }
 }
 
