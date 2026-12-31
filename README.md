@@ -84,8 +84,8 @@ removes the entry. No administrator rights are needed.
 
 ## Privacy
 
-Tara runs entirely on your PC. It has **no networking code**: it opens no connections
-and sends nothing anywhere.
+Tara runs entirely on your PC. It has **no networking code of its own**: Tara itself
+opens no connections and sends nothing over the network.
 
 What it reads and stores, all locally:
 
@@ -99,9 +99,10 @@ What it reads and stores, all locally:
 
 The one time Tara reaches outside itself is when you press **Enter** on a search that
 matches **no installed app**. Tara then asks Windows to open your **default browser**
-(or a browser you pick in Settings) — either on the address you typed, or on a
-**DuckDuckGo** search for your text. Your browser does the networking; Tara only
-hands it the text. Tara itself still makes no network connections.
+(or a browser you pick in Settings) — either on the address you typed, or on a web
+search for your text (**DuckDuckGo** by default; a Firefox-family browser runs it
+through its own search engine). Your browser does the networking; Tara only hands it
+the text. Tara itself still opens no network connections.
 
 ## Settings file
 
@@ -129,7 +130,15 @@ instead of living on the desktop. **Settings → When Tara opens** sets the same
   doesn't animate.
 - **Drawn on the graphics card.** On Windows, Tara uses Slint's Skia renderer
   (Direct3D).
-- **Icons** are read once at 96 px. A few hundred apps take a few MB.
+- **Icons** are read once at 96 px.
+
+## Licence
+
+- **Tara** is released under the **MIT License** (see [`LICENSE`](LICENSE)).
+- Built with **[Slint](https://slint.dev)**, used under its **royalty-free desktop
+  licence**.
+- The bundled fonts — **Geist**, **Geist Mono** and **Bricolage Grotesque** — are
+  under the **SIL Open Font License 1.1** (`ui/fonts/OFL-*.txt`).
 
 ## Project layout
 
