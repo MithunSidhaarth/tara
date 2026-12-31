@@ -708,11 +708,18 @@ export component DayArc inherits Rectangle {
         // anchor-hour labels (M only)
         if root.size == 1: Rectangle {
             x: 0; y: parent.height - 12px; width: parent.width; height: 12px;
-            for a in [
+            for a[i] in [
                 { h: 5.0, t: "05" }, { h: 8.0, t: "08" }, { h: 12.0, t: "12" },
                 { h: 17.0, t: "17" }, { h: 21.0, t: "21" },
             ]: Text {
-                x: ((a.h - root.sun-rise) / (root.sun-set - root.sun-rise)) * parent.width - self.width / 2;
+                // Pin the end labels to the pane's inner padding: "05" sits before
+                // sun-rise so its fraction goes negative and clipped the left edge,
+                // and "21" sits after sun-set so it was pushed off the right
+                // (real-vs-mock.md #3). Left-align the first, right-align the last;
+                // the middle ticks keep the centred arc-fraction position.
+                x: i == 0 ? 0px
+                   : i == 4 ? parent.width - self.width
+                   : ((a.h - root.sun-rise) / (root.sun-set - root.sun-rise)) * parent.width - self.width / 2;
                 text: a.t; color: root.fg2; font-size: 10px;
             }
         }
