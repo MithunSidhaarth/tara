@@ -382,13 +382,17 @@ component MostUsedWidget inherits Frost {
         x: 18px; y: 13px; width: parent.width - 36px;
         text: "Most used"; align: left; size: 12px; fg: Theme.muted;
     }
-    // small: a 2x2 grid of the top 4 (absolute-positioned; extras stay hidden)
+    // small: a 2x2 grid of the top 4 (absolute-positioned; extras stay hidden).
+    // Inner rect is 132 - 2*14 = 104 high; header 16 + 8 gap leaves 80, so two
+    // rows of 36px icons with 6px row/column gaps (78px) fit without the bottom
+    // row hanging over the rim (real-vs-mock.md #2). clip guards the inner rect.
     if root.size == 0: Rectangle {
+        clip: true;
         for a[j] in root.apps: AppIcon {
-            app: a; size: 44px;
+            app: a; size: 36px;
             visible: j < 4;
-            x: 20px + mod(j, 2) * 52px;
-            y: 44px + floor(j / 2) * 48px;
+            x: 18px + mod(j, 2) * 42px;
+            y: 38px + floor(j / 2) * 42px;
             clicked(px, py, s) => { root.launch(a, px, py, s); }
         }
     }
