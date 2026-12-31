@@ -12,7 +12,7 @@ First public build. Windows only; built and run on Windows 11, Windows 10 untest
 - Four layouts (Library, Shelves, Monolith, Ribbon), three icon styles, and a Sky, Wallpaper or Live desktop background.
 - Favorites, hiding apps, moving apps between groups, and your own groups.
 - Optional "Only the apps you use" view, based on how often you open each app.
-- Small widgets you can turn on: most used, now playing, a day arc, a focus timer, a countdown, a month view, a clock, and system stats.
+- Optional widgets you can turn on: most used, now playing, a day arc, a focus timer, a countdown, a month view, a clock, and system stats.
 - Optional Start with Windows, off until you turn it on.
 - If you press Enter on text that matches no app, Tara hands it to your browser as a web address or a search (DuckDuckGo if no browser is found). Only http and https addresses are opened.
 - An About screen with the licences.

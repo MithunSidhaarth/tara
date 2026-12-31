@@ -8,7 +8,7 @@ like a living wallpaper of all your apps. Press **Alt + Space** from anywhere to
 it forward, start typing, and press **Enter**.
 
 Built in Rust with [Slint](https://slint.dev): one native program, no browser engine
-and no networking code of its own. It shows your installed apps, never web results in
+and no networking code of its own. It shows your installed apps, no web results in
 its own window, and nothing animates while Tara is hidden. (Pressing Enter with no
 local match can hand your text to your browser — see [Privacy](#privacy).)
 
@@ -68,7 +68,7 @@ local match can hand your text to your browser — see [Privacy](#privacy).)
 included workflow (`.github/workflows/build.yml`) builds `tara.exe` on GitHub's
 Windows machines. Download it from the run's **Artifacts**.
 
-**Start with Windows:** turn on **Settings → Start with Windows** (it's off by
+**Start with Windows:** turn on **TARA button → Start with Windows** (it's off by
 default). Tara adds a per-user entry so it launches at sign-in; turning it off
 removes the entry. No administrator rights are needed.
 
@@ -106,7 +106,7 @@ What it reads and stores, all locally:
 
 The one time Tara reaches outside itself is when you press **Enter** on a search that
 matches **no installed app**. Tara then asks Windows to open your **default browser**
-(or a browser you pick in Settings) — either on the address you typed, or on a web
+— either on the address you typed, or on a web
 search for your text (**DuckDuckGo** by default; a Firefox-family browser runs it
 through its own search engine). Your browser does the networking; Tara only hands it
 the text. Tara itself still opens no network connections.
@@ -122,12 +122,12 @@ Everything you change is saved to `%APPDATA%\Tara\config.json`:
 - `"startup"`: whether Tara launches when Windows starts (off by default).
 
 Set `"mode": "overlay"` if you'd rather Tara stay hidden until you press Alt + Space,
-instead of living on the desktop. **Settings → When Tara opens** sets the same thing.
+instead of living on the desktop. **TARA button → When Tara opens** sets the same thing.
 
-## How it stays light
+## Idle behaviour
 
-- **Frost without blur costs.** The wallpaper is read once at start-up, and a tiny
-  blurred copy is made (about a tenth of the screen size). Each glass pane draws its
+- **Frost without blur costs.** The wallpaper is read once at start-up, and a
+  downscaled blurred copy is made (about a tenth of the screen size). Each glass pane draws its
   patch of that copy, so it looks like frosted glass over your wallpaper, but nothing
   is blurred while Tara runs.
 - **Little runs while idle.** Slint only redraws when something changes. The Sky's
