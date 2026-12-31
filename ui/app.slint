@@ -1358,16 +1358,10 @@ export component AppWindow inherits Window {
                 radius: 26px;
                 lifted: true;
                 TouchArea { }
-                Rectangle {
-                    x: parent.width - 60px; y: 24px; width: 36px; height: 36px; border-radius: 18px;
-                    background: abx.has-hover ? #ffffff30 : #ffffff18;
-                    Text { text: "✕"; color: Theme.text; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
-                    abx := TouchArea { mouse-cursor: pointer; clicked => { root.about-open = false; } }
-                }
                 VerticalLayout {
                     x: 26px; y: 26px; width: parent.width - 52px; spacing: 8px;
                     Text { text: "About Tara"; color: Theme.text; font-size: 24px; font-weight: 600; }
-                    Text { text: "Version " + root.version + " · early version for Windows"; color: Theme.muted; font-size: 13px; }
+                    Text { text: "Version " + root.version + " · early version for Windows"; color: Theme.muted; font-size: 14px; }
                     Text {
                         text: "Your apps, right on your desktop. A frosted-glass app drawer for Windows, built in Rust with Slint.";
                         color: Theme.muted; font-size: 13px; wrap: word-wrap;
