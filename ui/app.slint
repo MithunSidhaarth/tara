@@ -7,7 +7,7 @@ import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
 import "fonts/Outfit-300.ttf";
 import "fonts/Outfit-400.ttf";
-import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, WidgetMotion, FrostMat, FrostPane } from "widgets.slint";
+import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, CsageWidget, CsageAcct, WidgetMotion, FrostMat, FrostPane } from "widgets.slint";
 export { WidgetMotion, FrostMat }
 
 // One widget in the host stack. kind = 0..7 (Rust maps the stored name), size 0/1/2.
@@ -158,6 +158,12 @@ export global Theme {
     in-out property <SysCell> sys-hero1;
     in-out property <[SysCell]> sys-list: [];
     in-out property <string> sys-read-at: "";
+    // Claude usage (csage): per-account limit percentages, read once on reveal from
+    // csage's on-disk cache (no polling). cs-found = false → the calm empty state.
+    // Rust decides each account's display name (label or "Account N"); no email here.
+    in-out property <[CsageAcct]> cs-accounts: [];
+    in-out property <bool> cs-found: false;
+    in-out property <bool> cs-hide-names: true;
     // Baked glass pane stops, set by Rust from the current phase (NOT the wallpaper,
     // so dark text never lands on a dark wallpaper-tinted pane). Sky: dawn/day/dusk/
     // night; wallpaper or live desktop: a neutral dark that stays legible over any
@@ -579,6 +585,12 @@ component WidgetStack inherits Rectangle {
                 size: tile.size;
                 bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
             }
+            if tile.kind == 8: CsageWidget {
+                x: 0; width: parent.cw; height: parent.height;
+                accounts: Theme.cs-accounts; found: Theme.cs-found;
+                size: tile.size;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
+            }
         }
     }
 }
@@ -607,8 +619,8 @@ export component AppWindow inherits Window {
     // geometry below. One instance per kind (v1).
     in-out property <bool> widgets-on: false;
     in-out property <[WidgetTile]> widgets-list: [];
-    // per-kind size (index = kind 0..7), -1 = that widget is off. Drives the picker.
-    in-out property <[int]> widget-kind-size: [-1, -1, -1, -1, -1, -1, -1, -1];
+    // per-kind size (index = kind 0..8), -1 = that widget is off. Drives the picker.
+    in-out property <[int]> widget-kind-size: [-1, -1, -1, -1, -1, -1, -1, -1, -1];
     // true when even a small widget wouldn't fit — the picker disables further toggles.
     in-out property <bool> widgets-full: false;
     // stack footprint (Rust-set): column width and total height of the kept widgets.
@@ -639,6 +651,7 @@ export component AppWindow inherits Window {
     callback np-prev();
     callback np-seek(float);
     callback np-set-hide-titles(bool);
+    callback cs-set-hide-names(bool);
     callback ck-set-analog(bool);
     callback focus-set(float);
     callback focus-toggle();
@@ -1272,7 +1285,7 @@ export component AppWindow inherits Window {
                     // region is full, off-toggles disable with a hint.
                     if root.widgets-on: VerticalLayout {
                         spacing: 4px;
-                        for name[k] in ["Most used", "Now playing", "Day arc", "Focus", "Countdown", "Month", "Clock", "System"]: HorizontalLayout {
+                        for name[k] in ["Most used", "Now playing", "Day arc", "Focus", "Countdown", "Month", "Clock", "System", "Claude usage"]: HorizontalLayout {
                             spacing: 3px;
                             Seg {
                                 text: name;
@@ -1305,6 +1318,13 @@ export component AppWindow inherits Window {
                         spacing: 3px;
                         Seg { text: "Digital"; active: !Theme.ck-analog; clicked => { root.ck-set-analog(false); } }
                         Seg { text: "Analog"; active: Theme.ck-analog; clicked => { root.ck-set-analog(true); } }
+                    }
+                    // Claude usage: hide your account labels, showing "Account N" instead
+                    // (default on — privacy on a shared screen). Shown when the widget is on.
+                    if root.widgets-on && root.widget-kind-size[8] >= 0: HorizontalLayout {
+                        spacing: 3px;
+                        Seg { text: "Hide my labels"; active: Theme.cs-hide-names; clicked => { root.cs-set-hide-names(true); } }
+                        Seg { text: "Show labels"; active: !Theme.cs-hide-names; clicked => { root.cs-set-hide-names(false); } }
                     }
                     Rectangle { height: 4px; }
                     Pill { text: "Customize apps and groups"; clicked => { root.look-open = false; root.cz-open = true; } }

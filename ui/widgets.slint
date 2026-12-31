@@ -1817,3 +1817,85 @@ export component SystemGlance inherits Rectangle {
         }
     }
 }
+
+// One Claude account, display-ready. Rust fills `name` with the user's label or
+// "Account N" (hide-names decides which) — this struct NEVER carries an email or
+// organization id (see src/csage.rs). The bars/percent strings are pre-computed.
+export struct CsageAcct {
+    name: string,       // "Account 1" or the user's own label
+    h5-frac: float,     // 5-hour window, 0..1
+    h5-pct: string,     // "42%" / "?"
+    wk-frac: float,     // 7-day window, 0..1
+    wk-pct: string,     // "71%"
+    wk-left: string,    // "2h 10m" / "reset" / ""
+    problem: string,    // "" normally, else "No reading yet"
+}
+
+// Claude usage (widget 8). Shows how full each csage account's limits are, read ONCE
+// from csage's on-disk cache on reveal (no polling, no subprocess, no network — see
+// src/csage.rs). Identifies accounts by slot number / the user's label only, never by
+// email. S: the first account's weekly bar; M: the first account, both windows; L: all
+// accounts. No csage cache → a calm "csage not found" state.
+export component CsageWidget inherits Rectangle {
+    in property <[CsageAcct]> accounts;
+    in property <bool> found;              // false → nothing readable → empty state
+    in property <int> size: 1;
+    in property <bool> light: false;
+    in property <color> bk1: #34312c;      // vestigial (call-site parity); unused
+    in property <color> bk2: #2a2824;
+    property <color> fg: root.light ? #14161b : #ffffff;
+    property <color> fg2: root.light ? #14161bcc : #ffffffcc;
+    property <int> rows: root.size == 0 ? 1 : root.size == 2 ? 6 : 2;
+
+    FrostPane { width: 100%; height: 100%; light: root.light; }
+
+    // empty state — no cache, or nothing readable in it
+    if !root.found || root.accounts.length == 0: VerticalLayout {
+        x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
+        alignment: start; spacing: 6px;
+        Text { text: "Claude usage"; color: root.fg2; font-size: 12px; }
+        Text { text: "csage not found"; color: root.fg;
+            font-family: "Bricolage Grotesque 96pt ExtraBold"; font-weight: 800;
+            font-size: root.size == 0 ? 16px : 20px; }
+        if root.size != 0: Text {
+            text: "Install csage to see each Claude account's limits here.";
+            color: root.fg2; font-size: 11px; wrap: word-wrap; }
+    }
+
+    if root.found && root.accounts.length > 0: VerticalLayout {
+        x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
+        spacing: root.size == 0 ? 6px : 10px;
+        Text { text: "Claude usage"; color: root.fg2; font-size: 11px; }
+        for a[j] in root.accounts: VerticalLayout {
+            // only as many accounts as the size can hold
+            visible: j < root.rows;
+            height: j < root.rows ? (root.size == 0 ? 70px : 54px) : 0px;
+            spacing: 3px;
+            accessible-role: text;
+            accessible-label: a.problem == "" ? (a.name + ", week " + a.wk-pct + ", five hours " + a.h5-pct)
+                                              : (a.name + ", " + a.problem);
+            Text { text: a.name; color: root.fg; font-size: 12px; font-weight: 600; overflow: elide; }
+            if a.problem != "": Text { text: a.problem; color: root.fg2; font-size: 11px; overflow: elide; }
+            // weekly bar (always, when there's a reading)
+            if a.problem == "": HorizontalLayout {
+                spacing: 8px;
+                Text { text: root.size == 0 ? "7d" : "Week"; color: root.fg2; font-size: 10px;
+                    width: root.size == 0 ? 20px : 36px; vertical-alignment: center; }
+                MatteCell { height: 8px; frac: a.wk-frac; low: a.wk-frac >= 0.9; light: root.light; }
+                Text { text: a.wk-pct; color: root.fg; font-size: 11px; width: 34px;
+                    horizontal-alignment: right; vertical-alignment: center; }
+            }
+            // 5-hour bar (M/L only — S has room for one bar)
+            if a.problem == "" && root.size != 0: HorizontalLayout {
+                spacing: 8px;
+                Text { text: "5h"; color: root.fg2; font-size: 10px; width: 36px; vertical-alignment: center; }
+                MatteCell { height: 8px; frac: a.h5-frac; low: a.h5-frac >= 0.9; light: root.light; }
+                Text { text: a.h5-pct; color: root.fg; font-size: 11px; width: 34px;
+                    horizontal-alignment: right; vertical-alignment: center; }
+            }
+            // reset countdown (L only, keeps M compact)
+            if a.problem == "" && root.size == 2 && a.wk-left != "": Text {
+                text: "Week resets in " + a.wk-left; color: root.fg2; font-size: 10px; overflow: elide; }
+        }
+    }
+}

@@ -6,6 +6,7 @@ mod categorize;
 mod clock;
 mod config;
 mod contrast;
+mod csage;
 mod sysinfo;
 mod media;
 mod platform;
@@ -151,6 +152,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_focus_mode(cfg.focus);
     ui.set_widgets_on(cfg.widgets);
     ui.set_np_hide_titles(cfg.np_hide_titles);
+    ui.global::<Theme>().set_cs_hide_names(cfg.csage_hide_names);
     ui.set_np_track(np_sample_tracks()[0].clone());
     ui.set_np_pos(0);
     {
@@ -268,6 +270,7 @@ fn main() -> Result<(), slint::PlatformError> {
     month_update(&ui, &state);
     clock_update(&ui, &state);
     system_update(&ui, &state);
+    csage_update(&ui, &state);
     widgets_rebuild(&ui, &state);
     {
         let weak = ui.as_weak();
@@ -330,6 +333,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 // (reveal is the only time the System glance reads — no polling).
                 clock_update(&ui, &state);
                 system_update(&ui, &state);
+                // csage re-reads its cache on reveal too (same no-poll rule as System).
+                csage_update(&ui, &state);
                 // Rebuild the widget stack on reveal (also recomputes the region for
                 // any window resize that happened while hidden).
                 widgets_rebuild(&ui, &state);
@@ -725,7 +730,7 @@ fn widgets_rebuild(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     let region_h = (win_h - 190.0).max(132.0);
 
     let mut tiles: Vec<WidgetTile> = Vec::new();
-    let mut kind_size = [-1i32; 8];
+    let mut kind_size = [-1i32; 9];
     let mut used = 0.0f32;
     let mut any_wide = false;
     if on {
@@ -740,7 +745,7 @@ fn widgets_rebuild(ui: &AppWindow, state: &Rc<RefCell<State>>) {
                 any_wide = true;
             }
             let k = config::widget_kind_index(&s.kind);
-            if (0..8).contains(&k) {
+            if (0..9).contains(&k) {
                 kind_size[k as usize] = s.size as i32;
             }
             tiles.push(WidgetTile {
@@ -970,6 +975,62 @@ fn system_update(ui: &AppWindow, _state: &Rc<RefCell<State>>) {
     let list: Vec<SysCell> = cells.iter().filter(|c| c.kind == 1).cloned().collect();
     let list = if list.is_empty() { vec![na("Disk")] } else { list };
     th.set_sys_list(ModelRc::new(VecModel::from(list)));
+}
+
+/// Read the csage account-usage cache ONCE and publish it to the Claude-usage widget.
+/// Called only on reveal + startup — no polling, no subprocess, no network (see
+/// src/csage.rs). Does nothing (and never opens the file) unless the widget is on, so a
+/// clean install reads nothing. The account display NAME is decided here: the user's
+/// label, or "Account N" when hide-names is on (default) or no label is set — the email
+/// in the cache is never read.
+fn csage_update(ui: &AppWindow, state: &Rc<RefCell<State>>) {
+    let th = ui.global::<Theme>();
+    let (on, hide, labels) = {
+        let s = state.borrow();
+        let on = s.cfg.widgets && s.cfg.widgets_list.iter().any(|w| w.kind == "claude_usage");
+        (on, s.cfg.csage_hide_names, s.cfg.csage_labels.clone())
+    };
+    if !on {
+        th.set_cs_found(false);
+        th.set_cs_accounts(ModelRc::new(VecModel::from(Vec::<CsageAcct>::new())));
+        return;
+    }
+    let snap = csage::read();
+    let now = chrono::Utc::now().timestamp();
+    let bar = |l: &Option<csage::Limit>| -> (f32, SharedString, SharedString) {
+        match l {
+            Some(l) => {
+                let (frac, pct, left) = csage::describe(l, now);
+                (frac, pct.into(), left.into())
+            }
+            None => (0.0, "?".into(), "".into()),
+        }
+    };
+    let rows: Vec<CsageAcct> = snap
+        .accounts
+        .iter()
+        .map(|a| {
+            // the user's label, unless hide-names is on or there's no label → "Account N"
+            let label = labels.get(&a.slot.to_string());
+            let name = match (hide, label) {
+                (false, Some(l)) if !l.trim().is_empty() => l.clone(),
+                _ => format!("Account {}", a.slot),
+            };
+            let (h5f, h5p, _) = bar(&a.five_hour);
+            let (wkf, wkp, wkl) = bar(&a.week);
+            CsageAcct {
+                name: name.into(),
+                h5_frac: h5f,
+                h5_pct: h5p,
+                wk_frac: wkf,
+                wk_pct: wkp,
+                wk_left: wkl,
+                problem: a.problem.clone().into(),
+            }
+        })
+        .collect();
+    th.set_cs_found(!rows.is_empty());
+    th.set_cs_accounts(ModelRc::new(VecModel::from(rows)));
 }
 
 fn update_sky(ui: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -1573,6 +1634,15 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
             s.cfg.save();
         }
         clock_update(&ui, &st);
+    });
+    on!(on_cs_set_hide_names, |ui, st, hide: bool| {
+        {
+            let mut s = st.borrow_mut();
+            s.cfg.csage_hide_names = hide;
+            s.cfg.save();
+        }
+        ui.global::<Theme>().set_cs_hide_names(hide);
+        csage_update(&ui, &st);
     });
     on!(on_np_toggle, |ui, st| {
         // Real session: let the OS flip the state; the event updates np-playing.

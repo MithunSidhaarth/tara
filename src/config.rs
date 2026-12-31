@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// The widget kinds, indexed the same way the UI dispatches them (0..7).
-pub const WIDGET_KINDS: [&str; 8] = [
+/// The widget kinds, indexed the same way the UI dispatches them (0..8).
+pub const WIDGET_KINDS: [&str; 9] = [
     "most_used",
     "now_playing",
     "day_arc",
@@ -15,9 +15,10 @@ pub const WIDGET_KINDS: [&str; 8] = [
     "month",
     "clock",
     "system",
+    "claude_usage",
 ];
 
-/// kind index (0..7) -> stored name. Out-of-range falls back to "most_used".
+/// kind index (0..8) -> stored name. Out-of-range falls back to "most_used".
 pub fn widget_kind_name(i: i32) -> String {
     WIDGET_KINDS
         .get(i.max(0) as usize)
@@ -98,6 +99,13 @@ pub struct Config {
     pub clock_offset: i32,
     /// Clock face: false = digital rolling digits, true = 64px analog face.
     pub clock_analog: bool,
+    /// Claude-usage (csage) widget: the user's own label for each account, keyed by
+    /// slot number (e.g. "1" -> "College"). Their words, stored locally — never an
+    /// email or anything read from csage's cache.
+    pub csage_labels: HashMap<String, String>,
+    /// Hide the labels and show "Account N" instead. Default ON (privacy on a shared
+    /// screen): a clean install never shows a name you might have typed.
+    pub csage_hide_names: bool,
 }
 
 impl Default for Config {
@@ -128,6 +136,8 @@ impl Default for Config {
             clock_name: String::new(),
             clock_offset: 0,
             clock_analog: false,
+            csage_labels: HashMap::new(),
+            csage_hide_names: true,
         }
     }
 }
