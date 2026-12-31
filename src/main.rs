@@ -6,6 +6,8 @@ mod categorize;
 mod clock;
 mod config;
 mod contrast;
+mod handoff;
+mod startup;
 mod sysinfo;
 mod media;
 mod platform;
@@ -142,12 +144,15 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.global::<WidgetMotion>().set_reduced(motion == 2);
         t.set_icon_style(cfg.icon_style);
         t.set_overlay(cfg.mode == "overlay");
+        t.set_startup(cfg.startup);
         t.set_bg(bg_index(&cfg.background));
         t.set_stars(ModelRc::new(VecModel::from(
             sky::stars(140).into_iter().map(|(x, y, s, p)| StarDot { x, y, s, p }).collect::<Vec<_>>(),
         )));
     }
     ui.set_layout(cfg.layout);
+    // About screen: the version always tracks the built binary.
+    ui.set_version(env!("CARGO_PKG_VERSION").into());
     ui.set_focus_mode(cfg.focus);
     ui.set_widgets_on(cfg.widgets);
     ui.set_np_hide_titles(cfg.np_hide_titles);
@@ -1361,6 +1366,12 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
             }
         });
     });
+    on!(on_handoff, |ui, st, q: SharedString| {
+        // Read the chosen browser (may be None) and hand off. The typed text is
+        // passed straight to handoff and never logged or stored.
+        let browser = st.borrow().cfg.browser.clone();
+        handoff::perform(q.as_str(), browser.as_deref().map(std::path::Path::new));
+    });
     on!(on_set_layout, |ui, st, l: i32| {
         ui.set_layout(l);
         st.borrow_mut().cfg.layout = l;
@@ -1403,6 +1414,32 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         if v && st.borrow().cfg.widgets_list.iter().any(|w| w.kind == "now_playing") {
             media::start(ui.as_weak());
         }
+    });
+    on!(on_set_startup, |ui, st, v: bool| {
+        // Write/remove the HKCU Run entry, and only persist/show the new value if the
+        // OS write actually succeeded — otherwise the toggle would read "on" with no
+        // Run entry behind it. On failure we keep the previous value and say so.
+        let previous = st.borrow().cfg.startup;
+        let ok = match std::env::current_exe() {
+            Ok(exe) => startup::set_enabled(v, &exe),
+            Err(_) => false,
+        };
+        if !ok {
+            eprintln!(
+                "Tara: 'Start with Windows' left unchanged — the Windows registry write did not succeed."
+            );
+        }
+        let resolved = startup::resolved_state(previous, v, ok);
+        st.borrow_mut().cfg.startup = resolved;
+        ui.global::<Theme>().set_startup(resolved);
+        st.borrow().cfg.save();
+    });
+    on!(on_set_start_hidden, |ui, st, v: bool| {
+        // "Start hidden" reuses overlay mode (hidden until the hotkey). Applies on
+        // the next launch; we store it and mirror it in the Settings control.
+        st.borrow_mut().cfg.mode = if v { "overlay".into() } else { "desktop".into() };
+        ui.global::<Theme>().set_overlay(v);
+        st.borrow().cfg.save();
     });
     on!(on_toggle_widget, |ui, st, kind: i32, on: bool| {
         let name = config::widget_kind_name(kind);

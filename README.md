@@ -1,14 +1,16 @@
 # Tara
 
-*Every app, always on display.*
+*Your apps, right on your desktop.*
 
 Tara is a frosted-glass app drawer for Windows. It's built and tested on Windows 11;
 Windows 10 is intended but not verified. It sits on your desktop, under your windows,
 like a living wallpaper of all your apps. Press **Alt + Space** from anywhere to bring
 it forward, start typing, and press **Enter**.
 
-Built in Rust with [Slint](https://slint.dev): one small native program, no browser
-engine, no network access, no web results — and nothing runs while Tara is hidden.
+Built in Rust with [Slint](https://slint.dev): one native program, no browser engine
+and no networking code of its own. It shows your installed apps, never web results in
+its own window, and nothing animates while Tara is hidden. (Pressing Enter with no
+local match can hand your text to your browser — see [Privacy](#privacy).)
 
 ## What it does
 
@@ -30,7 +32,8 @@ engine, no network access, no web results — and nothing runs while Tara is hid
   always the first group.
 - **Only the apps you use**: Tara reads how often you've opened each app (from
   Windows' own records, plus launches from Tara) and shows just those. Everything
-  else stays in search and in "Everything else". Switch it in Look → Show.
+  else stays in search and in "Everything else". Switch it in Look → Show. What this
+  reads and where it's stored is spelled out under [Privacy](#privacy).
 - **Customize** (Look → Customize apps and groups):
   - show or hide any app, and star favorites;
   - move apps between groups;
@@ -43,6 +46,8 @@ engine, no network access, no web results — and nothing runs while Tara is hid
     the glass.
 - **Search** by name, by initials ("vsc" for VS Code), by letters in order
   ("phshp"), or by what you want to do ("edit a photo"). Apps you use often rank higher.
+  If nothing you've installed matches, Enter hands the text to your browser instead
+  (see [Privacy](#privacy)).
 - **Motion**: an opening sequence, folders that zoom out of their tile, a search bar
   that glides between layouts, and an icon that blooms when you launch it.
   Set Motion to Calm or Off in Look.
@@ -63,8 +68,9 @@ engine, no network access, no web results — and nothing runs while Tara is hid
 included workflow (`.github/workflows/build.yml`) builds `tara.exe` on GitHub's
 Windows machines. Download it from the run's **Artifacts**.
 
-**Start with Windows:** press Win + R, type `shell:startup`, and put a shortcut to
-`tara.exe` in that folder.
+**Start with Windows:** turn on **Settings → Start with Windows** (it's off by
+default). Tara adds a per-user entry so it launches at sign-in; turning it off
+removes the entry. No administrator rights are needed.
 
 ## Keys
 
@@ -72,9 +78,38 @@ Windows machines. Download it from the run's **Artifacts**.
 | --- | --- |
 | Alt + Space | Bring Tara forward / send it back |
 | Type | Search |
-| Enter | Open the first result |
+| Enter | Open the first result; with no local match, search or open it in your browser |
 | Esc | Close menu → close group → clear search → back to desktop |
 | Right-click an app | Open, move to a group, or hide |
+
+## Privacy
+
+Tara runs entirely on your PC. It has **no networking code of its own**: Tara itself
+opens no connections and sends nothing over the network.
+
+What it reads and stores, all locally:
+
+- **How often you open each app.** Tara combines two counts: Windows' own usage
+  records (the UserAssist keys under your user registry, `HKEY_CURRENT_USER`), and
+  Tara's own tally of launches you make from Tara. This is used only to rank and
+  filter apps.
+- **Your settings**, in `%APPDATA%\Tara\config.json`: layout, icon style, motion,
+  the groups you moved apps to, the apps you hid, your per-app launch counts, and
+  whether Start-with-Windows is on. Nothing in this file leaves your PC.
+- **What's playing** (only when the Now playing widget is on). Tara reads the song
+  title and artist your media apps report to Windows, to show them. That text is kept
+  in memory only, not saved or sent anywhere, and you can hide it ("Hide titles").
+- **System details** (only when the System widget is on). Tara reads your battery
+  status, your fixed drives (letters and volume labels) and their free and total
+  space, once when it opens. Kept in memory only, not saved or sent anywhere. Both
+  the Now playing and System widgets are off until you turn them on.
+
+The one time Tara reaches outside itself is when you press **Enter** on a search that
+matches **no installed app**. Tara then asks Windows to open your **default browser**
+(or a browser you pick in Settings) — either on the address you typed, or on a web
+search for your text (**DuckDuckGo** by default; a Firefox-family browser runs it
+through its own search engine). Your browser does the networking; Tara only hands it
+the text. Tara itself still opens no network connections.
 
 ## Settings file
 
@@ -83,10 +118,11 @@ Everything you change is saved to `%APPDATA%\Tara\config.json`:
 - layout, icon style and motion;
 - whether the welcome plays at start-up (`"welcome": false` to skip it);
 - the groups you moved apps to, and the apps you hid;
-- how often you open each app.
+- how often you open each app;
+- `"startup"`: whether Tara launches when Windows starts (off by default).
 
 Set `"mode": "overlay"` if you'd rather Tara stay hidden until you press Alt + Space,
-instead of living on the desktop.
+instead of living on the desktop. **Settings → When Tara opens** sets the same thing.
 
 ## How it stays light
 
@@ -97,11 +133,19 @@ instead of living on the desktop.
 - **Little runs while idle.** Slint only redraws when something changes. The Sky's
   clouds move 10 times a second and its colours update once a minute — and both pause
   when Tara isn't the front window, so nothing animates while it's hidden behind your
-  work. Set Motion to Off to freeze them, or use the Wallpaper background for zero idle
-  work.
+  work. Set Motion to Off to freeze them, or use the Wallpaper background, which
+  doesn't animate.
 - **Drawn on the graphics card.** On Windows, Tara uses Slint's Skia renderer
   (Direct3D).
-- **Icons** are read once at 96 px. A few hundred apps take a few MB.
+- **Icons** are read once at 96 px.
+
+## Licence
+
+- **Tara** is released under the **MIT License** (see [`LICENSE`](LICENSE)).
+- Built with **[Slint](https://slint.dev)**, used under its **royalty-free desktop
+  licence**.
+- The bundled fonts — **Geist**, **Geist Mono** and **Bricolage Grotesque** — are
+  under the **SIL Open Font License 1.1** (`ui/fonts/OFL-*.txt`).
 
 ## Project layout
 
@@ -113,6 +157,8 @@ instead of living on the desktop.
 | `src/platform/other.rs` | Demo apps so the UI also runs on Linux/macOS for development |
 | `src/categorize.rs` | Group rules |
 | `src/search.rs` | Search ranking |
+| `src/handoff.rs` | Deciding whether Enter opens a URL or a web search, and how |
+| `src/startup.rs` | The Start-with-Windows registry entry |
 | `src/backdrop.rs` | Wallpaper frost and icon colours |
 | `assets/` | Tara's icon (`tara.ico` is embedded into the .exe) |
 

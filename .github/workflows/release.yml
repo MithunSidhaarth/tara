@@ -68,7 +68,14 @@ jobs:
         run: |
           choco install innosetup --version=6.7.3 --no-progress -y
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          & $iscc /Q "installer\tara.iss"
+          # Match the installer version to the release tag (v0.1.0 -> 0.1.0). On a
+          # manual dispatch with no v* tag, let tara.iss use its built-in default.
+          $ver = "${{ github.ref_name }}"
+          if ($ver -match '^v(.+)$') {
+            & $iscc /Q "/DAppVersion=$($Matches[1])" "installer\tara.iss"
+          } else {
+            & $iscc /Q "installer\tara.iss"
+          }
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
 
       - name: Stage release files + checksums

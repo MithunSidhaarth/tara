@@ -8,7 +8,11 @@
 ;   - Start-menu shortcut; optional "start with Windows" (OFF by default)
 ;   - clean uninstall that removes only what this installer put down
 ;   - MIT license page shown during install
-;   - no telemetry, no network calls, no registry Run key
+;   - no telemetry, no network calls
+;   - optional autostart uses ONE mechanism: an HKCU ...\Run "Tara" value (the same
+;     value the in-app "Start with Windows" toggle writes), never a Startup-folder
+;     shortcut. Uninstall deletes that value unconditionally (see [Code]), so a Run
+;     entry can never outlive the app — closing the Reviewer's M-1.
 
 #ifndef AppVersion
   #define AppVersion "0.1.0"
@@ -58,12 +62,20 @@ RestartApplications=no
 
 [Tasks]
 ; OFF by default: the user opts in to starting Tara with Windows.
-Name: "startup";     Description: "Start Tara when Windows starts";        Flags: unchecked
+Name: "startup";     Description: "Start Tara when I sign in to Windows";   Flags: unchecked
 Name: "desktopicon"; Description: "Put a Tara shortcut on the desktop";    Flags: unchecked
 
 [InstallDelete]
-; On a reinstall, honour an un-ticked "start with Windows" box.
+; Legacy cleanup: older installers put a Startup-folder shortcut. We no longer use one
+; (autostart is the HKCU Run value below), so remove any stale .lnk on install.
 Type: files; Name: "{userstartup}\Tara.lnk"
+
+[Registry]
+; Autostart = the SAME HKCU ...\Run "Tara" value the in-app toggle writes, so the two
+; can never disagree. Written only when the user ticks the task; uninsdeletevalue also
+; removes it on uninstall. The [Code] step below deletes it unconditionally as a
+; backstop (covers the case where the app, not the installer, wrote it).
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Tara"; ValueData: """{app}\tara.exe"""; Tasks: startup; Flags: uninsdeletevalue
 
 [Files]
 Source: "..\target\release\tara.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -78,10 +90,21 @@ Source: "..\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}\licenses"; Flags: ignorev
 [Icons]
 Name: "{autoprograms}\Tara"; Filename: "{app}\tara.exe"
 Name: "{autodesktop}\Tara";  Filename: "{app}\tara.exe"; Tasks: desktopicon
-Name: "{userstartup}\Tara";  Filename: "{app}\tara.exe"; Tasks: startup
+; No {userstartup} shortcut: autostart is the HKCU Run value in [Registry] above.
 
 [Run]
 Filename: "{app}\tara.exe"; Description: "Open Tara now"; Flags: nowait postinstall skipifsilent
 
 ; No [UninstallRun]/[Code] taskkill: CloseApplications (above) lets the Restart Manager
 ; close only the install-dir copy, so we never force-kill unrelated tara.exe processes.
+
+[Code]
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  // M-1 backstop: on uninstall, always remove the HKCU Run "Tara" value, whether the
+  // installer or the in-app toggle wrote it. Otherwise a Run entry could point at a
+  // deleted exe. User settings in %APPDATA%\Tara (config.json) are deliberately left
+  // in place so a reinstall keeps the user's layout/groups.
+  if CurUninstallStep = usUninstall then
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Tara');
+end;

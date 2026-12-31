@@ -14,27 +14,27 @@ Counts: 329 packages in the Windows build graph (incl. build/dev deps; 296 are
 linked into tara.exe); 184 distinct bundled licence texts; 17 crates had no
 bundled text (fetched below).
 
-!!! NON-PERMISSIVE / COPYLEFT — CEO DECISION BEFORE DISTRIBUTING !!!
+Licence choice: OPTION B (MIT + Slint Royalty-free 2.0).
   Slint (slint, slint-macros, i-slint-*) is tri-licensed:
     GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
-  Pick one before any public release. GPL-3.0 => Tara's own source must be GPL-3.0.
-  The Slint Royalty-free 2.0 / commercial terms have their own conditions,
-  including an in-product attribution. Its full texts are in the bundled-texts
-  section below (Slint ships them in a LICENSES/ folder). Every other shipped
-  crate is permissive (MIT / Apache-2.0 / BSD / Zlib / ISC / BSL-1.0 / Unicode-3.0).
-
-  [CONFIRM] Slint in-product attribution line: pending the CEO's licence choice
-  and Dev 1's About/Licences screen (AboutSlint). Fill in once chosen.
+  Tara takes the Slint Royalty-free 2.0 option (NOT GPL-3.0), so Tara's own code stays
+  under the MIT licence (see LICENSE). The Royalty-free 2.0 terms include an in-product
+  attribution, which Tara satisfies on its About screen ("Built with Slint",
+  https://slint.dev, via the AboutSlint widget). The full Slint licence texts are in
+  the bundled-texts section below (Slint ships them in a LICENSES/ folder). Every other
+  shipped crate is permissive (MIT / Apache-2.0 / BSD / Zlib / ISC / BSL-1.0 /
+  Unicode-3.0).
 
 ------------------------------------------------------------------------
 Bundled fonts (SIL Open Font License 1.1; OFL texts in ui/fonts/, shipped to
 {app}\licenses):
-  - Currently embedded by ui/app.slint: Geist, Outfit.
-  - Target type trio (pending Dev 1's font swap): Geist, Bricolage Grotesque
-    Condensed, Geist Mono. OFL texts for all three are staged in ui/fonts/.
-  - Geist here is a trimmed/instanced build (~90 KB vs upstream ~126 KB); Geist's
-    OFL declares no Reserved Font Name, so a modified build may keep the name.
-    Build provenance is recorded by Dev 1 (owner of ui/).
+  - Embedded by ui/app.slint: Geist, Geist Mono, and Bricolage Grotesque Condensed
+    ExtraBold. (Outfit was dropped; its OFL is no longer shipped.)
+  - OFL texts for all three are in ui/fonts/ (OFL-Geist.txt, OFL-GeistMono.txt,
+    OFL-BricolageGrotesque.txt) and install to {app}\licenses.
+  - None of the three declares a Reserved Font Name in its OFL copyright line, so a
+    trimmed/instanced build may keep the font's name. Geist here is a trimmed build
+    (~90 KB vs upstream ~126 KB).
 
 ========================================================================
 Upstream-fetched licence texts for the 17 crates with no bundled file
