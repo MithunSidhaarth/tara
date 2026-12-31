@@ -382,13 +382,16 @@ component MostUsedWidget inherits Frost {
         x: 18px; y: 13px; width: parent.width - 36px;
         text: "Most used"; align: left; size: 12px; fg: Theme.muted;
     }
-    // small: a 2x2 grid of the top 4 (absolute-positioned; extras stay hidden)
+    // small: a 2x2 grid of the top 4. 36px icons on a 6px gap fit the 104px inner box
+    // under the 16px header + 8px gap (real-vs-mock item 2); clip so a child can never
+    // hang over the bottom rim.
     if root.size == 0: Rectangle {
+        clip: true;
         for a[j] in root.apps: AppIcon {
-            app: a; size: 44px;
+            app: a; size: 36px;
             visible: j < 4;
-            x: 20px + mod(j, 2) * 52px;
-            y: 44px + floor(j / 2) * 48px;
+            x: 18px + mod(j, 2) * 42px;
+            y: 38px + floor(j / 2) * 42px;
             clicked(px, py, s) => { root.launch(a, px, py, s); }
         }
     }
@@ -448,7 +451,8 @@ component MostUsedWidget inherits Frost {
 // The widget stack: several widgets laid out top→bottom in the reserved region.
 // One place dispatches `tile.kind` → the right component (used in both Library and
 // Shelves). Widget state is read from Theme globals; actions forward out as callbacks.
-// A S widget (132 wide) is centred within a possibly-wider (392) column.
+// A S widget (132 wide) is LEFT-aligned in a possibly-wider (392) column, so its left
+// edge lines up with the M/L widgets above/below it (real-vs-mock item 4).
 component WidgetStack inherits Rectangle {
     in property <[WidgetTile]> tiles;
     in property <length> stack-w;
@@ -483,12 +487,12 @@ component WidgetStack inherits Rectangle {
             height: tile.size == 0 ? 132px : tile.size == 1 ? 168px : 360px;
             property <length> cw: tile.size == 0 ? 132px : 392px;
             if tile.kind == 0: MostUsedWidget {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 apps: root.for-you; size: tile.size;
                 launch(a, x, y, s) => { root.launch(a, x, y, s); }
             }
             if tile.kind == 1: NowPlaying {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 track: root.np-track; pos: root.np-pos; playing: Theme.np-playing;
                 size: tile.size; hide-titles: root.np-hide-titles; spin: Theme.spin;
                 bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
@@ -498,7 +502,7 @@ component WidgetStack inherits Rectangle {
                 seek(f) => { root.np-seek(f); }
             }
             if tile.kind == 2: DayArc {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 hour: Theme.day-hour; scrubbing: Theme.day-scrubbing;
                 sun-rise: Theme.sun-rise; sun-set: Theme.sun-set;
                 moon-rise: Theme.moon-rise; moon-set: Theme.moon-set;
@@ -508,7 +512,7 @@ component WidgetStack inherits Rectangle {
                 scrub-end => { Theme.day-scrubbing = false; Theme.day-hour = Theme.real-hour; }
             }
             if tile.kind == 3: FocusDial {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 disp: Theme.focus-disp; remaining: Theme.focus-remaining;
                 running: Theme.focus-running; done: Theme.focus-done; status: Theme.focus-status;
                 size: tile.size;
@@ -518,7 +522,7 @@ component WidgetStack inherits Rectangle {
                 reset => { root.focus-reset(); }
             }
             if tile.kind == 4: Countdown {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 mode: Theme.cd-mode;
                 dh: Theme.cd-dh; dt: Theme.cd-dt; du: Theme.cd-du;
                 ht: Theme.cd-ht; hu: Theme.cd-hu; mt: Theme.cd-mt; mu: Theme.cd-mu;
@@ -531,7 +535,7 @@ component WidgetStack inherits Rectangle {
                 save(n, d) => { root.cd-save(n, d); }
             }
             if tile.kind == 5: MonthGlance {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 day: Theme.mg-day; weekday: Theme.mg-weekday;
                 month-title: Theme.mg-month-title; ticket-month: Theme.mg-ticket-month;
                 week: Theme.mg-week; doy: Theme.mg-doy; diy: Theme.mg-diy;
@@ -544,7 +548,7 @@ component WidgetStack inherits Rectangle {
                 today => { root.mg-today(); }
             }
             if tile.kind == 6: Clock {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 has-zone: Theme.ck-has-zone;
                 analog: Theme.ck-analog;
                 here-hh: Theme.ck-here-hh; here-mm: Theme.ck-here-mm;
@@ -569,7 +573,7 @@ component WidgetStack inherits Rectangle {
                 now => { root.ck-now(); }
             }
             if tile.kind == 7: SystemGlance {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 hero0: Theme.sys-hero0; hero1: Theme.sys-hero1; list: Theme.sys-list;
                 read-at: Theme.sys-read-at;
                 size: tile.size;
@@ -880,7 +884,11 @@ export component AppWindow inherits Window {
                     app: a;
                     size: 56px;
                     interactive: false;
-                    x: tile.width / 2 - 56px - 8px + mod(j, 2) * 72px;
+                    // 2-col grid centred on the tile; a lone icon in its row (a 1- or
+                    // 3-app group) centres instead of hugging the left (real-vs-mock item 5).
+                    x: (mod(j, 2) == 0 && j == g.apps.length - 1)
+                        ? (tile.width - 56px) / 2
+                        : tile.width / 2 - 56px - 8px + mod(j, 2) * 72px;
                     y: 20px + floor(j / 2) * 72px;
                 }
                 tile-ta := TouchArea {
