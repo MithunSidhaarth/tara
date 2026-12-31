@@ -1414,13 +1414,22 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         }
     });
     on!(on_set_startup, |ui, st, v: bool| {
-        // Write/remove the HKCU Run entry now; persist the choice whatever the OS
-        // says so the toggle reflects what the user picked.
-        if let Ok(exe) = std::env::current_exe() {
-            startup::set_enabled(v, &exe);
+        // Write/remove the HKCU Run entry, and only persist/show the new value if the
+        // OS write actually succeeded — otherwise the toggle would read "on" with no
+        // Run entry behind it. On failure we keep the previous value and say so.
+        let previous = st.borrow().cfg.startup;
+        let ok = match std::env::current_exe() {
+            Ok(exe) => startup::set_enabled(v, &exe),
+            Err(_) => false,
+        };
+        if !ok {
+            eprintln!(
+                "Tara: 'Start with Windows' left unchanged — the Windows registry write did not succeed."
+            );
         }
-        st.borrow_mut().cfg.startup = v;
-        ui.global::<Theme>().set_startup(v);
+        let resolved = startup::resolved_state(previous, v, ok);
+        st.borrow_mut().cfg.startup = resolved;
+        ui.global::<Theme>().set_startup(resolved);
         st.borrow().cfg.save();
     });
     on!(on_set_start_hidden, |ui, st, v: bool| {

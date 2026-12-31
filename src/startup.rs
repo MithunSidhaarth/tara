@@ -28,6 +28,17 @@ pub fn set_enabled(enabled: bool, exe: &Path) -> bool {
     crate::platform::set_run_at_startup(enabled, &run_value(exe))
 }
 
+/// The value to store and show after trying to apply a change: the requested value
+/// when the OS write succeeded, otherwise the previous value (so a failed registry
+/// write never leaves the toggle showing "on" with no Run entry behind it).
+pub fn resolved_state(previous: bool, requested: bool, ok: bool) -> bool {
+    if ok {
+        requested
+    } else {
+        previous
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -47,6 +58,16 @@ mod tests {
         // Always quoted, so the stored form is uniform and never re-split.
         let v = run_value(Path::new(r"C:\Tara\tara.exe"));
         assert_eq!(v, "\"C:\\Tara\\tara.exe\"");
+    }
+
+    #[test]
+    fn resolved_state_keeps_previous_on_failure() {
+        // Success: the requested value sticks.
+        assert!(resolved_state(false, true, true));
+        assert!(!resolved_state(true, false, true));
+        // Failure: the toggle stays at the previous value, never the requested one.
+        assert!(!resolved_state(false, true, false)); // asked on, write failed -> off
+        assert!(resolved_state(true, false, false)); // asked off, write failed -> on
     }
 
     #[test]
