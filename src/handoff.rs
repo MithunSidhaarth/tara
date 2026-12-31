@@ -172,9 +172,26 @@ fn percent_encode(s: &str) -> String {
     out
 }
 
-/// The fallback search URL (used only when no browser is configured). Always https.
+/// The fallback search URL (DuckDuckGo). Always https. Used when no browser is
+/// configured, and as the search argument for non-Firefox browsers (which have no
+/// portable `-search` flag).
 pub fn search_url(term: &str) -> String {
     format!("{SEARCH_URL_PREFIX}{}", percent_encode(term))
+}
+
+/// True if the browser exe is a Firefox-family browser (Aki included). Only these
+/// understand the Mozilla CLI flags `-new-tab` and `-search`; Chrome/Edge and others
+/// would mishandle them, so they get a plain URL instead. Matched on the exe's file
+/// stem (lowercased), e.g. `firefox.exe` -> `firefox`.
+fn is_gecko_family(exe: &Path) -> bool {
+    const GECKO: [&str; 9] = [
+        "aki", "firefox", "librewolf", "waterfox", "floorp", "zen", "palemoon",
+        "basilisk", "icecat",
+    ];
+    exe.file_stem()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase)
+        .is_some_and(|s| GECKO.contains(&s.as_str()))
 }
 
 /// Act on typed text. `browser` is the user's chosen browser exe (set by the
@@ -192,7 +209,14 @@ fn open_url(browser: Option<&Path>, url: &str) {
     match browser.and_then(verified_exe) {
         // One .arg() each: the URL is a single argument, never part of a flag.
         Some(exe) => {
-            let _ = Command::new(exe).arg("-new-tab").arg(url).spawn();
+            let mut cmd = Command::new(&exe);
+            // Firefox-family opens the URL in a new tab with `-new-tab`; Chrome/Edge
+            // and others don't take that flag, so they get just the URL (which they
+            // open in a new tab anyway).
+            if is_gecko_family(&exe) {
+                cmd.arg("-new-tab");
+            }
+            let _ = cmd.arg(url).spawn();
         }
         None => crate::platform::open_url_default(url),
     }
@@ -200,8 +224,14 @@ fn open_url(browser: Option<&Path>, url: &str) {
 
 fn open_search(browser: Option<&Path>, term: &str) {
     match browser.and_then(verified_exe) {
-        Some(exe) => {
+        // Firefox-family understands `-search TERM` (uses the user's default engine).
+        Some(exe) if is_gecko_family(&exe) => {
             let _ = Command::new(exe).arg("-search").arg(term).spawn();
+        }
+        // No portable search flag elsewhere: hand the browser a DuckDuckGo search URL
+        // as a single data argument.
+        Some(exe) => {
+            let _ = Command::new(exe).arg(search_url(term)).spawn();
         }
         None => crate::platform::open_url_default(&search_url(term)),
     }
@@ -352,6 +382,26 @@ mod tests {
         let u = search_url("a b&c");
         assert!(u.starts_with("https://"));
         assert_eq!(u, "https://duckduckgo.com/?q=a%20b%26c");
+    }
+
+    #[test]
+    fn gecko_family_detection() {
+        // Firefox-family (incl. Aki) -> Mozilla flags; others -> plain URL.
+        for p in [
+            r"C:\Program Files\Aki\aki.exe",
+            r"C:\Program Files\Mozilla Firefox\firefox.exe",
+            r"D:\LibreWolf\librewolf.exe",
+            "/opt/firefox/firefox",
+        ] {
+            assert!(is_gecko_family(Path::new(p)), "{p} should be Gecko-family");
+        }
+        for p in [
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\BraveSoftware\brave.exe",
+        ] {
+            assert!(!is_gecko_family(Path::new(p)), "{p} should NOT be Gecko-family");
+        }
     }
 
     #[test]
