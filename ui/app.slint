@@ -5,8 +5,6 @@
 import "fonts/Geist-400.ttf";
 import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
-import "fonts/Outfit-300.ttf";
-import "fonts/Outfit-400.ttf";
 import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, WidgetMotion, FrostMat, FrostPane } from "widgets.slint";
 export { WidgetMotion, FrostMat }
 
@@ -1554,7 +1552,9 @@ export component AppWindow inherits Window {
                         y: parent.off;
                         text: ch;
                         color: #ffffff;
-                        font-family: "Outfit";
+                        // Outfit dropped from the kit; Geist is the neutral stand-in
+                        // for the splash wordmark (Designer to confirm the display face).
+                        font-family: "Geist";
                         font-size: 92px;
                         font-weight: 300;
                     }
@@ -1564,7 +1564,7 @@ export component AppWindow inherits Window {
                 x: 0; width: root.width; y: parent.cy + 210px;
                 text: "EVERY APP, ALWAYS ON DISPLAY";
                 fg: #ffffffe8;
-                family: "Outfit";
+                family: "Geist";
                 size: 13px;
                 weight: 500;
                 spacing: 5px;
