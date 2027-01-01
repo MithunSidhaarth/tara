@@ -90,7 +90,8 @@ impl Default for Config {
             renames: HashMap::new(),
             group_order: Vec::new(),
             widget_pos: HashMap::new(),
-            widgets_off: vec!["note".into()],
+            // screen time records app names, so the user switches it on
+            widgets_off: vec!["note".into(), "screen".into()],
             csage: false,
             other: Default::default(),
         }

@@ -1,5 +1,5 @@
 //! How long the user has been at the computer, per day and per app.
-//! Tara counts it itself and keeps it in %APPDATA%\Tara\screentime.json. It never leaves the PC.
+//! Only counted while the Screen time widget is on. Tara counts it itself and keeps it in %APPDATA%\Tara\screentime.json. It never leaves the PC.
 
 use crate::storage;
 use chrono::{Duration as Days, NaiveDate};
@@ -33,8 +33,17 @@ impl Log {
         storage::read(&storage::file("screentime.json"))
     }
 
+    /// With nothing counted there is nothing to write, so a PC where this is off gets no file.
     pub fn save(&self) {
-        storage::write(&storage::file("screentime.json"), self);
+        if !self.days.is_empty() {
+            storage::write(&storage::file("screentime.json"), self);
+        }
+    }
+
+    /// Forgets every day, on disk too.
+    pub fn clear(&mut self) {
+        self.days.clear();
+        storage::remove(&storage::file("screentime.json"));
     }
 
     pub fn add(&mut self, day: NaiveDate, secs: u64, app: Option<&str>) {

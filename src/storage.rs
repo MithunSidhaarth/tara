@@ -53,6 +53,14 @@ pub fn read<T: DeserializeOwned + Default>(p: &Path) -> T {
     serde_json::from_value(Value::Object(map)).unwrap_or_default()
 }
 
+/// Deletes a file and the copies Tara made of it, because the user asked for it to be gone.
+pub fn remove(p: &Path) {
+    for f in [p.into(), p.with_extension("bad.json"), p.with_extension("json.tmp")] {
+        let _ = std::fs::remove_file(f);
+    }
+    KEEP.lock().unwrap().retain(|k| k != p);
+}
+
 /// Writes beside the file, then swaps, so a crash can't leave half a file.
 pub fn write<T: Serialize>(p: &Path, value: &T) {
     if KEEP.lock().unwrap().iter().any(|k| k == p) {
@@ -123,6 +131,14 @@ mod tests {
     fn a_byte_order_mark_is_fine() {
         let cfg: Config = read(&sample("bom", b"\xef\xbb\xbf{\"favorites\":[\"Notes\"]}"));
         assert_eq!(cfg.favorites, ["Notes"]);
+    }
+
+    #[test]
+    fn removing_takes_the_copies_along() {
+        let p = sample("remove", b"not json");
+        let _: Config = read(&p);
+        remove(&p);
+        assert_eq!(std::fs::read_dir(p.parent().unwrap()).unwrap().count(), 0);
     }
 
     #[test]
