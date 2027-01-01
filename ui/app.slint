@@ -33,6 +33,23 @@ export struct CsageAccount { number: int, name: string, plan: string, active: bo
 export global T {
     // Everything here is user-changeable from Settings, and everything else derives from it.
     in-out property <color> accent: #ff3524;
+
+    // The look, set from src/look.rs. The defaults are Ember, the December design.
+    in property <bool> tinted: true;            // Ember: the glass is mixed from the accent
+    in property <bool> light: false;            // Paper: dark text on light glass
+    in property <color> g1: #381514;            // the glass of every other look, top to bottom
+    in property <color> g2: #170808;
+    in property <color> g3: #0b0303;
+    in property <color> ink: #f3e9e0;
+    in property <color> muted: #f3e9e0c4;
+    in property <color> dim: #f3e9e088;
+    in property <color> look-accent: #ff3524;   // the look's own accent, and what goes with it
+    in property <color> look-accent-text: #ff3524;
+    in property <color> look-on-accent: #0a0405;
+    in property <color> paper: #ece5d4;         // the Month ticket: card, pad edge, text
+    in property <color> paper2: #d6cdb8;
+    in property <color> paper-ink: #14161b;
+
     in-out property <float> glass: 0.86;
     in-out property <float> corners: 20;
     in-out property <bool> glow: true;
@@ -54,23 +71,31 @@ export global T {
     out property <duration> step: motion == 2 ? 0ms : motion == 1 ? 40ms : 90ms;
 
     out property <length> radius: corners * 1px;
-    out property <color> ink: #f3e9e0;
-    out property <color> muted: #f3e9e0c4;
-    out property <color> dim: #f3e9e088;
+    // accent as small text; a colour the user picked is used as it is
+    out property <color> accent-text: accent == look-accent ? look-accent-text : accent;
+    // a raised or outlined part of the glass: white on dark glass, ink on light
+    public pure function lit(a: float) -> color { return light ? ink.with-alpha(a) : Colors.white.with-alpha(a); }
+    // a part sunk into the glass
+    public pure function deep(a: float) -> color { return light ? ink.with-alpha(a * 0.3) : Colors.black.with-alpha(a); }
+    // running out
+    out property <color> warn: light ? #8a4b00 : #ffc24d;
+    out property <brush> warn-bar: light ? @linear-gradient(90deg, #a85a00 0%, #8a4b00 100%) : @linear-gradient(90deg, #ff9d2e 0%, #ffd166 100%);
     // space around each widget, inside its window, for the shadow and glow
     out property <length> pad: 16px;
     out property <brush> body: @linear-gradient(168deg,
-        accent.mix(#1a1012, 0.13).with-alpha(glass) 0%,
-        accent.mix(#0a0506, 0.055).with-alpha(glass) 42%,
-        accent.mix(#030102, 0.03).with-alpha(min(1, glass + 0.04)) 100%);
-    out property <brush> metal: @linear-gradient(180deg, accent.brighter(0.38) 0%, accent 48%, accent.darker(0.38) 100%);
-    out property <color> on-accent: accent.red * 0.299 + accent.green * 0.587 + accent.blue * 0.114 > 70 ? #0a0405 : #ffffff;
-    out property <color> card: accent.mix(#070506, 0.045).with-alpha(glass);
-    out property <color> panel: accent.mix(#070304, 0.03).with-alpha(0.95);
-    out property <color> menu: accent.mix(#070304, 0.04).with-alpha(0.975);
-    out property <color> sel: accent.mix(#0b0405, 0.22).with-alpha(0.88);
-    out property <color> hover: #ffffff0d;
-    out property <color> well: #ffffff0a;
+        (tinted ? accent.mix(#1a1012, 0.13) : g1).with-alpha(glass) 0%,
+        (tinted ? accent.mix(#0a0506, 0.055) : g2).with-alpha(glass) 42%,
+        (tinted ? accent.mix(#030102, 0.03) : g3).with-alpha(min(1, glass + 0.04)) 100%);
+    // on light glass the brighter top half would wash out
+    out property <brush> metal: @linear-gradient(180deg, (light ? accent : accent.brighter(0.38)) 0%, accent 48%, accent.darker(0.38) 100%);
+    out property <color> on-accent: accent == look-accent ? look-on-accent
+        : accent.red * 0.299 + accent.green * 0.587 + accent.blue * 0.114 > 70 ? #0a0405 : #ffffff;
+    out property <color> card: (tinted ? accent.mix(#070506, 0.045) : g2).with-alpha(glass);
+    out property <color> panel: (tinted ? accent.mix(#070304, 0.03) : g2).with-alpha(0.95);
+    out property <color> menu: (tinted ? accent.mix(#070304, 0.04) : g2).with-alpha(0.975);
+    out property <color> sel: accent.mix(tinted ? #0b0405 : light ? g1 : g3, 0.22).with-alpha(0.88);
+    out property <color> hover: lit(13 / 255);
+    out property <color> well: lit(10 / 255);
     out property <color> line: accent.with-alpha(0.2);
     out property <brush> edge: @linear-gradient(160deg, accent.with-alpha(0.58) 0%, accent.with-alpha(0.10) 38%, #ffffff12 68%, accent.with-alpha(0.40) 100%);
     out property <string> display: "Anton";
@@ -414,7 +439,7 @@ component Head inherits Rectangle {
         font-family: T.mono;
         font-size: 10.5px;
         font-weight: 500;
-        color: T.accent;
+        color: T.accent-text;
     }
 }
 
@@ -428,9 +453,9 @@ component IconBtn inherits Rectangle {
     border-radius: 9px;
     background: ta.has-hover && active
         ? @linear-gradient(180deg, T.accent.with-alpha(0.34) 0%, T.accent.with-alpha(0.12) 100%)
-        : @linear-gradient(180deg, #ffffff1a 0%, #ffffff06 100%);
+        : @linear-gradient(180deg, T.lit(26 / 255) 0%, T.lit(6 / 255) 100%);
     border-width: 1px;
-    border-color: @linear-gradient(160deg, #ffffff38 0%, #ffffff08 55%, T.accent.with-alpha(0.35) 100%);
+    border-color: @linear-gradient(160deg, T.lit(56 / 255) 0%, T.lit(8 / 255) 55%, T.accent.with-alpha(0.35) 100%);
     drop-shadow-blur: 5px;
     drop-shadow-offset-y: 2px;
     drop-shadow-color: #00000090;
@@ -494,7 +519,7 @@ component TabRow inherits Rectangle {
         text: root.sup;
         font-family: T.mono;
         font-size: 11px;
-        color: root.active ? T.accent : T.dim;
+        color: root.active ? T.accent-text : T.dim;
     }
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -541,7 +566,7 @@ component Toggle inherits Rectangle {
     width: 42px;
     height: 24px;
     border-radius: 12px;
-    background: on ? T.accent : #ffffff1a;
+    background: on ? T.accent : T.lit(26 / 255);
     animate background { duration: T.quick; }
     Rectangle {
         x: root.on ? 21px : 3px;
@@ -583,7 +608,7 @@ component Btn inherits Rectangle {
 
 component Slider inherits Rectangle {
     in property <float> value;
-    in property <brush> track: #ffffff14;
+    in property <brush> track: T.lit(20 / 255);
     in property <bool> fill: true;
     callback moved-to(float);
     callback released();
@@ -637,7 +662,7 @@ component Section inherits Rectangle {
         x: 0;
         y: 16px;
         text: root.text;
-        color: T.accent;
+        color: T.accent-text;
         font-family: T.mono;
         font-size: 12px;
         font-weight: 500;
@@ -728,16 +753,16 @@ component LimitBar inherits Rectangle {
         width: root.width - 20px - 90px;
         height: 6px;
         border-radius: 3px;
-        background: #00000078;
+        background: T.deep(120 / 255);
         border-width: 1px;
-        border-color: #ffffff0e;
+        border-color: T.lit(14 / 255);
         if root.l.known && root.l.frac > 0: Rectangle {
             x: 0;
             y: 0;
             width: max(6px, parent.width * root.l.frac);
             height: 6px;
             border-radius: 3px;
-            background: root.l.frac >= 0.9 ? @linear-gradient(90deg, #ff9d2e 0%, #ffd166 100%) : T.metal;
+            background: root.l.frac >= 0.9 ? T.warn-bar : T.metal;
         }
     }
     Text {
@@ -751,7 +776,7 @@ component LimitBar inherits Rectangle {
         font-family: T.mono;
         font-size: 10px;
         font-weight: 500;
-        color: root.l.known && root.l.frac >= 0.9 ? #ffc24d : T.ink;
+        color: root.l.known && root.l.frac >= 0.9 ? T.warn : T.ink;
     }
     Text {
         x: root.width - 53px;
@@ -1307,7 +1332,7 @@ export component AppWindow inherits Window {
                     font-family: T.mono;
                     font-size: 12px;
                     font-weight: 500;
-                    color: T.accent;
+                    color: T.accent-text;
                 }
                 if T.glow: Rectangle {
                     for o in [[-3, 0], [3, 0], [0, -3], [0, 3]]: Text {
@@ -1359,9 +1384,9 @@ export component AppWindow inherits Window {
                     width: parent.width - 108px;
                     height: 6px;
                     border-radius: 3px;
-                    background: #00000070;
+                    background: T.deep(112 / 255);
                     border-width: 1px;
-                    border-color: #ffffff16;
+                    border-color: T.lit(22 / 255);
                     Rectangle {
                         x: 0;
                         y: 0;
@@ -1377,7 +1402,7 @@ export component AppWindow inherits Window {
                     y: 191px;
                     width: 1px;
                     height: mod(i, 6) == 0 ? 5px : 2.5px;
-                    background: mod(i, 6) == 0 ? #f3e9e070 : #f3e9e038;
+                    background: mod(i, 6) == 0 ? T.ink.with-alpha(112 / 255) : T.ink.with-alpha(56 / 255);
                 }
                 Text {
                     x: parent.width - self.width - 20px;
@@ -1410,7 +1435,7 @@ export component AppWindow inherits Window {
                     font-family: T.mono;
                     font-size: T.clock-seconds ? 60px : 84px;
                     font-weight: 500;
-                    color: T.accent;
+                    color: T.accent-text;
                 }
                 Rectangle {
                     x: 20px + tt.preferred-width + 10px;
@@ -1448,7 +1473,7 @@ export component AppWindow inherits Window {
                     text: root.sec-text;
                     font-family: T.mono;
                     font-size: 20px;
-                    color: T.accent;
+                    color: T.accent-text;
                 }
                 Rectangle {
                     x: 27px;
@@ -1517,7 +1542,7 @@ export component AppWindow inherits Window {
                 text: w;
                 font-family: T.mono;
                 font-size: 11px;
-                color: i >= 5 ? T.accent.with-alpha(0.75) : T.dim;
+                color: i >= 5 ? T.accent-text.with-alpha(0.75) : T.dim;
             }
             for c[i] in root.cal-days: Rectangle {
                 x: 17px + mod(i, 7) * 38px;
@@ -1530,9 +1555,9 @@ export component AppWindow inherits Window {
                     width: 32px;
                     height: 32px;
                     border-radius: min(11px, T.radius);
-                    background: @linear-gradient(180deg, #ffffff0e 0%, #ffffff03 100%);
+                    background: @linear-gradient(180deg, T.lit(14 / 255) 0%, T.lit(3 / 255) 100%);
                     border-width: 1px;
-                    border-color: @linear-gradient(160deg, #ffffff20 0%, #ffffff04 55%, #ffffff10 100%);
+                    border-color: @linear-gradient(160deg, T.lit(32 / 255) 0%, T.lit(4 / 255) 55%, T.lit(16 / 255) 100%);
                 }
                 if c.today: Rectangle {
                     x: 3px;
@@ -1554,7 +1579,7 @@ export component AppWindow inherits Window {
                     font-family: T.mono;
                     font-size: 12.5px;
                     font-weight: c.today ? 500 : 400;
-                    color: c.today ? T.on-accent : c.dim ? #f3e9e030 : T.ink;
+                    color: c.today ? T.on-accent : c.dim ? T.ink.with-alpha(48 / 255) : T.ink;
                 }
             }
         }
@@ -1611,9 +1636,9 @@ export component AppWindow inherits Window {
                     width: 20px;
                     height: 62px;
                     border-radius: 7px;
-                    background: #00000060;
+                    background: T.deep(96 / 255);
                     border-width: 1px;
-                    border-color: #ffffff12;
+                    border-color: T.lit(18 / 255);
                     Rectangle {
                         x: 0;
                         y: parent.height - self.height;
@@ -1633,7 +1658,7 @@ export component AppWindow inherits Window {
                     font-family: T.mono;
                     font-size: 10px;
                     font-weight: d.today ? 500 : 400;
-                    color: d.today ? T.accent : T.dim;
+                    color: d.today ? T.accent-text : T.dim;
                 }
             }
             Rectangle {
@@ -1641,7 +1666,7 @@ export component AppWindow inherits Window {
                 y: 236px;
                 width: 256px;
                 height: 1px;
-                background: #ffffff12;
+                background: T.lit(18 / 255);
             }
             if root.screen-apps.length == 0: Text {
                 x: 22px;
@@ -1695,7 +1720,7 @@ export component AppWindow inherits Window {
                     width: parent.width - 36px;
                     height: 5px;
                     border-radius: 2.5px;
-                    background: #00000070;
+                    background: T.deep(112 / 255);
                     Rectangle {
                         x: 0;
                         y: 0;
@@ -1784,9 +1809,9 @@ export component AppWindow inherits Window {
                         width: 20px;
                         height: 42px;
                         border-radius: 7px;
-                        background: #00000060;
+                        background: T.deep(96 / 255);
                         border-width: 1px;
-                        border-color: #ffffff12;
+                        border-color: T.lit(18 / 255);
                         Rectangle {
                             x: 0;
                             y: parent.height - self.height;
@@ -1806,7 +1831,7 @@ export component AppWindow inherits Window {
                         font-family: T.mono;
                         font-size: 10px;
                         font-weight: d.today ? 500 : 400;
-                        color: d.today ? T.accent : T.dim;
+                        color: d.today ? T.accent-text : T.dim;
                     }
                 }
                 Rectangle {
@@ -1814,7 +1839,7 @@ export component AppWindow inherits Window {
                     y: 206px;
                     width: 256px;
                     height: 1px;
-                    background: #ffffff12;
+                    background: T.lit(18 / 255);
                 }
                 for a[i] in root.csage-accounts: Rectangle {
                     x: 12px;
@@ -1822,9 +1847,9 @@ export component AppWindow inherits Window {
                     width: 276px;
                     height: 64px;
                     border-radius: 12px;
-                    background: a.active ? T.accent.with-alpha(0.10) : acct-ta.has-hover ? #ffffff0b : #00000030;
+                    background: a.active ? T.accent.with-alpha(0.10) : acct-ta.has-hover ? T.lit(11 / 255) : T.deep(48 / 255);
                     border-width: 1px;
-                    border-color: a.active ? T.accent.with-alpha(0.55) : acct-ta.has-hover ? T.accent.with-alpha(0.28) : #ffffff0d;
+                    border-color: a.active ? T.accent.with-alpha(0.55) : acct-ta.has-hover ? T.accent.with-alpha(0.28) : T.lit(13 / 255);
                     acct-ta := TouchArea {
                         enabled: !a.active && root.csage-switching < 0;
                         mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
@@ -1863,7 +1888,7 @@ export component AppWindow inherits Window {
                         vertical-alignment: center;
                         horizontal-alignment: right;
                         text: a.active ? (a.plan != "" ? a.plan : "in use") : acct-ta.has-hover ? "switch →" : a.plan;
-                        color: a.active || acct-ta.has-hover ? T.accent : T.dim;
+                        color: a.active || acct-ta.has-hover ? T.accent-text : T.dim;
                         font-family: T.mono;
                         font-size: 9.5px;
                         overflow: elide;
@@ -1902,7 +1927,7 @@ export component AppWindow inherits Window {
                         height: 24px;
                         vertical-alignment: center;
                         text: "switching…";
-                        color: T.accent;
+                        color: T.accent-text;
                         font-family: T.mono;
                         font-size: 11px;
                     }
@@ -1947,9 +1972,9 @@ export component AppWindow inherits Window {
                             width: 44px;
                             height: 26px;
                             border-radius: 8px;
-                            background: no-ta.has-hover ? #ffffff14 : #00000050;
+                            background: no-ta.has-hover ? T.lit(20 / 255) : T.deep(80 / 255);
                             border-width: 1px;
-                            border-color: #ffffff16;
+                            border-color: T.lit(22 / 255);
                             Text {
                                 text: "no";
                                 horizontal-alignment: center;
@@ -2007,7 +2032,7 @@ export component AppWindow inherits Window {
                 text: "see all";
                 font-family: T.mono;
                 font-size: 11px;
-                color: more-ta.has-hover ? T.ink : T.accent;
+                color: more-ta.has-hover ? T.ink : T.accent-text;
                 more-ta := TouchArea {
                     mouse-cursor: pointer;
                     clicked => { root.open-drawer("fav"); }
@@ -2083,7 +2108,7 @@ export component AppWindow inherits Window {
                     text: r.rank;
                     font-family: T.display;
                     font-size: 19px;
-                    color: i == 0 ? T.accent : T.dim;
+                    color: i == 0 ? T.accent-text : T.dim;
                 }
                 Tile {
                     x: 40px;
@@ -2111,9 +2136,9 @@ export component AppWindow inherits Window {
                     width: parent.width - 84px - 56px;
                     height: 6px;
                     border-radius: 3px;
-                    background: #00000070;
+                    background: T.deep(112 / 255);
                     border-width: 1px;
-                    border-color: #ffffff14;
+                    border-color: T.lit(20 / 255);
                     Rectangle {
                         x: 0;
                         y: 0;
@@ -2224,7 +2249,7 @@ export component AppWindow inherits Window {
                 font-family: T.mono;
                 font-size: 14px;
                 font-weight: 500;
-                color: T.accent;
+                color: T.accent-text;
                 overflow: elide;
             }
             Text {
@@ -2316,7 +2341,7 @@ export component AppWindow inherits Window {
                     font-family: T.mono;
                     font-size: 15px;
                     font-weight: 500;
-                    color: T.accent;
+                    color: T.accent-text;
                 }
                 input := TextInput {
                     x: 24px + dp.width + 14px;
@@ -2468,7 +2493,7 @@ export component AppWindow inherits Window {
                     text: root.drawer-sub;
                     font-family: T.mono;
                     font-size: 11.5px;
-                    color: T.accent;
+                    color: T.accent-text;
                 }
 
                 // ---- apps ----
