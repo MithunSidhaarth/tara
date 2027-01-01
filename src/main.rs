@@ -604,6 +604,10 @@ fn apply_look(ui: &AppWindow, name: &str) -> i32 {
     g.set_paper(c(lk.paper));
     g.set_paper2(c(lk.paper2));
     g.set_ink(c(lk.ink));
+    let light = fixed && lk.light;
+    g.set_light(light);
+    g.set_wash(if light { c(lk.text) } else { c(0xffffff) });
+    g.set_warn(c(if light { look::WARN_LIGHT } else { look::WARN_DARK }));
     if fixed {
         g.set_g1(c(lk.g1));
         g.set_g2(c(lk.g2));
@@ -615,6 +619,7 @@ fn apply_look(ui: &AppWindow, name: &str) -> i32 {
         // the look's accent drives both the functional accent and the focus ring
         g.set_accent(c(lk.accent));
         g.set_focus(c(lk.accent));
+        g.set_accent_small(c(lk.accent_small));
         g.set_panel_radius(lk.panel_radius);
         g.set_cell_radius(lk.cell_radius);
     } else {
@@ -622,6 +627,7 @@ fn apply_look(ui: &AppWindow, name: &str) -> i32 {
         g.set_text(Brush::SolidColor(Color::from_rgb_u8(255, 255, 255)));
         g.set_text_2(Brush::SolidColor(Color::from_argb_u8(0xcc, 255, 255, 255)));
         g.set_accent(Color::from_rgb_u8(0xff, 0x3d, 0x12));
+        g.set_accent_small(Color::from_rgb_u8(0xff, 0x3d, 0x12));
         g.set_focus(Color::from_rgb_u8(0x59, 0xd0, 0xff));
     }
     index

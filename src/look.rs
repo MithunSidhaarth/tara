@@ -24,6 +24,7 @@
 #[derive(Clone, Debug)]
 pub struct Look {
     pub name: &'static str,
+    pub light: bool, // light panes with ink text (Paper); false = dark glass
     // panel glass gradient (160°): g1 at 0% (lightest), g2 at 55%, g3 at 100% (darkest)
     pub g1: u32,
     pub g2: u32,
@@ -62,8 +63,14 @@ const BRICOLAGE: &str = "Bricolage Grotesque 96pt ExtraBold";
 const GEIST: &str = "Geist";
 const GEIST_MONO: &str = "Geist Mono";
 
+/// "Running low" red for the battery, disk and limit bars. It carries meaning, so it is
+/// the same in every look and never the accent (polish-spec 6.4).
+pub const WARN_DARK: u32 = 0xff3d12;
+pub const WARN_LIGHT: u32 = 0xb3261e;
+
 pub const DAWN: Look = Look {
     name: "Dawn",
+    light: false,
     g1: 0x3b3040,
     g2: 0x2b2434,
     g3: 0x1f1a26,
@@ -92,6 +99,7 @@ pub const DAWN: Look = Look {
 
 pub const EMBER: Look = Look {
     name: "Ember",
+    light: false,
     g1: 0x47160f,
     g2: 0x2a0c09,
     g3: 0x1a0706,
@@ -120,6 +128,7 @@ pub const EMBER: Look = Look {
 
 pub const TERMINAL: Look = Look {
     name: "Terminal",
+    light: false,
     g1: 0x0d1c12,
     g2: 0x08130c,
     g3: 0x050b07,
@@ -152,6 +161,7 @@ pub const TERMINAL: Look = Look {
 // (picker slots 4 and 5) and the Theme Seg row. Both are dark (light:0), standard 26/12.
 pub const MIDNIGHT: Look = Look {
     name: "Midnight",
+    light: false,
     g1: 0x1f2b4a,
     g2: 0x151f38,
     g3: 0x0d1428,
@@ -180,6 +190,7 @@ pub const MIDNIGHT: Look = Look {
 
 pub const FOREST: Look = Look {
     name: "Forest",
+    light: false,
     g1: 0x1d3a29,
     g2: 0x132a1d,
     g3: 0x0b1b12,
