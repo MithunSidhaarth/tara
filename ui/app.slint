@@ -28,7 +28,7 @@ export struct CalDay { text: string, today: bool, dim: bool }
 export struct ScreenDay { label: string, frac: float, today: bool }
 export struct ScreenApp { app: AppItem, time: string, frac: float }
 export struct CsageLimit { known: bool, frac: float, text: string, left: string }
-export struct CsageAccount { number: int, name: string, plan: string, active: bool, five: CsageLimit, week: CsageLimit, problem: string }
+export struct CsageAccount { name: string, five: CsageLimit, week: CsageLimit, problem: string }
 
 // One look in the picker, from src/look.rs.
 export struct LookInfo {
@@ -1223,18 +1223,8 @@ export component AppWindow inherits Window {
     out property <length> screen-h: screen.height;
     in-out property <float> csage-zoom: 1;
     in property <bool> show-csage: false;
-    // 0 reading, 1 has accounts, 2 csage isn't installed, 3 no accounts, 4 couldn't read
-    in property <int> csage-kind: 0;
-    in property <string> csage-message;
-    in property <string> csage-today;
-    in property <string> csage-note;
-    in property <[ScreenDay]> csage-days;
     in property <[CsageAccount]> csage-accounts;
     in property <int> csage-more;
-    in property <int> csage-switching: -1;
-    // the account the user clicked and hasn't confirmed yet
-    in-out property <int> csage-asking: -1;
-    callback csage-switch(int);
     out property <length> csage-w: csagec.width;
     out property <length> csage-h: csagec.height;
     in property <string> sec-text;
@@ -1850,7 +1840,7 @@ export component AppWindow inherits Window {
 
         csagec := Card {
             base-w: 300px;
-            base-h: root.csage-kind == 1 ? 214px + root.csage-accounts.length * 68px + (root.csage-more > 0 ? 20px : 0px) + 6px : 196px;
+            base-h: root.csage-accounts.length > 0 ? 44px + root.csage-accounts.length * 68px + (root.csage-more > 0 ? 20px : 0px) + 6px : 196px;
             zoom <=> root.csage-zoom;
             max-zoom: root.max-zoom;
             shown: root.mode == "csage" && root.arrived;
@@ -1863,265 +1853,80 @@ export component AppWindow inherits Window {
             order: 3;
             Head {
                 text: "~/csage";
-                sup: root.csage-kind == 1 ? root.csage-accounts.length + root.csage-more : "";
+                sup: root.csage-accounts.length > 0 ? root.csage-accounts.length + root.csage-more : "";
             }
-            if root.csage-kind != 1: Text {
+            if root.csage-accounts.length == 0: Text {
                 x: 22px;
                 y: 44px;
                 width: 256px;
                 height: 136px;
-                text: root.csage-kind == 2 ? "csage isn't installed.\n\nin powershell, run:\nuv tool install\ngit+https://github.com/\nMithunSidhaarth/csage"
-                    : root.csage-kind == 3 ? "no accounts yet.\n\nsign in to claude code,\nthen run  csage add\nin a terminal."
-                    : root.csage-kind == 4 ? root.csage-message
-                    : "reading your usage…";
+                text: "nothing to show yet.\n\nthis card shows the limits\ncsage last saved on this pc.\ntara never runs csage itself.";
                 font-family: T.mono;
                 font-size: 11.5px;
-                color: root.csage-kind == 0 ? T.dim : T.muted;
+                color: T.muted;
                 horizontal-alignment: center;
                 vertical-alignment: center;
                 wrap: word-wrap;
             }
-            if root.csage-kind == 1: Rectangle {
-                x: 0;
-                y: 0;
-                width: 300px;
-                height: parent.height;
-                for k in [4, 3, 2, 1]: Text {
-                    x: 20px + k * 0.7px;
-                    y: 34px + k * 0.9px;
-                    text: root.csage-today;
-                    font-family: T.display;
-                    font-size: 66px;
-                    color: T.accent.mix(#120102, 0.58 - k * 0.09);
-                }
+            for a[i] in root.csage-accounts: Rectangle {
+                x: 12px;
+                y: 44px + i * 68px;
+                width: 276px;
+                height: 64px;
+                border-radius: 12px;
+                background: #00000030;
+                border-width: 1px;
+                border-color: T.line;
                 Text {
-                    x: 20px;
-                    y: 34px;
-                    text: root.csage-today;
-                    font-family: T.display;
-                    font-size: 66px;
-                    color: T.metal;
-                }
-                Text {
-                    x: 22px;
-                    y: 120px;
-                    width: 256px;
-                    text: root.csage-note;
-                    font-family: T.mono;
-                    font-size: 11px;
-                    color: T.muted;
+                    x: 12px;
+                    y: 6px;
+                    width: 252px;
+                    height: 20px;
+                    vertical-alignment: center;
+                    text: a.name;
+                    color: T.ink;
+                    font-family: T.ui;
+                    font-size: 13px;
+                    font-weight: 500;
                     overflow: elide;
                 }
-                // tokens over the last seven days, today on the right
-                for d[i] in root.csage-days: Rectangle {
-                    x: 22px + i * 37px;
-                    y: 142px;
-                    width: 34px;
-                    height: 60px;
-                    Rectangle {
-                        x: 7px;
-                        y: 0;
-                        width: 20px;
-                        height: 42px;
-                        border-radius: 7px;
-                        background: T.deep(96 / 255);
-                        border-width: 1px;
-                        border-color: T.lit(18 / 255);
-                        Rectangle {
-                            x: 0;
-                            y: parent.height - self.height;
-                            width: parent.width;
-                            height: d.frac > 0 ? max(9px, parent.height * d.frac) : 0px;
-                            border-radius: 7px;
-                            background: d.today ? T.metal
-                                : @linear-gradient(180deg, T.accent.with-alpha(0.55) 0%, T.accent.with-alpha(0.22) 100%);
-                        }
-                    }
-                    Text {
-                        x: 0;
-                        y: 45px;
-                        width: parent.width;
-                        horizontal-alignment: center;
-                        text: d.label;
-                        font-family: T.mono;
-                        font-size: 10px;
-                        font-weight: d.today ? 500 : 400;
-                        color: d.today ? T.accent-text : T.dim;
-                    }
-                }
-                Rectangle {
-                    x: 22px;
-                    y: 206px;
-                    width: 256px;
-                    height: 1px;
-                    background: T.lit(18 / 255);
-                }
-                for a[i] in root.csage-accounts: Rectangle {
+                if a.problem == "": LimitBar {
                     x: 12px;
-                    y: 214px + i * 68px;
-                    width: 276px;
-                    height: 64px;
-                    border-radius: 12px;
-                    background: a.active ? T.accent.with-alpha(0.10) : acct-ta.has-hover ? T.lit(11 / 255) : T.deep(48 / 255);
-                    border-width: 1px;
-                    border-color: a.active ? T.accent.with-alpha(0.55) : acct-ta.has-hover ? T.accent.with-alpha(0.28) : T.lit(13 / 255);
-                    acct-ta := TouchArea {
-                        enabled: !a.active && root.csage-switching < 0;
-                        mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
-                        clicked => { root.csage-asking = a.number; }
-                    }
-                    Rectangle {
-                        x: 11px;
-                        y: 12px;
-                        width: 8px;
-                        height: 8px;
-                        border-radius: 4px;
-                        background: a.active ? T.accent : transparent;
-                        border-width: 1px;
-                        border-color: a.active ? T.accent : T.dim;
-                        drop-shadow-blur: a.active && T.glow ? 7px : 0px;
-                        drop-shadow-color: T.accent;
-                    }
-                    Text {
-                        x: 27px;
-                        y: 6px;
-                        width: 152px;
-                        height: 20px;
-                        vertical-alignment: center;
-                        text: a.name;
-                        color: T.ink;
-                        font-family: T.ui;
-                        font-size: 13px;
-                        font-weight: a.active ? 600 : 500;
-                        overflow: elide;
-                    }
-                    Text {
-                        x: 180px;
-                        y: 6px;
-                        width: 84px;
-                        height: 20px;
-                        vertical-alignment: center;
-                        horizontal-alignment: right;
-                        text: a.active ? (a.plan != "" ? a.plan : "in use") : acct-ta.has-hover ? "switch →" : a.plan;
-                        color: a.active || acct-ta.has-hover ? T.accent-text : T.dim;
-                        font-family: T.mono;
-                        font-size: 9.5px;
-                        overflow: elide;
-                    }
-                    if a.problem == "" && root.csage-asking != a.number && root.csage-switching != a.number: Rectangle {
-                        LimitBar {
-                            x: 12px;
-                            y: 28px;
-                            width: 252px;
-                            label: "5h";
-                            l: a.five;
-                        }
-                        LimitBar {
-                            x: 12px;
-                            y: 43px;
-                            width: 252px;
-                            label: "wk";
-                            l: a.week;
-                        }
-                    }
-                    if a.problem != "" && root.csage-asking != a.number && root.csage-switching != a.number: Text {
-                        x: 27px;
-                        y: 30px;
-                        width: 236px;
-                        height: 24px;
-                        vertical-alignment: center;
-                        text: a.problem;
-                        color: T.dim;
-                        font-family: T.mono;
-                        font-size: 10.5px;
-                        overflow: elide;
-                    }
-                    if root.csage-switching == a.number: Text {
-                        x: 27px;
-                        y: 30px;
-                        height: 24px;
-                        vertical-alignment: center;
-                        text: "switching…";
-                        color: T.accent-text;
-                        font-family: T.mono;
-                        font-size: 11px;
-                    }
-                    if root.csage-asking == a.number && root.csage-switching != a.number: Rectangle {
-                        Text {
-                            x: 27px;
-                            y: 30px;
-                            height: 26px;
-                            vertical-alignment: center;
-                            text: "use this one?";
-                            color: T.muted;
-                            font-family: T.mono;
-                            font-size: 10.5px;
-                        }
-                        Rectangle {
-                            x: 144px;
-                            y: 30px;
-                            width: 70px;
-                            height: 26px;
-                            border-radius: 8px;
-                            background: yes-ta.has-hover ? T.accent : T.accent.with-alpha(0.8);
-                            Text {
-                                text: "switch";
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                                color: T.on-accent;
-                                font-family: T.mono;
-                                font-size: 11px;
-                                font-weight: 500;
-                            }
-                            yes-ta := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => {
-                                    root.csage-asking = -1;
-                                    root.csage-switch(a.number);
-                                }
-                            }
-                        }
-                        Rectangle {
-                            x: 220px;
-                            y: 30px;
-                            width: 44px;
-                            height: 26px;
-                            border-radius: 8px;
-                            background: no-ta.has-hover ? T.lit(20 / 255) : T.deep(80 / 255);
-                            border-width: 1px;
-                            border-color: T.lit(22 / 255);
-                            Text {
-                                text: "no";
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                                color: T.ink;
-                                font-family: T.mono;
-                                font-size: 11px;
-                            }
-                            no-ta := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.csage-asking = -1; }
-                            }
-                        }
-                    }
+                    y: 28px;
+                    width: 252px;
+                    label: "5h";
+                    l: a.five;
                 }
-                if root.csage-more > 0: Text {
-                    x: 22px;
-                    y: 214px + root.csage-accounts.length * 68px;
-                    width: 256px;
-                    horizontal-alignment: center;
-                    text: "+ " + root.csage-more + " more in csage";
+                if a.problem == "": LimitBar {
+                    x: 12px;
+                    y: 43px;
+                    width: 252px;
+                    label: "wk";
+                    l: a.week;
+                }
+                if a.problem != "": Text {
+                    x: 12px;
+                    y: 30px;
+                    width: 252px;
+                    height: 24px;
+                    vertical-alignment: center;
+                    text: a.problem;
+                    color: T.muted;
                     font-family: T.mono;
-                    font-size: 10px;
-                    color: T.dim;
+                    font-size: 10.5px;
+                    overflow: elide;
                 }
             }
-        }
-        // an unanswered "use this one?" goes away by itself
-        Timer {
-            interval: 8s;
-            running: root.csage-asking >= 0;
-            triggered => { root.csage-asking = -1; }
+            if root.csage-more > 0: Text {
+                x: 22px;
+                y: 44px + root.csage-accounts.length * 68px;
+                width: 256px;
+                horizontal-alignment: center;
+                text: "+ " + root.csage-more + " more in csage";
+                font-family: T.mono;
+                font-size: 10px;
+                color: T.muted;
+            }
         }
 
         favs := Card {
