@@ -767,8 +767,21 @@ fn widgets_rebuild(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         need > region_h
     };
 
+    // Position of each kind in the saved order, for dimming the ↑/↓ reorder arrows
+    // at the ends (index = kind, value = slot index in widgets_list, -1 = off).
+    let mut kind_pos = [-1i32; 8];
+    for (i, s) in list.iter().enumerate() {
+        let k = config::widget_kind_index(&s.kind);
+        if (0..8).contains(&k) {
+            kind_pos[k as usize] = i as i32;
+        }
+    }
+    let on_count = if on { list.len() as i32 } else { 0 };
+
     ui.set_widgets_list(ModelRc::new(VecModel::from(tiles)));
     ui.set_widget_kind_size(ModelRc::new(VecModel::from(kind_size.to_vec())));
+    ui.set_widget_kind_pos(ModelRc::new(VecModel::from(kind_pos.to_vec())));
+    ui.set_widget_on_count(on_count);
     ui.set_widget_stack_w(stack_w);
     ui.set_widget_stack_h(used);
     ui.set_widget_region_w(if stack_w > 0.0 { stack_w + 48.0 } else { 0.0 });

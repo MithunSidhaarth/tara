@@ -380,6 +380,29 @@ component Bullet inherits HorizontalLayout {
     Text { text: root.text; color: Theme.muted; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
 }
 
+// A 32px-square reorder arrow (glyph ~16px). Dimmed + non-interactive at the
+// end of the list (Designer: dim the up arrow on the first widget, down on the
+// last). The 32px square is the hit area; the glyph stays small.
+component ArrowBtn inherits Rectangle {
+    in property <string> glyph;
+    in property <bool> dimmed;
+    callback clicked();
+    width: 32px; height: 32px;
+    border-radius: 8px;
+    background: ta.has-hover && !root.dimmed ? #ffffff1a : transparent;
+    animate background { duration: 120ms; }
+    Text {
+        text: root.glyph; font-size: 16px; color: Theme.text;
+        opacity: root.dimmed ? 0.3 : 1.0;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: !root.dimmed;
+        mouse-cursor: root.dimmed ? default : pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 // The "Most used" widget: top apps by frecency, reusing the `for-you` ranking
 // (no new data, no OS calls). It has NO timer — the data is rebuilt on reveal,
 // so nothing runs while Tara is hidden. Any future *timed* widget must pause
@@ -620,6 +643,10 @@ export component AppWindow inherits Window {
     in-out property <[WidgetTile]> widgets-list: [];
     // per-kind size (index = kind 0..7), -1 = that widget is off. Drives the picker.
     in-out property <[int]> widget-kind-size: [-1, -1, -1, -1, -1, -1, -1, -1];
+    // per-kind slot index in the saved order (-1 = off) + how many are on, for
+    // dimming the ↑/↓ reorder arrows at the ends of the list.
+    in-out property <[int]> widget-kind-pos: [-1, -1, -1, -1, -1, -1, -1, -1];
+    in-out property <int> widget-on-count: 0;
     // true when even a small widget wouldn't fit — the picker disables further toggles.
     in-out property <bool> widgets-full: false;
     // stack footprint (Rust-set): column width and total height of the kept widgets.
@@ -1367,9 +1394,10 @@ export component AppWindow inherits Window {
                                     text: t; active: root.widget-kind-size[k] == si;
                                     clicked => { root.set-slot-size(k, si); }
                                 }
-                                // Reorder this widget in the on-screen stack (saved order).
-                                Seg { text: "↑"; clicked => { root.move-widget(k, -1); } }
-                                Seg { text: "↓"; clicked => { root.move-widget(k, 1); } }
+                                // Reorder this widget in the on-screen stack (saved order);
+                                // arrows dim at the ends of the list (32px hit area).
+                                ArrowBtn { glyph: "↑"; dimmed: root.widget-kind-pos[k] <= 0; clicked => { root.move-widget(k, -1); } }
+                                ArrowBtn { glyph: "↓"; dimmed: root.widget-kind-pos[k] >= root.widget-on-count - 1; clicked => { root.move-widget(k, 1); } }
                             }
                         }
                     }
