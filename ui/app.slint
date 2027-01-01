@@ -763,7 +763,7 @@ export component AppWindow inherits Window {
                 text: w;
                 font-family: T.mono;
                 font-size: 11px;
-                color: i >= 5 ? T.accent-text.with-alpha(0.75) : T.dim;
+                color: i >= 5 ? T.weekend : T.dim;
             }
             for c[i] in root.cal-days: Rectangle {
                 x: 17px + mod(i, 7) * 38px;
@@ -1136,7 +1136,7 @@ export component AppWindow inherits Window {
                     text: r.rank;
                     font-family: T.display;
                     font-size: 19px;
-                    color: i == 0 ? T.accent-text : T.dim;
+                    color: T.quiet(i == 0 ? T.accent-text : T.dim, row-ta.has-hover);
                 }
                 Tile {
                     x: 40px;
@@ -1184,7 +1184,7 @@ export component AppWindow inherits Window {
                     text: r.count;
                     font-family: T.mono;
                     font-size: 11px;
-                    color: T.muted;
+                    color: T.quiet(T.muted, row-ta.has-hover);
                 }
                 row-ta := TouchArea {
                     mouse-cursor: pointer;
@@ -1721,7 +1721,7 @@ export component AppWindow inherits Window {
                                 height: parent.height;
                                 vertical-alignment: center;
                                 text: r.app.name;
-                                color: r.app.hidden ? T.dim : T.ink;
+                                color: r.app.hidden ? T.quiet(T.dim, ar-ta.has-hover) : T.ink;
                                 font-family: T.ui;
                                 font-size: 13px;
                                 font-weight: 500;

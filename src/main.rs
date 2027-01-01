@@ -727,6 +727,7 @@ fn apply_prefs(ui: &AppWindow, cfg: &Config) {
     let t = ui.global::<T>();
     let lk = look::by_name(&cfg.look);
     let base = lk.anchors();
+    t.set_december(lk.name == "Ember");
     t.set_light(lk.light);
     t.set_base_body1(hex(base.body[0]));
     t.set_base_body2(hex(base.body[1]));
