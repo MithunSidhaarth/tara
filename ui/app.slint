@@ -700,6 +700,278 @@ component WidgetStack inherits Rectangle {
     }
 }
 
+// ---- Classic "mercury drop" opening (ported from commit e4aa480, 2026-12-17) ----
+// A drop of the accent liquid falls, splats, spreads to the drawer's size, then
+// drains off the bottom in a wave, leaving beads behind. Ported verbatim except
+// T.accent -> Look.accent (the accent now lives on the Look global). Driven by `op`
+// in AppWindow, which replays on every summon. See docs: restored on dev2/tara-classic-open.
+// A bead of mercury left behind on the glass while the rest drains off.
+component Bead inherits Rectangle {
+    in property <length> cx;
+    in property <length> cy;
+    in property <length> size;
+    x: cx - size / 2;
+    y: cy - size / 2;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    visible: size > 1.5px;
+    border-width: 1px;
+    border-color: Look.accent.mix(#ffffff, 0.62);
+    background: @linear-gradient(160deg, Look.accent.mix(#ffffff, 0.55) 0%, Look.accent 36%, Look.accent.mix(#030001, 0.14) 74%, Look.accent 100%);
+    Rectangle {
+        x: parent.width * 0.22;
+        y: parent.height * 0.16;
+        width: parent.width * 0.3;
+        height: parent.height * 0.22;
+        border-radius: self.height / 2;
+        background: #ffffffe6;
+    }
+}
+
+// The drawer's opening. `t` runs 0 to 1: a drop falls (to 0.14), splats and jiggles out into
+// a rounded rectangle of this size (to 0.46), then drains off the bottom in a wave.
+component Mercury inherits Rectangle {
+    in property <float> t;
+    property <float> W: self.width / 1px;
+    property <float> H: self.height / 1px;
+    property <float> K: 0.5523;
+    property <float> M: 28;
+    // the liquid is the accent colour, lit hard: bright crests, nearly black troughs
+    property <color> hi: Look.accent.mix(#ffffff, 0.62);
+    property <color> deep: Look.accent.mix(#030001, 0.14);
+
+    // falling, then spreading
+    property <float> fall: clamp(t / 0.14, 0, 1);
+    property <float> s: clamp((t - 0.14) / 0.32, 0, 1);
+    property <float> wide: 1 - (1 - s) * (1 - s) * (1 - s);
+    property <float> tall0: clamp((s - 0.12) / 0.88, 0, 1);
+    property <float> tall: tall0 * tall0 * (3 - 2 * tall0);
+    property <float> bw: s <= 0 ? 46 * (1 - 0.26 * fall) : 34 + (W - 34) * wide;
+    property <float> bh: s <= 0 ? 46 * (1 + 0.6 * fall) : s < 0.12 ? 73.6 - 47.6 * (s / 0.12) : 26 + (H - 26) * tall;
+    property <float> cx: W / 2;
+    property <float> cy: H * (0.14 + 0.36 * fall * fall);
+    property <float> r: min(bw, bh) / 2 * (1 - tall) + 18 * tall;
+    property <float> x0: cx - bw / 2;
+    property <float> x1: cx + bw / 2;
+    property <float> y0: cy - bh / 2;
+    property <float> y1: cy + bh / 2;
+    // each side of the puddle jiggles on its own beat, and all settle flat by the end
+    property <float> J: 34 * sin(s * 180deg);
+    property <float> jt1: J * sin(s * 620deg);
+    property <float> jt2: J * sin(s * 620deg + 75deg);
+    property <float> jr1: J * sin(s * 620deg + 140deg);
+    property <float> jr2: J * sin(s * 620deg + 215deg);
+    property <float> jb1: J * sin(s * 620deg + 250deg);
+    property <float> jb2: J * sin(s * 620deg + 320deg);
+    property <float> jl1: J * sin(s * 620deg + 40deg);
+    property <float> jl2: J * sin(s * 620deg + 110deg);
+    property <float> ew: bw - 2 * r;
+    property <float> eh: bh - 2 * r;
+
+    if t < 0.46: Path {
+        x: -root.M * 1px;
+        y: -root.M * 1px;
+        width: root.width + 2 * root.M * 1px;
+        height: root.height + 2 * root.M * 1px;
+        viewbox-x: -root.M;
+        viewbox-y: -root.M;
+        viewbox-width: root.W + 2 * root.M;
+        viewbox-height: root.H + 2 * root.M;
+        fill: @linear-gradient(165deg, root.hi 0%, Look.accent 16%, root.deep 38%, root.hi 49%, Look.accent 60%, root.deep 80%, Look.accent 93%, root.hi 100%);
+        stroke: root.hi.with-alpha(0.9);
+        stroke-width: 1.6px;
+        MoveTo { x: root.x0 + root.r; y: root.y0; }
+        CubicTo {
+            control-1-x: root.x0 + root.r + root.ew / 3;
+            control-1-y: root.y0 - root.jt1;
+            control-2-x: root.x0 + root.r + root.ew * 2 / 3;
+            control-2-y: root.y0 - root.jt2;
+            x: root.x1 - root.r;
+            y: root.y0;
+        }
+        CubicTo {
+            control-1-x: root.x1 - root.r + root.K * root.r;
+            control-1-y: root.y0;
+            control-2-x: root.x1;
+            control-2-y: root.y0 + root.r - root.K * root.r;
+            x: root.x1;
+            y: root.y0 + root.r;
+        }
+        CubicTo {
+            control-1-x: root.x1 + root.jr1;
+            control-1-y: root.y0 + root.r + root.eh / 3;
+            control-2-x: root.x1 + root.jr2;
+            control-2-y: root.y0 + root.r + root.eh * 2 / 3;
+            x: root.x1;
+            y: root.y1 - root.r;
+        }
+        CubicTo {
+            control-1-x: root.x1;
+            control-1-y: root.y1 - root.r + root.K * root.r;
+            control-2-x: root.x1 - root.r + root.K * root.r;
+            control-2-y: root.y1;
+            x: root.x1 - root.r;
+            y: root.y1;
+        }
+        CubicTo {
+            control-1-x: root.x1 - root.r - root.ew / 3;
+            control-1-y: root.y1 + root.jb1;
+            control-2-x: root.x1 - root.r - root.ew * 2 / 3;
+            control-2-y: root.y1 + root.jb2;
+            x: root.x0 + root.r;
+            y: root.y1;
+        }
+        CubicTo {
+            control-1-x: root.x0 + root.r - root.K * root.r;
+            control-1-y: root.y1;
+            control-2-x: root.x0;
+            control-2-y: root.y1 - root.r + root.K * root.r;
+            x: root.x0;
+            y: root.y1 - root.r;
+        }
+        CubicTo {
+            control-1-x: root.x0 - root.jl1;
+            control-1-y: root.y1 - root.r - root.eh / 3;
+            control-2-x: root.x0 - root.jl2;
+            control-2-y: root.y1 - root.r - root.eh * 2 / 3;
+            x: root.x0;
+            y: root.y0 + root.r;
+        }
+        CubicTo {
+            control-1-x: root.x0;
+            control-1-y: root.y0 + root.r - root.K * root.r;
+            control-2-x: root.x0 + root.r - root.K * root.r;
+            control-2-y: root.y0;
+            x: root.x0 + root.r;
+            y: root.y0;
+        }
+        Close { }
+    }
+    // the shine on the drop and the puddle
+    if t < 0.46: Rectangle {
+        x: (root.x0 + root.bw * 0.14) * 1px;
+        y: (root.y0 + root.bh * 0.08) * 1px;
+        width: root.bw * 0.46 * 1px;
+        height: root.bh * 0.3 * 1px;
+        border-radius: min(self.width, self.height) / 2;
+        background: @radial-gradient(circle, root.hi.with-alpha(0.55) 0%, root.hi.with-alpha(0.15) 45%, root.hi.with-alpha(0) 72%);
+    }
+
+    // draining
+    property <float> u: clamp((t - 0.46) / 0.54, 0, 1);
+    property <float> ue: u * u * (3 - 2 * u);
+    property <float> L: (H + 46) * ue;
+    property <float> A: 34 * sin(u * 180deg);
+    property <angle> ph: u * 560deg;
+    property <float> rr: max(0, 18 - L);
+    property <float> w0: min(H, L + A * sin(ph));
+    property <float> w1: min(H, L + A * sin(ph + 80deg));
+    property <float> w2: min(H, L + A * sin(ph + 160deg));
+    property <float> w3: min(H, L + A * sin(ph + 240deg));
+    property <float> w4: min(H, L + A * sin(ph + 320deg));
+    property <float> w5: min(H, L + A * sin(ph + 400deg));
+    property <float> w6: min(H, L + A * sin(ph + 480deg));
+    property <float> w7: min(H, L + A * sin(ph + 560deg));
+    property <float> w8: min(H, L + A * sin(ph + 640deg));
+    property <float> w9: min(H, L + A * sin(ph + 720deg));
+
+    if t >= 0.46 && L < H + 2: Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: root.W;
+        viewbox-height: root.H;
+        fill: @linear-gradient(165deg, root.hi 0%, Look.accent 16%, root.deep 38%, root.hi 49%, Look.accent 60%, root.deep 80%, Look.accent 93%, root.hi 100%);
+        stroke: root.hi.with-alpha(0.9);
+        stroke-width: 1.6px;
+        MoveTo { x: 0; y: min(root.H, root.w0 + root.rr); }
+        CubicTo {
+            control-1-x: 0;
+            control-1-y: root.w0 + root.rr - root.K * root.rr;
+            control-2-x: root.rr - root.K * root.rr;
+            control-2-y: root.w0;
+            x: root.rr;
+            y: root.w0;
+        }
+        CubicTo {
+            control-1-x: root.W * 0.11;
+            control-1-y: root.w1;
+            control-2-x: root.W * 0.22;
+            control-2-y: root.w2;
+            x: root.W * 0.333;
+            y: root.w3;
+        }
+        CubicTo {
+            control-1-x: root.W * 0.444;
+            control-1-y: root.w4;
+            control-2-x: root.W * 0.555;
+            control-2-y: root.w5;
+            x: root.W * 0.667;
+            y: root.w6;
+        }
+        CubicTo {
+            control-1-x: root.W * 0.78;
+            control-1-y: root.w7;
+            control-2-x: root.W * 0.89;
+            control-2-y: root.w8;
+            x: root.W - root.rr;
+            y: root.w9;
+        }
+        CubicTo {
+            control-1-x: root.W - root.rr + root.K * root.rr;
+            control-1-y: root.w9;
+            control-2-x: root.W;
+            control-2-y: root.w9 + root.rr - root.K * root.rr;
+            x: root.W;
+            y: min(root.H, root.w9 + root.rr);
+        }
+        LineTo { x: root.W; y: max(root.H - 18, min(root.H, root.w9 + root.rr)); }
+        CubicTo {
+            control-1-x: root.W;
+            control-1-y: root.H - 18 + root.K * 18;
+            control-2-x: root.W - 18 + root.K * 18;
+            control-2-y: root.H;
+            x: root.W - 18;
+            y: root.H;
+        }
+        LineTo { x: 18; y: root.H; }
+        CubicTo {
+            control-1-x: 18 - root.K * 18;
+            control-1-y: root.H;
+            control-2-x: 0;
+            control-2-y: root.H - 18 + root.K * 18;
+            x: 0;
+            y: max(root.H - 18, min(root.H, root.w0 + root.rr));
+        }
+        Close { }
+    }
+    // beads it leaves behind: each appears as the wave passes it, slides a little and shrinks away
+    if t >= 0.46: Bead {
+        cx: root.width * 0.17;
+        cy: (root.H * 0.2 + max(0, root.L - root.H * 0.2 - 40) * 0.2) * 1px;
+        size: root.L < root.H * 0.2 + 40 ? 0px : 19px * (1 - clamp((root.L - root.H * 0.2 - 40) / (root.H * 0.5), 0, 1)) * (1 - root.u * root.u * root.u);
+    }
+    if t >= 0.46: Bead {
+        cx: root.width * 0.46;
+        cy: (root.H * 0.34 + max(0, root.L - root.H * 0.34 - 40) * 0.26) * 1px;
+        size: root.L < root.H * 0.34 + 40 ? 0px : 25px * (1 - clamp((root.L - root.H * 0.34 - 40) / (root.H * 0.5), 0, 1)) * (1 - root.u * root.u * root.u);
+    }
+    if t >= 0.46: Bead {
+        cx: root.width * 0.8;
+        cy: (root.H * 0.47 + max(0, root.L - root.H * 0.47 - 40) * 0.22) * 1px;
+        size: root.L < root.H * 0.47 + 40 ? 0px : 16px * (1 - clamp((root.L - root.H * 0.47 - 40) / (root.H * 0.42), 0, 1)) * (1 - root.u * root.u * root.u);
+    }
+    if t >= 0.46: Bead {
+        cx: root.width * 0.62;
+        cy: (root.H * 0.6 + max(0, root.L - root.H * 0.6 - 40) * 0.24) * 1px;
+        size: root.L < root.H * 0.6 + 40 ? 0px : 21px * (1 - clamp((root.L - root.H * 0.6 - 40) / (root.H * 0.34), 0, 1)) * (1 - root.u * root.u * root.u);
+    }
+}
+
 export component AppWindow inherits Window {
     title: "Tara";
     no-frame: true;
@@ -812,6 +1084,19 @@ export component AppWindow inherits Window {
     property <bool> ready: welcome >= 4;
     property <bool> idle: ready && query == "";
 
+    // Classic "mercury drop" opening (restored from e4aa480): replays on every summon.
+    // `op` 0->1 drives Mercury (a drop falls, spreads to the drawer, then drains off).
+    // Gated on `ready` so it never fights the first-run welcome. Reduced motion
+    // (Theme.motion==2, which mirrors the OS "reduce motion") collapses it to 0ms.
+    property <bool> drawer-go: false;
+    // `front` is the summon signal (Theme.front, set by Rust on Alt+Space). Mirror it so a
+    // `changed` edge can reset drawer-go when Tara recedes, arming the next summon's replay.
+    property <bool> front-mirror: Theme.front;
+    property <bool> opening: Theme.front && root.ready && root.drawer-go;
+    property <float> op: root.opening ? 1 : 0;
+    animate op { duration: root.opening ? (Theme.motion == 2 ? 0ms : Theme.motion == 1 ? 600ms : 900ms) : 0ms; }
+    changed front-mirror => { if (!root.front-mirror) { root.drawer-go = false; } }
+
     // ---------- folder (a group opened from its tile) ----------
     property <int> folder: -1;
     property <bool> folder-open: false;
@@ -907,6 +1192,9 @@ export component AppWindow inherits Window {
     ghost-end := Timer { interval: Theme.d + 260ms; running: false; triggered => { root.ghost-on = false; self.running = false; } }
     mono-timer := Timer { interval: Theme.motion == 2 ? 1ms : 170ms; running: false; triggered => { root.mono-cat = root.mono-next; root.mono-in = true; self.running = false; } }
     rib-timer := Timer { interval: Theme.motion == 2 ? 1ms : 170ms; running: false; triggered => { root.rib-cat = root.rib-next; root.rib-in = true; self.running = false; } }
+    // Starts the opening once the window is on screen (front) and past the welcome. Stops
+    // itself: setting drawer-go true makes the running binding false. Closing resets it.
+    open-timer := Timer { interval: 16ms; running: Theme.front && root.ready && !root.drawer-go; triggered => { root.drawer-go = true; } }
 
     fs := FocusScope {
         // Library vertical scroll (polish-spec v3 §4.3): when the folder grid is
@@ -1925,6 +2213,16 @@ export component AppWindow inherits Window {
             color: Theme.muted; font-size: 12px;
             opacity: root.status != "" && root.ready ? 1 : 0;
             animate opacity { duration: 400ms; }
+        }
+
+        // The mercury-drop opening: a full-window liquid layer that washes over the drawer
+        // and drains off to reveal it. Mounted only while op is mid-flight (0<op<1), so it
+        // costs nothing at rest. Sits above the drawer, below the first-run welcome.
+        if root.op > 0.0 && root.op < 1.0: Mercury {
+            x: 0; y: 0;
+            width: root.width;
+            height: root.height;
+            t: root.op;
         }
 
         // ================= Opening sequence =================
