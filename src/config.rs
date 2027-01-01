@@ -189,6 +189,22 @@ impl Config {
         }
     }
 
+    /// Move the widget of `kind` one slot toward the front (delta < 0) or the
+    /// back (delta >= 0) of widgets_list, which is the on-screen stack order.
+    /// No-op (returns false) at the ends or if the kind isn't on.
+    pub fn move_widget(&mut self, kind: &str, delta: i32) -> bool {
+        let i = match self.widgets_list.iter().position(|w| w.kind == kind) {
+            Some(i) => i,
+            None => return false,
+        };
+        let j = i as i32 + if delta < 0 { -1 } else { 1 };
+        if j < 0 || j as usize >= self.widgets_list.len() {
+            return false;
+        }
+        self.widgets_list.swap(i, j as usize);
+        true
+    }
+
     pub fn save(&self) {
         let p = path();
         if let Some(dir) = p.parent() {
@@ -269,5 +285,26 @@ mod tests {
         cfg.migrate_widgets();
         assert_eq!(cfg.widgets_list.len(), 1);
         assert_eq!(cfg.widgets_list[0].kind, "most_used");
+    }
+
+    #[test]
+    fn move_widget_reorders_and_clamps_at_the_ends() {
+        let mut cfg = Config::default();
+        cfg.widgets_list = ["clock", "month", "day_arc"]
+            .iter()
+            .map(|k| WidgetSlot { kind: k.to_string(), size: 1 })
+            .collect();
+        // Move "month" up one slot (toward the front).
+        assert!(cfg.move_widget("month", -1));
+        assert_eq!(cfg.widgets_list[0].kind, "month");
+        assert_eq!(cfg.widgets_list[1].kind, "clock");
+        // The front item can't move up; the back item can't move down.
+        assert!(!cfg.move_widget("month", -1));
+        assert!(!cfg.move_widget("day_arc", 1));
+        // A kind that isn't on the list never moves.
+        assert!(!cfg.move_widget("focus", -1));
+        // Move "clock" down one slot (toward the back).
+        assert!(cfg.move_widget("clock", 1));
+        assert_eq!(cfg.widgets_list[2].kind, "clock");
     }
 }

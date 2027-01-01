@@ -649,6 +649,7 @@ export component AppWindow inherits Window {
     callback set-start-hidden(bool);   // true = start hidden (open with the hotkey)
     callback toggle-widget(int, bool);   // kind, on
     callback set-slot-size(int, int);    // kind, size
+    callback move-widget(int, int);      // kind, delta (-1 up / +1 down in the stack)
     callback np-toggle();
     callback np-next();
     callback np-prev();
@@ -1328,6 +1329,9 @@ export component AppWindow inherits Window {
                                     text: t; active: root.widget-kind-size[k] == si;
                                     clicked => { root.set-slot-size(k, si); }
                                 }
+                                // Reorder this widget in the on-screen stack (saved order).
+                                Seg { text: "↑"; clicked => { root.move-widget(k, -1); } }
+                                Seg { text: "↓"; clicked => { root.move-widget(k, 1); } }
                             }
                         }
                     }
@@ -1402,7 +1406,7 @@ export component AppWindow inherits Window {
                                 Bullet { text: "With Now playing on: the song and artist your media apps report to Windows. Hide titles hides them on screen. Tara still reads them."; }
                                 Bullet { text: "With System on: your battery, your drives (letters and names), and their available and total space."; }
                                 Text { text: "What Tara saves"; color: Theme.text; font-size: 15px; font-weight: 600; }
-                                Bullet { text: "A settings file: your layout and look choices, your counts and last-opened times, your groups, hidden apps and favourites, and what you type into widgets, such as a countdown's name and date."; }
+                                Bullet { text: "A settings file: your layout and look choices, your counts and last-opened times, your groups, hidden apps and favourites, the order you arrange your widgets in, and what you type into widgets, such as a countdown's name and date."; }
                                 Bullet { text: "A start-up entry for your account, if you turn on Start with Windows (in Tara, or when you install)."; }
                                 Bullet { text: "Song, battery, drive and wallpaper details stay in memory. They are not saved or sent."; }
                                 Text { text: "When Tara reaches out"; color: Theme.text; font-size: 15px; font-weight: 600; }

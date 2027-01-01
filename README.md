@@ -94,7 +94,7 @@ What it reads and stores, all locally:
   Tara's own tally of launches you make from Tara. This is used only to rank and
   filter apps.
 - **Your settings**, in `%APPDATA%\Tara\config.json`: layout, icon style, motion,
-  the groups you moved apps to, the apps you hid, your favourites, your per-app launch counts and
+  the groups you moved apps to, the apps you hid, your favourites, which widgets are on and the order you arrange them in, your per-app launch counts and
   last-opened times, what you type into widgets (such as a countdown's name and date), and whether Start-with-Windows is on. Nothing in this file leaves
   your PC.
 - **What's playing** (only when the Now playing widget is on). Tara reads the song
@@ -118,6 +118,7 @@ Everything you change is saved to `%APPDATA%\Tara\config.json`:
 - layout, icon style and motion;
 - whether the welcome plays at start-up (`"welcome": false` to skip it);
 - the groups you moved apps to, the apps you hid, and your favourites;
+- which widgets are on, their sizes, and the order you arrange them in;
 - what you type into widgets, such as a countdown's name and date;
 - how often you open each app;
 - `"startup"`: whether Tara launches when Windows starts (off by default).
