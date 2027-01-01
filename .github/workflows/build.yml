@@ -31,16 +31,12 @@ jobs:
       - name: Build the installer
         shell: pwsh
         run: |
-          function Find-Iscc {
-            Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue |
-              Select-Object -First 1 -ExpandProperty FullName
-          }
-          $iscc = Find-Iscc
-          if (-not $iscc) {
-            choco install innosetup -y --no-progress
-            $iscc = Find-Iscc
-          }
-          if (-not $iscc) { throw "Inno Setup could not be found or installed" }
+          # the same version as release.yml, whatever the machine came with
+          choco install innosetup --version=6.7.3 --no-progress -y --allow-downgrade
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $found = (Get-Item $iscc).VersionInfo.ProductVersion.Trim()
+          Write-Host "Inno Setup $found"
+          if ($found -notlike '6.7.3*') { throw "expected Inno Setup 6.7.3, found $found" }
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"').Matches[0].Groups[1].Value
           & $iscc "/DAppVersion=$version" installer\tara.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
