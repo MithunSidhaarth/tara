@@ -780,19 +780,22 @@ component ClockDigits inherits Text {
 
 component DepthClock inherits Rectangle {
     in property <string> time;
+    // Dynamic Dawn's accent is under 3:1 on the sky glass, so it uses the lighter coral.
+    // Fixed looks keep their own accent, which passes.
+    property <color> ink: Look.fixed ? Look.accent : #ff9e7a;
     property <length> left: self.width - face.preferred-width - 5px;
     property <length> top: (self.height - face.preferred-height) / 2 - 2px;
     for k in [6, 5, 4, 3, 2, 1]: ClockDigits {
         x: root.left + k * 0.6px;
         y: root.top + k * 0.8px;
         text: root.time;
-        color: Look.accent.mix(#120102, 0.62 - k * 0.065);
+        color: root.ink.mix(#120102, 0.62 - k * 0.065);
     }
-    ClockDigits { x: root.left - 0.6px; y: root.top - 0.8px; text: root.time; color: Look.accent.mix(#ffffff, 0.35); }
+    ClockDigits { x: root.left - 0.6px; y: root.top - 0.8px; text: root.time; color: root.ink.mix(#ffffff, 0.35); }
     face := ClockDigits {
         x: root.left; y: root.top;
         text: root.time;
-        color: @linear-gradient(180deg, Look.accent.brighter(0.38) 0%, Look.accent 60%);
+        color: @linear-gradient(180deg, root.ink.brighter(0.38) 0%, root.ink 60%);
         accessible-role: text;
         accessible-label: root.time;
     }
