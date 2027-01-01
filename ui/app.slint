@@ -1669,13 +1669,25 @@ export component AppWindow inherits Window {
         // scroll. The liquid-reveal clip (e4aa480's 1px-until-settled) is the next commit;
         // Rim border, raised icons and the 3D clock follow after. Search bar (below) is
         // positioned over the panel top by the classic sx/sy arms.
-        if root.classic: Frost {
-            x: root.cdx; y: root.cdy; width: root.cdw; height: root.cdh;
-            radius: 34px; lifted: true;
-            visible: root.ready;
-        }
-        classic-clip := Rectangle {
-            x: root.cdx; y: root.cdy + 88px; width: root.cdw; height: fs.classic-view;
+        classic-stage := Rectangle {
+            // Liquid reveal (e4aa480): clipped to a 1px point at the panel centre until the
+            // drop has spread to the drawer's shape (op >= 0.46), then full while the Mercury
+            // overlay drains off it. Reduced motion (Theme.motion==2) shows it full at once.
+            property <bool> held: root.classic && root.op < 0.46 && Theme.motion != 2;
+            visible: root.classic;
+            x: held ? root.cdx + root.cdw / 2 : 0px;
+            y: held ? root.cdy + root.cdh / 2 : 0px;
+            width: held ? 1px : root.width;
+            height: held ? 1px : root.height;
+            clip: held;
+            Frost {
+                x: root.cdx - parent.x; y: root.cdy - parent.y;
+                width: root.cdw; height: root.cdh;
+                radius: 34px; lifted: true;
+                visible: root.ready;
+            }
+            classic-clip := Rectangle {
+            x: root.cdx - parent.x; y: root.cdy + 88px - parent.y; width: root.cdw; height: fs.classic-view;
             clip: true;
             visible: root.classic;
             TouchArea {
@@ -1707,6 +1719,7 @@ export component AppWindow inherits Window {
                     }
                 }
                 Caption { y: 178px; width: parent.width; text: g.name; }
+            }
             }
         }
 
