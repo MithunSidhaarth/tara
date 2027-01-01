@@ -1011,14 +1011,17 @@ fn csage_update(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         .iter()
         .map(|a| {
             // the user's label, unless hide-names is on or there's no label → "Account N"
-            let label = labels.get(&a.slot.to_string());
-            let name = match (hide, label) {
-                (false, Some(l)) if !l.trim().is_empty() => l.clone(),
-                _ => format!("Account {}", a.slot),
+            let label = labels.get(&a.slot.to_string()).cloned().unwrap_or_default();
+            let name = if !hide && !label.trim().is_empty() {
+                label.clone()
+            } else {
+                format!("Account {}", a.slot)
             };
             let (h5f, h5p, _) = bar(&a.five_hour);
             let (wkf, wkp, wkl) = bar(&a.week);
             CsageAcct {
+                slot: a.slot,
+                label: label.into(),
                 name: name.into(),
                 h5_frac: h5f,
                 h5_pct: h5p,
@@ -1642,6 +1645,24 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
             s.cfg.save();
         }
         ui.global::<Theme>().set_cs_hide_names(hide);
+        csage_update(&ui, &st);
+    });
+    on!(on_cs_set_label, |ui, st, slot: i32, label: SharedString| {
+        // The user's own label for a slot. Trim + cap the length; an empty label clears
+        // the entry (falls back to "Account N"). Slot must be a positive number.
+        if slot <= 0 {
+            return;
+        }
+        let label: String = label.trim().chars().take(40).collect();
+        {
+            let mut s = st.borrow_mut();
+            if label.is_empty() {
+                s.cfg.csage_labels.remove(&slot.to_string());
+            } else {
+                s.cfg.csage_labels.insert(slot.to_string(), label);
+            }
+            s.cfg.save();
+        }
         csage_update(&ui, &st);
     });
     on!(on_np_toggle, |ui, st| {

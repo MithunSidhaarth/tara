@@ -1822,7 +1822,9 @@ export component SystemGlance inherits Rectangle {
 // "Account N" (hide-names decides which) — this struct NEVER carries an email or
 // organization id (see src/csage.rs). The bars/percent strings are pre-computed.
 export struct CsageAcct {
+    slot: int,          // the account slot number (for the label editor); NOT shown as data
     name: string,       // "Account 1" or the user's own label
+    label: string,      // the raw stored label (empty if none), to prefill the editor
     h5-frac: float,     // 5-hour window, 0..1
     h5-pct: string,     // "42%" / "?"
     wk-frac: float,     // 7-day window, 0..1

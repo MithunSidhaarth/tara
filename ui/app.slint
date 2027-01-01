@@ -652,6 +652,7 @@ export component AppWindow inherits Window {
     callback np-seek(float);
     callback np-set-hide-titles(bool);
     callback cs-set-hide-names(bool);
+    callback cs-set-label(int, string);   // slot, label (empty clears it)
     callback ck-set-analog(bool);
     callback focus-set(float);
     callback focus-toggle();
@@ -1325,6 +1326,29 @@ export component AppWindow inherits Window {
                         spacing: 3px;
                         Seg { text: "Hide my labels"; active: Theme.cs-hide-names; clicked => { root.cs-set-hide-names(true); } }
                         Seg { text: "Show labels"; active: !Theme.cs-hide-names; clicked => { root.cs-set-hide-names(false); } }
+                    }
+                    // Per-account labels: type your own name for each detected slot
+                    // (stored locally; shown when "Show labels" is on). Slots come from
+                    // csage's cache; we show the slot number, never the email.
+                    if root.widgets-on && root.widget-kind-size[8] >= 0 && Theme.cs-found: VerticalLayout {
+                        spacing: 4px;
+                        for a in Theme.cs-accounts: HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: "Account " + a.slot; color: Theme.muted; font-size: 11px;
+                                width: 74px; vertical-alignment: center; }
+                            Rectangle {
+                                height: 28px; border-radius: 9px; background: #ffffff10;
+                                border-width: 1px; border-color: #ffffff1f;
+                                lblIn := TextInput {
+                                    x: 10px; width: parent.width - 20px; height: 100%; vertical-alignment: center;
+                                    color: Theme.text; font-size: 12px; single-line: true;
+                                    text: a.label;
+                                    accepted => { root.cs-set-label(a.slot, self.text); }
+                                }
+                                Text { x: 10px; height: 100%; vertical-alignment: center; visible: lblIn.text == "";
+                                    text: "Label (e.g. College)"; color: #ffffff8a; font-size: 12px; }
+                            }
+                        }
                     }
                     Rectangle { height: 4px; }
                     Pill { text: "Customize apps and groups"; clicked => { root.look-open = false; root.cz-open = true; } }
