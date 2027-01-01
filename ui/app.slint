@@ -778,10 +778,25 @@ export component AppWindow inherits Window {
     mono-timer := Timer { interval: Theme.motion == 2 ? 1ms : 170ms; running: false; triggered => { root.mono-cat = root.mono-next; root.mono-in = true; self.running = false; } }
     rib-timer := Timer { interval: Theme.motion == 2 ? 1ms : 170ms; running: false; triggered => { root.rib-cat = root.rib-next; root.rib-in = true; self.running = false; } }
 
-    FocusScope {
+    fs := FocusScope {
+        // Library vertical scroll (polish-spec v3 §4.3): when the folder grid is
+        // taller than the visible area it scrolls instead of clipping the bottom
+        // rows. Grid top is 150, bottom margin 36. lib-rows/row-step come from §4.2.
+        property <length> lib-scroll: 0px;
+        property <length> lib-span: max(0, fs.lib-rows - 1) * fs.row-step + 212px;
+        property <length> lib-view: root.height - 186px;
+        property <length> lib-scroll-max: max(0px, fs.lib-span - fs.lib-view);
         key-pressed(e) => {
             if (e.text == Key.Escape) {
                 root.dismiss();
+                return accept;
+            }
+            if (root.layout == 0 && e.text == Key.PageDown) {
+                fs.lib-scroll = clamp(fs.lib-scroll + fs.lib-view - 40px, 0px, fs.lib-scroll-max);
+                return accept;
+            }
+            if (root.layout == 0 && e.text == Key.PageUp) {
+                fs.lib-scroll = clamp(fs.lib-scroll - fs.lib-view + 40px, 0px, fs.lib-scroll-max);
                 return accept;
             }
             reject
@@ -897,10 +912,22 @@ export component AppWindow inherits Window {
         property <int> lib-rows: ceil(root.lib-groups.length / lib-cols);
         // rows spread to fit the screen, never closer than the tile plus its label
         property <length> row-step: max(214px, min(240px, (root.height - 150px - 212px - 24px) / max(1, lib-rows - 1)));
-        for g[i] in root.lib-groups: Reveal {
-            x: parent.lib-x + mod(i, parent.lib-cols) * (parent.tile-w + parent.lib-gap);
-            y: 150px + floor(i / parent.lib-cols) * parent.row-step;
-            width: parent.tile-w;
+        // Clipped, wheel-scrollable viewport for the Library grid (§4.3). Grid top is
+        // 150; clip top 140 so rows scrolled up vanish just under the search bar.
+        lib-clip := Rectangle {
+            x: 0; y: 140px; width: root.width; height: root.height - 140px;
+            clip: true;
+            visible: root.layout == 0;
+            TouchArea {
+                scroll-event(e) => {
+                    fs.lib-scroll = clamp(fs.lib-scroll - e.delta-y, 0px, fs.lib-scroll-max);
+                    accept
+                }
+            }
+            for g[i] in root.lib-groups: Reveal {
+            x: fs.lib-x + mod(i, fs.lib-cols) * (fs.tile-w + fs.lib-gap);
+            y: 10px - fs.lib-scroll + floor(i / fs.lib-cols) * fs.row-step;
+            width: fs.tile-w;
             height: 212px;
             shown: root.idle && root.layout == 0;
             order: i;
@@ -926,6 +953,7 @@ export component AppWindow inherits Window {
                 y: 178px;
                 width: parent.width;
                 text: g.name;
+            }
             }
         }
 
