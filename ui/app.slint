@@ -229,14 +229,14 @@ component Caption inherits Rectangle {
     height: root.size * 1.45;
     for d[i] in [[0, 1], [0, 2], [1, 1], [-1, 1]]: Text {
         x: d[0] * 1px; y: d[1] * 1px; width: root.width; height: root.height;
-        vertical-alignment: top;
+        vertical-alignment: top; overflow: elide;
         text: root.text; font-size: root.size; font-weight: root.weight; horizontal-alignment: root.align;
         letter-spacing: root.spacing; font-family: root.family;
         color: #00000040;
     }
     Text {
         x: 0; y: 0; width: root.width; height: root.height;
-        vertical-alignment: top;
+        vertical-alignment: top; overflow: elide;
         text: root.text; font-size: root.size; font-weight: root.weight; horizontal-alignment: root.align;
         letter-spacing: root.spacing; font-family: root.family;
         color: root.fg;
@@ -1302,7 +1302,10 @@ export component AppWindow inherits Window {
                         }
                     }
                     for a[j] in root.groups[root.mono-cat].apps: Reveal {
-                        x: 0px + mod(j, 3) * 112px; y: 0px - fs.mono-app-scroll + floor(j / 3) * 116px; width: 100px; height: 104px;
+                        // +6 inset: the centred label box is 10px wider than the 100px tile
+                        // (AppIcon label x:-22, width size+44), so it would graze the clip
+                        // edges; the inset keeps every label fully inside the clip.
+                        x: 6px + mod(j, 3) * 112px; y: 0px - fs.mono-app-scroll + floor(j / 3) * 116px; width: 100px; height: 104px;
                         shown: root.ready && root.layout == 2 && root.query == "" && root.mono-in; order: j + 1;
                         AppIcon {
                             app: a; size: 66px; label: true; x: 17px;
