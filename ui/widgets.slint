@@ -20,7 +20,9 @@
 import "fonts/Geist-400.ttf";
 import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
+import "fonts/GeistMono-400.ttf";
 import "fonts/GeistMono-600.ttf";
+import "fonts/GeistMono-700.ttf";
 import "fonts/BricolageGrotesque-CondensedExtraBold.ttf";
 
 // OS / user reduced-motion for the whole widget kit. Set once by Rust (and on a
@@ -222,7 +224,7 @@ export component Digit inherits Rectangle {
     in property <length> cw: 22px;
     in property <length> ch: 40px;
     in property <brush> fg: #ffffff;   // brush so a look token (Look.text) can drive it
-    in property <int> weight: 800;
+    in property <int> weight: 700;
     property <int> slot: root.d;     // displayed slot 0..10 (10 = duplicate 0)
     property <bool> snap: false;     // true = reposition with no animation
     width: cw;
@@ -276,7 +278,7 @@ export component TimeRoll inherits Text {
     in property <int> sec;
     in property <length> ch: 40px;
     in property <color> fg: #ffffff;
-    in property <int> weight: 800;
+    in property <int> weight: 700;
     property <int> s: max(0, root.sec);
     property <int> mm: floor(s / 60);
     property <int> ss: mod(s, 60);
@@ -543,7 +545,7 @@ export component NowPlaying inherits Rectangle {
                 x: 0; y: 60px; width: parent.width; value: root.frac; fg: root.fg;
                 seek(f) => { root.seek(f); }
             }
-            TimeRoll { x: 0; y: 80px; sec: root.pos; ch: 14px; fg: root.fg2; weight: 600; }
+            TimeRoll { x: 0; y: 80px; sec: root.pos; ch: 14px; fg: root.fg2; weight: 700; }
             // controls
             HorizontalLayout {
                 x: 0; y: parent.height - 38px; width: parent.width; alignment: center; spacing: 16px;
@@ -578,7 +580,7 @@ export component NowPlaying inherits Rectangle {
             x: 0; y: 282px; width: parent.width; value: root.frac; fg: root.fg;
             seek(f) => { root.seek(f); }
         }
-        TimeRoll { x: 0; y: 300px; sec: root.pos; ch: 16px; fg: root.fg2; weight: 600; }
+        TimeRoll { x: 0; y: 300px; sec: root.pos; ch: 16px; fg: root.fg2; weight: 700; }
         HorizontalLayout {
             x: 0; y: parent.height - 40px; width: parent.width; alignment: center; spacing: 20px;
             Key { sym: "prev"; fg: root.fg; label: "Previous"; clicked => { root.skip-prev(); } }
@@ -691,11 +693,11 @@ export component DayArc inherits Rectangle {
         HorizontalLayout {
             x: 0; y: 0; alignment: start; spacing: 0px;
             property <length> dch: root.size == 0 ? 36px : 40px;
-            Digit { d: floor(root.hh / 10); ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 800; }
-            Digit { d: mod(root.hh, 10);    ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 800; }
+            Digit { d: floor(root.hh / 10); ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 700; }
+            Digit { d: mod(root.hh, 10);    ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 700; }
             ColonDots { ch: parent.dch; fg: root.fg; }
-            Digit { d: floor(root.mm / 10); ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 800; }
-            Digit { d: mod(root.mm, 10);    ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 800; }
+            Digit { d: floor(root.mm / 10); ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 700; }
+            Digit { d: mod(root.mm, 10);    ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 700; }
         }
 
         // phase + next (M and L only)
@@ -1028,7 +1030,7 @@ export component FocusDial inherits Rectangle {
             x: root.dd + 24px; y: 0; width: parent.width - root.dd - 24px; height: 100%;
             padding-top: 4px; spacing: 4px;
             Text { text: "Focus"; color: root.fg2; font-size: 10px; }
-            TimeRoll { sec: root.remaining; ch: 30px; fg: root.fg; weight: 800; }
+            TimeRoll { sec: root.remaining; ch: 30px; fg: root.fg; weight: 700; }
             Text { text: root.status; color: root.fg2; font-size: 12px; }
             Rectangle {} // spacer
             HorizontalLayout {
@@ -1045,7 +1047,7 @@ export component FocusDial inherits Rectangle {
             VerticalLayout {
                 alignment: end;
                 Text { text: "Focus"; color: root.fg2; font-size: 10px; }
-                TimeRoll { sec: root.remaining; ch: 32px; fg: root.fg; weight: 800; }
+                TimeRoll { sec: root.remaining; ch: 32px; fg: root.fg; weight: 700; }
             }
             VerticalLayout {
                 alignment: end; spacing: 8px;
@@ -1088,7 +1090,7 @@ component FlapDigit inherits Rectangle {
         background: Look.fixed ? @linear-gradient(180deg, Look.g3 0%, Look.g3 100%)
                                : @linear-gradient(180deg, #24211e 0%, #1e1c1a 100%); }
     if root.d >= 0: Digit {
-        d: root.d; cw: root.fw; ch: root.fh; fg: Look.fixed ? Look.text : root.fg; weight: 800;
+        d: root.d; cw: root.fw; ch: root.fh; fg: Look.fixed ? Look.text : root.fg; weight: 700;
     }
     if root.d < 0: Text {
         width: 100%; height: 100%; text: "–"; color: Look.fixed ? Look.text : root.fg;
@@ -1555,7 +1557,7 @@ component ClockZone inherits VerticalLayout {
     }
     if root.has-zone && !root.analog: HmRoll { hh: root.hh; mm: root.mm; ch: root.ch; fg: root.fg; }
     if root.has-zone && root.analog: ClockFace { light: root.light; hh-ang: root.hh-ang; mh-ang: root.mh-ang; }
-    if !root.has-zone && !root.analog: Text { text: "--:--"; color: root.fg; font-size: root.ch * 0.8; font-weight: 800; }
+    if !root.has-zone && !root.analog: Text { text: "--:--"; color: root.fg; font-family: "Geist Mono"; font-size: root.ch * 0.8; font-weight: 700; }
     if !root.has-zone && root.analog: ClockFace { light: root.light; off: true; }
     Text { text: root.date; color: root.fg2; font-size: 12px; overflow: elide; }
     @children
