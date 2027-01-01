@@ -247,7 +247,10 @@ export component Digit inherits Rectangle {
             height: root.ch;
             text: n;
             color: root.fg;
-            font-family: "Geist";
+            // Geist Mono for every time/countdown digit (Designer ruling): monospace
+            // keeps each column a fixed width so the time never reflows as it rolls.
+            // Labels stay Geist. Cells are sized to fit the Mono advance (see callers).
+            font-family: "Geist Mono";
             font-size: root.ch * 0.82;
             font-weight: root.weight;
             horizontal-alignment: center;
@@ -679,11 +682,11 @@ export component DayArc inherits Rectangle {
         HorizontalLayout {
             x: 0; y: 0; alignment: start; spacing: 0px;
             property <length> dch: root.size == 0 ? 36px : 40px;
-            Digit { d: floor(root.hh / 10); ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
-            Digit { d: mod(root.hh, 10);    ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
+            Digit { d: floor(root.hh / 10); ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 800; }
+            Digit { d: mod(root.hh, 10);    ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 800; }
             ColonDots { ch: parent.dch; fg: root.fg; }
-            Digit { d: floor(root.mm / 10); ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
-            Digit { d: mod(root.mm, 10);    ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
+            Digit { d: floor(root.mm / 10); ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 800; }
+            Digit { d: mod(root.mm, 10);    ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 800; }
         }
 
         // phase + next (M and L only)
