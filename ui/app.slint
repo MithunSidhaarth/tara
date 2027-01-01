@@ -801,6 +801,9 @@ export component AppWindow inherits Window {
     // Shown on the About screen; set from Rust to env!("CARGO_PKG_VERSION") so it
     // always matches the built binary.
     in property <string> version;
+    // Shown by Rust on the first few launches, while Tara recedes behind the user's
+    // windows, so a new user learns how to bring it back. Cleared as Tara leaves.
+    in property <bool> show-altspace-hint;
     in-out property <bool> focus-mode: true;
     property <bool> cz-open: false;
     property <bool> about-open: false;
@@ -1477,6 +1480,31 @@ export component AppWindow inherits Window {
                 width: parent.width * 0.6; height: self.width;
                 x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
                 image-rendering: smooth;
+            }
+        }
+
+        // ---------------- Alt+Space discoverability hint ----------------
+        // A small line under the search bar on the first few launches (Rust gates it on a
+        // saved count), so a new user learns how to re-summon Tara after it drops behind
+        // their windows. No TouchArea — purely informational; fades with the motion setting.
+        Rectangle {
+            x: root.sx; y: root.sy + root.sh + 14px; width: root.sw; height: 34px;
+            opacity: root.show-altspace-hint ? 1 : 0;
+            animate opacity { duration: Theme.d; easing: ease-out-quint; }
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    border-radius: 17px;
+                    background: #00000055;
+                    HorizontalLayout {
+                        padding-left: 16px; padding-right: 16px;
+                        Text {
+                            text: "Alt + Space brings Tara back";
+                            color: #ffffffe0; font-size: 13px; font-weight: 500;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
             }
         }
 

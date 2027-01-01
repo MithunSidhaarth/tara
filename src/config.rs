@@ -116,6 +116,10 @@ pub struct Config {
     /// Start Tara when Windows starts (per-user HKCU Run entry; no admin). Off by
     /// default — a fresh install never adds itself to startup until the user asks.
     pub startup: bool,
+    /// How many times the "Alt + Space brings Tara back" hint has been shown. The hint
+    /// appears the first few launches (while this is < 3) so a new user learns how to
+    /// re-summon Tara after it drops behind their windows, then never again.
+    pub altspace_hint_count: u8,
 }
 
 impl Default for Config {
@@ -151,6 +155,7 @@ impl Default for Config {
             csage_hide_names: true,
             browser: None,
             startup: false,
+            altspace_hint_count: 0,
         }
     }
 }
@@ -243,6 +248,18 @@ impl Config {
         e.1 = now;
     }
 
+    /// Should the "Alt + Space brings Tara back" hint show on this launch? True for the
+    /// first few launches only; each true answer counts one more toward the cap, so the
+    /// hint fades out once the user has seen it a handful of times. The caller saves.
+    pub fn note_altspace_hint(&mut self) -> bool {
+        if self.altspace_hint_count < 3 {
+            self.altspace_hint_count += 1;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Frequency weighted by recency (halves every 7 days).
     pub fn frecency(&self, name: &str) -> f32 {
         match self.usage.get(name) {
@@ -320,5 +337,17 @@ mod tests {
         // Move "clock" down one slot (toward the back).
         assert!(cfg.move_widget("clock", 1));
         assert_eq!(cfg.widgets_list[2].kind, "clock");
+    }
+
+    #[test]
+    fn altspace_hint_shows_a_few_times_then_stops() {
+        let mut cfg = Config::default();
+        // Shown for the first three launches...
+        assert!(cfg.note_altspace_hint());
+        assert!(cfg.note_altspace_hint());
+        assert!(cfg.note_altspace_hint());
+        // ...and never again.
+        assert!(!cfg.note_altspace_hint());
+        assert_eq!(cfg.altspace_hint_count, 3);
     }
 }

@@ -491,6 +491,9 @@ fn toggle_front(ui: AppWindow) {
 
 fn go_back(ui: &AppWindow) {
     IN_FRONT.store(false, Ordering::SeqCst);
+    // The Alt+Space hint only rides the launch→recede moment; clear it as Tara leaves so it
+    // never lingers on the next summon.
+    ui.set_show_altspace_hint(false);
     ui.global::<Theme>().set_front(false);
     if ui.global::<Theme>().get_overlay() {
         let _ = ui.hide();
@@ -1500,10 +1503,17 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
             }
         };
         platform::launch(&id);
-        {
+        let show_hint = {
             let mut s = st.borrow_mut();
             s.cfg.record_launch(&name);
+            // First few launches: show the "Alt + Space brings Tara back" hint while Tara
+            // recedes, so a new user learns how to re-summon it. No timer, no extra reads.
+            let show = s.cfg.note_altspace_hint();
             s.cfg.save();
+            show
+        };
+        if show_hint {
+            ui.set_show_altspace_hint(true);
         }
         let weak2 = ui.as_weak();
         let st2 = st.clone();
