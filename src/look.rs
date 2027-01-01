@@ -40,6 +40,12 @@ pub struct Look {
     pub on_accent: u32,    // text on an accent fill
     pub track: (u32, f64), // empty bar / pill track
     pub chip: (u32, f64),  // calendar cells, nav keys, rows
+    // Month ticket (the little tear-off card). `paper` is the card, `paper2` its peeking
+    // pad edge, `ink` the text on it. In Dawn it's a bone card with dark ink; Terminal
+    // inverts it (dark card, phosphor ink). ink-on-paper is AA-checked.
+    pub paper: u32,
+    pub paper2: u32,
+    pub ink: u32,
     pub panel_radius: f32,
     pub cell_radius: f32,
     pub glow: bool, // accent glow on numerals / today / keys
@@ -73,6 +79,9 @@ pub const DAWN: Look = Look {
     on_accent: 0x1f1218,
     track: (0x000000, 0.38),
     chip: (0x000000, 0.28),
+    paper: 0xece5d4,
+    paper2: 0xd6cdb8,
+    ink: 0x14161b,
     panel_radius: 26.0,
     cell_radius: 12.0,
     glow: true,
@@ -98,6 +107,9 @@ pub const EMBER: Look = Look {
     on_accent: 0x1a0706,
     track: (0x000000, 0.38),
     chip: (0x000000, 0.28),
+    paper: 0xf3ddd2,
+    paper2: 0xe6c6b8,
+    ink: 0x2a0c09,
     panel_radius: 26.0,
     cell_radius: 12.0,
     glow: true,
@@ -123,6 +135,9 @@ pub const TERMINAL: Look = Look {
     on_accent: 0x050b07,
     track: (0x000000, 0.38),
     chip: (0x000000, 0.28),
+    paper: 0x0d1c12,
+    paper2: 0x081409,
+    ink: 0x7dff9a,
     panel_radius: 10.0,
     cell_radius: 3.0,
     glow: true,
@@ -153,6 +168,9 @@ pub const MIDNIGHT: Look = Look {
     on_accent: 0x0d1428,
     track: (0x000000, 0.38),
     chip: (0x000000, 0.28),
+    paper: 0xe3eaf6,
+    paper2: 0xcfdaee,
+    ink: 0x0d1428,
     panel_radius: 26.0,
     cell_radius: 12.0,
     glow: true,
@@ -178,6 +196,9 @@ pub const FOREST: Look = Look {
     on_accent: 0x0b1b12,
     track: (0x000000, 0.38),
     chip: (0x000000, 0.28),
+    paper: 0xe4f0e8,
+    paper2: 0xd2e6d9,
+    ink: 0x0b1b12,
     panel_radius: 26.0,
     cell_radius: 12.0,
     glow: true,
@@ -255,6 +276,9 @@ mod tests {
             // text on an accent fill (the "today" pill, key caps): AA
             let co = ratio(look.on_accent, look.accent);
             assert!(co >= 4.5, "{} on-accent {co:.2} < 4.5:1 on the accent fill", look.name);
+            // Month ticket: ink on paper (Dawn bone-on-ink; Terminal's inverted phosphor): AA
+            let cp = ratio(look.ink, look.paper);
+            assert!(cp >= 4.5, "{} ink-on-paper {cp:.2} < 4.5:1", look.name);
         }
     }
 

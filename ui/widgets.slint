@@ -66,6 +66,10 @@ export global Look {
     in property <color> bloom: #ff9e7a1a;        // outer glow tint (Dawn coral, alpha .10)
     in property <color> track: #00000061;        // empty bar / flap divider / pill track (.38)
     in property <color> chip: #00000047;         // cells, nav keys, account/flap rows (.28)
+    // Month ticket (bone card in Dawn; per look). ink-on-paper is AA-checked in look.rs.
+    in property <color> paper: #ece5d4;
+    in property <color> paper2: #d6cdb8;          // the ticket's peeking pad edge
+    in property <color> ink: #14161b;
     // Defaults are the RC2 dynamic-Dawn values, so the default look is pixel-identical to
     // RC2; Rust sets the look's own tokens for Ember/Terminal.
     in property <brush> text: #ffffff;          // pure white (Dawn dynamic)
@@ -1333,11 +1337,12 @@ export component MonthGlance inherits Rectangle {
     property <color> fg: root.light ? #14161b : #ffffff;
     property <color> fg2: root.light ? #14161bcc : #ffffffcc;
     property <color> inv: root.light ? #ffffff : #14161b;
-    // The ticket is an opaque bone card with ink text in both treatments.
-    property <color> paper: #ece5d4;
-    property <color> paper2: #d6cdb8;
-    property <color> ink: #14161b;
-    property <color> ink2: #14161ba8;
+    // The ticket is an opaque card with ink text; it re-themes with the look (§6.3c,
+    // Designer's Month ruling). Dawn/Dawn-Fixed keep the exact bone #ece5d4 / ink #14161b.
+    property <color> paper: Look.paper;
+    property <color> paper2: Look.paper2;
+    property <color> ink: Look.ink;
+    property <color> ink2: Look.ink.with-alpha(0.659);   // = #14161ba8 in Dawn
 
     FrostPane { width: 100%; height: 100%; light: root.light; }
 
@@ -1434,12 +1439,16 @@ export component MonthGlance inherits Rectangle {
                         x: (parent.width - self.width) / 2; y: 1px;
                         border-radius: 8px; background: root.fg;
                     }
-                    // today: ring (unless also selected)
+                    // today: ring (unless also selected). The accent marks today in the
+                    // re-themed looks (Designer); dynamic Dawn keeps its v0.1.0 white ring
+                    // so it renders unchanged. (Flagged: if Dawn's today ring should also
+                    // become accent, drop the guard — that's a deliberate Dawn change.)
                     Rectangle {
                         visible: c.now && !c.sel;
                         width: 18px; height: parent.height - 2px;
                         x: (parent.width - self.width) / 2; y: 1px;
-                        border-radius: 8px; border-width: 1.5px; border-color: root.fg;
+                        border-radius: 8px; border-width: 1.5px;
+                        border-color: Look.fixed ? Look.accent : root.fg;
                     }
                     Text {
                         visible: c.d > 0;

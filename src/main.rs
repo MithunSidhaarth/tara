@@ -579,6 +579,9 @@ fn apply_look(ui: &AppWindow, name: &str) -> i32 {
     g.set_bloom(ca(lk.bloom.0, lk.bloom.1));
     g.set_track(ca(lk.track.0, lk.track.1));
     g.set_chip(ca(lk.chip.0, lk.chip.1));
+    g.set_paper(c(lk.paper));
+    g.set_paper2(c(lk.paper2));
+    g.set_ink(c(lk.ink));
     if fixed {
         g.set_g1(c(lk.g1));
         g.set_g2(c(lk.g2));
