@@ -512,12 +512,34 @@ export component IconBtn inherits Rectangle {
     }
 }
 
+// Every control gets one: a ring around it while it has the keyboard.
+export component Ring inherits Rectangle {
+    in property <bool> on;
+    in property <length> round: 10px;
+    in property <length> gap: 2px;
+    if root.on: Rectangle {
+        x: -root.gap - 2px;
+        y: -root.gap - 2px;
+        width: root.width + 2 * root.gap + 4px;
+        height: root.height + 2 * root.gap + 4px;
+        border-radius: root.round + root.gap + 2px;
+        border-width: 2px;
+        border-color: T.accent;
+    }
+}
+
 export component TabRow inherits Rectangle {
     in property <string> text;
     in property <string> sup;
     in property <bool> active;
+    in property <bool> keyed; // the keyboard is on it
     callback clicked();
     height: 36px;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
     border-radius: 10px;
     background: active ? T.sel : ta.has-hover ? T.hover : transparent;
     animate background { duration: T.quick; }
@@ -557,6 +579,8 @@ export component TabRow inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+    // inside the row: the list around it clips
+    Ring { on: root.keyed; round: 10px; gap: -2px; }
 }
 
 // Tells the page being scrolled where the control with the keyboard is, so it can bring it into view.
@@ -568,22 +592,6 @@ export global Reveal {
         top = y;
         tall = h;
         count += 1;
-    }
-}
-
-// Every control gets one: a ring around it while it has the keyboard.
-export component Ring inherits Rectangle {
-    in property <bool> on;
-    in property <length> round: 10px;
-    in property <length> gap: 2px;
-    if root.on: Rectangle {
-        x: -root.gap - 2px;
-        y: -root.gap - 2px;
-        width: root.width + 2 * root.gap + 4px;
-        height: root.height + 2 * root.gap + 4px;
-        border-radius: root.round + root.gap + 2px;
-        border-width: 2px;
-        border-color: T.accent;
     }
 }
 

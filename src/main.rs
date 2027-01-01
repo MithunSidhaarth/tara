@@ -1173,6 +1173,7 @@ fn refresh(w: &Wins, state: &Shared) {
             tabs.push(Tab { key: format!("g:{g}").into(), name: display_name(cfg, g).into(), count: count as i32 });
         }
     }
+    ui.set_tab_at(tabs.iter().position(|t| t.key == s.tab.as_str()).unwrap_or(0) as i32);
     ui.set_tabs(model(tabs));
     ui.set_tab_key(s.tab.clone().into());
 

@@ -322,6 +322,7 @@ export component AppWindow inherits Window {
     in property <[UsedRow]> used-rows;
     in property <[Tab]> tabs;
     in property <string> tab-key;
+    in property <int> tab-at; // where tab-key is in tabs
     in property <int> view; // 0 apps, 1 customize, 2 settings, 3 about
     in property <int> tab-serial;
     in property <string> drawer-title;
@@ -511,7 +512,7 @@ export component AppWindow inherits Window {
                 }
                 return reject;
             }
-            if (root.drawer-open && root.view == 0 && !root.menu-open) {
+            if (root.drawer-open && root.view == 0 && !root.menu-open && !pages.has-focus) {
                 if (e.text == Key.DownArrow) {
                     root.move-sel(root.grid-cols);
                     return accept;
@@ -1464,53 +1465,90 @@ export component AppWindow inherits Window {
                     background: T.line;
                 }
 
-                // sidebar
-                Flickable {
-                    x: 10px;
-                    y: 74px;
-                    width: root.side - 20px;
-                    height: root.dh - 74px - 34px - 131px;
-                    content-height: root.tabs.length * 39px;
-                    for t[i] in root.tabs: TabRow {
-                        x: 0;
-                        y: i * 39px;
-                        width: root.side - 20px;
-                        text: t.name;
-                        sup: t.count;
-                        active: root.tab-key == t.key && !(root.query != "" && root.view == 0);
-                        clicked => { root.select-tab(t.key); }
+                // sidebar: one stop for Tab, then the arrow keys go through the pages
+                pages := FocusScope {
+                    x: 0;
+                    y: 0;
+                    width: root.side;
+                    height: root.dh;
+                    focus-on-click: false;
+                    accessible-role: tab-list;
+                    accessible-label: "Pages";
+                    accessible-delegate-focus: self.at;
+                    // the page that is open: the tabs, then Customize, Settings and About
+                    property <int> at: root.view > 0 ? root.tabs.length + root.view - 1 : root.tab-at;
+                    function go(i: int) {
+                        if (i < 0 || i > root.tabs.length + 2 || i == self.at) {
+                            return;
+                        }
+                        if (i < root.tabs.length) {
+                            tab-area.content-y = clamp(tab-area.content-y, min(0px, tab-area.height - (i + 1) * 39px), -i * 39px);
+                            root.select-tab(root.tabs[i].key);
+                        } else {
+                            root.select-tab(i == root.tabs.length ? "customize" : i == root.tabs.length + 1 ? "settings" : "about");
+                        }
+                        // opening a page puts the keyboard in the search box
+                        self.focus();
                     }
-                }
-                Rectangle {
-                    x: 18px;
-                    y: root.dh - 34px - 129px;
-                    width: root.side - 36px;
-                    height: 1px;
-                    background: T.line;
-                }
-                TabRow {
-                    x: 10px;
-                    y: root.dh - 34px - 121px;
-                    width: root.side - 20px;
-                    text: "Customize";
-                    active: root.view == 1;
-                    clicked => { root.select-tab("customize"); }
-                }
-                TabRow {
-                    x: 10px;
-                    y: root.dh - 34px - 82px;
-                    width: root.side - 20px;
-                    text: "Settings";
-                    active: root.view == 2;
-                    clicked => { root.select-tab("settings"); }
-                }
-                TabRow {
-                    x: 10px;
-                    y: root.dh - 34px - 43px;
-                    width: root.side - 20px;
-                    text: "About";
-                    active: root.view == 3;
-                    clicked => { root.select-tab("about"); }
+                    key-pressed(e) => {
+                        if (e.text == Key.DownArrow) { self.go(self.at + 1); return accept; }
+                        if (e.text == Key.UpArrow) { self.go(self.at - 1); return accept; }
+                        if (e.text == Key.Home) { self.go(0); return accept; }
+                        if (e.text == Key.End) { self.go(root.tabs.length + 2); return accept; }
+                        if (e.text == " " || e.text == Key.Return) { root.focus-input(); return accept; }
+                        reject
+                    }
+                    tab-area := Flickable {
+                        x: 10px;
+                        y: 74px;
+                        width: root.side - 20px;
+                        height: root.dh - 74px - 34px - 131px;
+                        content-height: root.tabs.length * 39px;
+                        for t[i] in root.tabs: TabRow {
+                            x: 0;
+                            y: i * 39px;
+                            width: root.side - 20px;
+                            text: t.name;
+                            sup: t.count;
+                            keyed: pages.has-focus && i == pages.at;
+                            active: root.tab-key == t.key && !(root.query != "" && root.view == 0);
+                            clicked => { root.select-tab(t.key); }
+                        }
+                    }
+                    Rectangle {
+                        x: 18px;
+                        y: root.dh - 34px - 129px;
+                        width: root.side - 36px;
+                        height: 1px;
+                        background: T.line;
+                    }
+                    TabRow {
+                        x: 10px;
+                        y: root.dh - 34px - 121px;
+                        width: root.side - 20px;
+                        text: "Customize";
+                        keyed: pages.has-focus && pages.at == root.tabs.length;
+                        active: root.view == 1;
+                        clicked => { root.select-tab("customize"); }
+                    }
+                    TabRow {
+                        x: 10px;
+                        y: root.dh - 34px - 82px;
+                        width: root.side - 20px;
+                        text: "Settings";
+                        keyed: pages.has-focus && pages.at == root.tabs.length + 1;
+                        active: root.view == 2;
+                        clicked => { root.select-tab("settings"); }
+                    }
+                    TabRow {
+                        x: 10px;
+                        y: root.dh - 34px - 43px;
+                        width: root.side - 20px;
+                        text: "About";
+                        keyed: pages.has-focus && pages.at == root.tabs.length + 2;
+                        active: root.view == 3;
+                        clicked => { root.select-tab("about"); }
+                    }
                 }
                 Rectangle {
                     x: root.side;
