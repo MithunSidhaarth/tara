@@ -52,14 +52,17 @@ jobs:
           $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
           $link = "$menu\Startup\Tara.lnk"
           $data = "$env:APPDATA\Tara"
-          function Get-RunEntry { (Get-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').GetValue('Tara') }
-          New-Item -ItemType Directory -Force $data | Out-Null
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          # a fresh runner has no Run key at all, which also means: no entry
+          function Get-RunEntry { if (Test-Path $run) { (Get-Item $run).GetValue('Tara') } }
+          New-Item -ItemType Directory -Force $data, "$menu\Startup" | Out-Null
           '{"favorites":["Sample"]}' | Out-File "$data\config.json" -Encoding ascii
           '{"days":{}}' | Out-File "$data\screentime.json" -Encoding ascii
 
           # startup off by default, on when ticked, and carried over from the old shortcut
           foreach ($case in 'plain', 'ticked', 'old shortcut') {
             $extra = @(); $want = $null
+            Write-Host "$case`: Run key there before setup: $(Test-Path $run)"
             if ($case -ne 'plain') { $want = "`"$dir\tara.exe`"" }
             if ($case -eq 'ticked') { $extra = @('/TASKS=startup') }
             if ($case -eq 'old shortcut') { Set-Content $link 'stand-in for the December shortcut' }
