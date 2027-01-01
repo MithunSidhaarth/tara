@@ -107,10 +107,9 @@ What it reads and stores, all locally:
 
 The one time Tara reaches outside itself is when you press **Enter** on a search that
 matches **no installed app**. Tara then asks Windows to open your **default browser**
-— either on the address you typed, or on a web
-search for your text (**DuckDuckGo** by default; a Firefox-family browser runs it
-through its own search engine). Your browser does the networking; Tara only hands it
-the text. Tara itself still opens no network connections.
+— either on the address you typed, or on a web search for your text on **DuckDuckGo**.
+Your browser does the networking; Tara only hands it the text. Tara itself still opens
+no network connections.
 
 ## Settings file
 
