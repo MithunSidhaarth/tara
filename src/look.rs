@@ -2,8 +2,8 @@
 //! the Aki repo). Fonts and sizes are the same in all of them. How they map onto
 //! this app: v7-december/looks-on-T.md, same place.
 //!
-//! The glass in ui/app.slint is mixed from the accent and the look's anchors, so the user's
-//! own accent tints every look. Ember is the 17 December design and must stay exactly so,
+//! The glass in ui/kit.slint is mixed from the look's tint and its anchors. Most looks have no
+//! tint of their own and use the accent, so the user's own accent colours their glass too. Ember is the 17 December design and must stay exactly so,
 //! apart from `dim`, which was 0x88 and too faint to read.
 //!
 //! Colours are 0xRRGGBB. Don't change one without running the contrast tests below.
@@ -21,8 +21,12 @@ pub struct Look {
     pub g2: u32,
     pub g3: u32,
     pub rim: (u32, f32),
-    /// What the glass is made of before the accent is mixed in.
+    /// What the glass is made of before `tint` is mixed in.
     pub base: u32,
+    /// The hue mixed into the glass. None is the accent, also one the user picked.
+    pub tint: Option<u32>,
+    /// How dark the middle and bottom of the glass get: shares of `base`.
+    pub steps: (f32, f32),
     pub text: u32,
     /// Opacity of `text` for quieter and for tiny text, 0..0xff.
     pub muted: u8,
@@ -42,7 +46,7 @@ pub struct Look {
     pub ink: u32,
 }
 
-/// What `T` mixes a little accent into, for each kind of surface.
+/// What `T` mixes a little of the tint into, for each kind of surface.
 pub struct Anchors {
     /// Widget glass, top to bottom.
     pub body: [u32; 3],
@@ -80,7 +84,7 @@ impl Look {
             })
         };
         Anchors {
-            body: [self.base, scaled(0.4), scaled(0.12)],
+            body: [self.base, scaled(self.steps.0), scaled(self.steps.1)],
             card: scaled(0.27),
             panel: scaled(0.2),
             menu: scaled(0.22),
@@ -104,6 +108,8 @@ pub const LOOKS: [(&str, Look); 10] = [
             g3: 0x0b0303,
             rim: (0xff3524, 0.55),
             base: 0x1a1012,
+            tint: None,
+            steps: (0.4, 0.12),
             text: 0xf3e9e0,
             muted: 0xc4,
             dim: 0xa8,
@@ -130,6 +136,8 @@ pub const LOOKS: [(&str, Look); 10] = [
             g3: 0x1f1a26,
             rim: (0xffd6c4, 0.42),
             base: 0x2b2434,
+            tint: None,
+            steps: (0.4, 0.12),
             text: 0xfff4ee,
             muted: 0xc4,
             dim: 0xb7,
@@ -156,6 +164,8 @@ pub const LOOKS: [(&str, Look); 10] = [
             g3: 0x050b07,
             rim: (0x7dff9a, 0.45),
             base: 0x0d1c12,
+            tint: None,
+            steps: (0.4, 0.12),
             text: 0xc8f5cf,
             muted: 0xc8,
             dim: 0xc8,
@@ -182,6 +192,8 @@ pub const LOOKS: [(&str, Look); 10] = [
             g3: 0x0d1428,
             rim: (0x8cb4ff, 0.40),
             base: 0x151f38,
+            tint: None,
+            steps: (0.4, 0.12),
             text: 0xeef3ff,
             muted: 0xc4,
             dim: 0xae,
@@ -208,6 +220,8 @@ pub const LOOKS: [(&str, Look); 10] = [
             g3: 0xebe1ca,
             rim: (0x463214, 0.28),
             base: 0xfdfaf2,
+            tint: None,
+            steps: (0.4, 0.12),
             text: 0x1d1a14,
             muted: 0xc4,
             dim: 0xaf,
@@ -229,16 +243,18 @@ pub const LOOKS: [(&str, Look); 10] = [
             blurb: "Deep green and quiet.",
             light: false,
             sky: [(0x10261a, 0.0), (0x2a5a3e, 0.60), (0x6e9a6a, 1.0)],
-            g1: 0x1d3a29,
-            g2: 0x132a1d,
-            g3: 0x0b1b12,
-            rim: (0x78dca0, 0.38),
-            base: 0x132a1d,
-            text: 0xecfbf1,
+            g1: 0x2f4025,
+            g2: 0x182113,
+            g3: 0x0a0e08,
+            rim: (0xa9c97a, 0.38),
+            base: 0x243320,
+            tint: Some(0x7a9a4a),
+            steps: (0.5, 0.2),
+            text: 0xeef5e4,
             muted: 0xc4,
-            dim: 0xb5,
-            accent: 0x5fd38d,
-            accent_text: 0x7be0a3,
+            dim: 0xc0,
+            accent: 0xa9c97a,
+            accent_text: 0xbdd599,
             on_accent: 0x0a0405,
             glass: 0.86,
             corners: 26.0,
@@ -255,16 +271,18 @@ pub const LOOKS: [(&str, Look); 10] = [
             blurb: "Sea blue with a warm gold touch.",
             light: false,
             sky: [(0x0a2234, 0.0), (0x1c5a7c, 0.55), (0xe9b97a, 1.0)],
-            g1: 0x163e55,
-            g2: 0x0f2c40,
-            g3: 0x091d2c,
+            g1: 0x165379,
+            g2: 0x0d3148,
+            g3: 0x061a26,
             rim: (0x96cdeb, 0.38),
-            base: 0x0f2c40,
+            base: 0x12486b,
+            tint: Some(0x2f9ad8),
+            steps: (0.6, 0.3),
             text: 0xeef8ff,
-            muted: 0xc4,
-            dim: 0xbe,
+            muted: 0xde,
+            dim: 0xde,
             accent: 0xffc857,
-            accent_text: 0xffd37a,
+            accent_text: 0xffe1a4,
             on_accent: 0x0a0405,
             glass: 0.86,
             corners: 26.0,
@@ -278,19 +296,21 @@ pub const LOOKS: [(&str, Look); 10] = [
         "sunset",
         Look {
             name: "Sunset",
-            blurb: "Warm amber and brown.",
+            blurb: "Rose glass on deep plum.",
             light: false,
             sky: [(0x3a1f3a, 0.0), (0xb5563a, 0.55), (0xf4b070, 1.0)],
-            g1: 0x4a2b1c,
-            g2: 0x331d13,
-            g3: 0x21120b,
-            rim: (0xffbe78, 0.42),
-            base: 0x331d13,
-            text: 0xfff1e4,
+            g1: 0x461a2f,
+            g2: 0x230d18,
+            g3: 0x10060b,
+            rim: (0xff6f91, 0.42),
+            base: 0x341526,
+            tint: Some(0xc23a6b),
+            steps: (0.5, 0.2),
+            text: 0xfff0ee,
             muted: 0xc4,
-            dim: 0xb5,
-            accent: 0xffa63d,
-            accent_text: 0xffb862,
+            dim: 0xa1,
+            accent: 0xff6f91,
+            accent_text: 0xff94ae,
             on_accent: 0x0a0405,
             glass: 0.86,
             corners: 26.0,
@@ -312,6 +332,8 @@ pub const LOOKS: [(&str, Look); 10] = [
             g3: 0x1a1b1e,
             rim: (0xffffff, 0.26),
             base: 0x26282c,
+            tint: None,
+            steps: (0.4, 0.12),
             text: 0xf4f5f7,
             muted: 0xca,
             dim: 0xca,
@@ -338,6 +360,8 @@ pub const LOOKS: [(&str, Look); 10] = [
             g3: 0x000000,
             rim: (0xffffff, 0.95),
             base: 0x000000,
+            tint: Some(0x000000),
+            steps: (0.4, 0.12),
             text: 0xffffff,
             muted: 0xc4,
             dim: 0x88,
@@ -394,15 +418,16 @@ mod tests {
     }
 
     /// Every surface `T` makes for a look at its own accent and glass, over `wall`.
-    /// The shares of accent and the opacities are the ones in ui/app.slint.
+    /// The shares of tint and the opacities are the ones in ui/kit.slint.
     fn surfaces(l: &Look, wall: Rgb) -> Vec<Rgb> {
         let a = l.anchors();
         let glass = l.glass as f64;
+        let tint = rgb(l.tint.unwrap_or(l.accent));
         let mix = |anchor: u32, share: f64, alpha: f64| {
-            over(wall, over(rgb(anchor), rgb(l.accent), share), alpha)
+            over(wall, over(rgb(anchor), tint, share), alpha)
         };
         let panel = mix(a.panel, 0.03, 0.95);
-        let sel = over(panel, over(rgb(a.sel), rgb(l.accent), 0.22), 0.88);
+        let sel = over(panel, over(rgb(a.sel), tint, 0.22), 0.88);
         vec![
             mix(a.body[0], 0.13, glass),
             mix(a.body[1], 0.055, glass),
@@ -457,6 +482,7 @@ mod tests {
         assert_eq!((l.accent, l.accent_text, l.text, l.on_accent), (0xff3524, 0xff3524, 0xf3e9e0, 0x0a0405));
         assert_eq!((l.glass, l.corners, l.glow, l.light), (0.86, 20.0, true, false));
         assert_eq!((l.muted, l.dim), (0xc4, 0xa8)); // dim was 0x88
+        assert!(l.tint.is_none());
     }
 
     #[test]

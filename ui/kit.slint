@@ -45,13 +45,15 @@ export global T {
 
     // The look, set from src/look.rs. The defaults are Ember, the December design.
     in property <bool> light: false;            // Paper: dark text on light glass
-    in property <color> base-body1: #1a1012;    // what the glass is made of, before the accent
+    in property <color> base-body1: #1a1012;    // what the glass is made of, before the tint
     in property <color> base-body2: #0a0506;
     in property <color> base-body3: #030102;
     in property <color> base-card: #070506;
     in property <color> base-panel: #070304;
     in property <color> base-menu: #070304;
     in property <color> base-sel: #0b0405;
+    in property <bool> own-tint: false;         // the glass has its own hue (Harbor: blue glass, gold accent)
+    in property <color> look-tint: #ff3524;
     in property <color> ink: #f3e9e0;
     in property <color> muted: #f3e9e0c4;
     in property <color> dim: #f3e9e0a8;
@@ -94,18 +96,20 @@ export global T {
     out property <brush> warn-bar: light ? @linear-gradient(90deg, #a85a00 0%, #8a4b00 100%) : @linear-gradient(90deg, #ff9d2e 0%, #ffd166 100%);
     // space around each widget, inside its window, for the shadow and glow
     out property <length> pad: 16px;
+    // what the glass is mixed from; without its own it follows the accent, also a custom one
+    out property <color> tint: own-tint ? look-tint : accent;
     out property <brush> body: @linear-gradient(168deg,
-        accent.mix(base-body1, 0.13).with-alpha(glass) 0%,
-        accent.mix(base-body2, 0.055).with-alpha(glass) 42%,
-        accent.mix(base-body3, 0.03).with-alpha(min(1, glass + 0.04)) 100%);
+        tint.mix(base-body1, 0.13).with-alpha(glass) 0%,
+        tint.mix(base-body2, 0.055).with-alpha(glass) 42%,
+        tint.mix(base-body3, 0.03).with-alpha(min(1, glass + 0.04)) 100%);
     // on light glass the brighter top half would wash out
     out property <brush> metal: @linear-gradient(180deg, (light ? accent : accent.brighter(0.38)) 0%, accent 48%, accent.darker(0.38) 100%);
     out property <color> on-accent: accent == look-accent ? look-on-accent
         : accent.red * 0.299 + accent.green * 0.587 + accent.blue * 0.114 > 70 ? #0a0405 : #ffffff;
-    out property <color> card: accent.mix(base-card, 0.045).with-alpha(glass);
-    out property <color> panel: accent.mix(base-panel, 0.03).with-alpha(0.95);
-    out property <color> menu: accent.mix(base-menu, 0.04).with-alpha(0.975);
-    out property <color> sel: accent.mix(base-sel, 0.22).with-alpha(0.88);
+    out property <color> card: tint.mix(base-card, 0.045).with-alpha(glass);
+    out property <color> panel: tint.mix(base-panel, 0.03).with-alpha(0.95);
+    out property <color> menu: tint.mix(base-menu, 0.04).with-alpha(0.975);
+    out property <color> sel: tint.mix(base-sel, 0.22).with-alpha(0.88);
     out property <color> hover: lit(13 / 255);
     out property <color> well: lit(10 / 255);
     out property <color> line: accent.with-alpha(0.2);
@@ -131,17 +135,21 @@ export component Tile inherits Rectangle {
     in property <AppItem> app;
     in property <length> size: 56px;
     in property <bool> lit: false;
+    in property <bool> selected: false;
     property <bool> plate: !app.full && T.icon-style != 2;
+    // the white tile of a light look; the dark one is too heavy there
+    property <color> white: lit && !selected ? #ffffff : #fffdf8eb;
     width: size;
     height: size;
     border-radius: size * 0.24;
     background: !plate ? transparent
+        : T.light ? (selected ? T.accent.mix(#fffdf8, 0.16) : white)
         : T.icon-style == 1 ? @linear-gradient(160deg, T.accent.mix(#1a0b0c, 0.2).with-alpha(0.97) 0%, T.accent.mix(#060203, 0.025).with-alpha(0.98) 100%)
         : @linear-gradient(155deg, app.tint.with-alpha(0.72) 0%, T.accent.mix(#171112, 0.07).with-alpha(0.96) 56%, #080405fa 100%);
-    drop-shadow-blur: plate || app.full ? size * 0.14 : 0px;
-    drop-shadow-offset-y: size * 0.07;
-    drop-shadow-color: plate || app.full ? #000000a6 : transparent;
-    if root.plate: Rectangle {
+    drop-shadow-blur: !plate && !app.full ? 0px : T.light ? 3px : size * 0.14;
+    drop-shadow-offset-y: T.light ? 1px : size * 0.07;
+    drop-shadow-color: !plate && !app.full ? transparent : T.light ? #3c28121f : #000000a6;
+    if root.plate && !T.light: Rectangle {
         y: 0;
         height: root.size * 0.52;
         border-radius: root.size * 0.24;
@@ -171,6 +179,7 @@ export component Tile inherits Rectangle {
         border-radius: root.size * 0.24;
         border-width: root.lit || root.plate || T.icon-style == 1 ? 1.2px : 0px;
         border-color: root.lit ? T.accent.with-alpha(0.95)
+            : T.light && T.icon-style != 1 ? #46321a24
             : T.icon-style == 1 ? @linear-gradient(150deg, T.accent.brighter(0.4) 0%, T.accent.with-alpha(0.35) 45%, T.accent.with-alpha(0.75) 100%)
             : @linear-gradient(150deg, #ffffff66 0%, #ffffff12 42%, #ffffff30 100%);
     }
@@ -197,6 +206,7 @@ export component AppCell inherits Rectangle {
         app: root.app;
         size: root.icon;
         lit: ta.has-hover || root.selected;
+        selected: root.selected;
         x: (root.width - root.icon) / 2;
         y: 9px + root.lift;
     }

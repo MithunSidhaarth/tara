@@ -833,6 +833,8 @@ fn apply_prefs(ui: &AppWindow, cfg: &Config) {
     t.set_base_panel(hex(base.panel));
     t.set_base_menu(hex(base.menu));
     t.set_base_sel(hex(base.sel));
+    t.set_own_tint(lk.tint.is_some());
+    t.set_look_tint(hex(lk.tint.unwrap_or(lk.accent)));
     t.set_ink(hex(lk.text));
     t.set_muted(hex(lk.text).with_alpha(lk.muted as f32 / 255.0));
     t.set_dim(hex(lk.text).with_alpha(lk.dim as f32 / 255.0));
