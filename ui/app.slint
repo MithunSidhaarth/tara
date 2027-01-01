@@ -700,6 +700,68 @@ component WidgetStack inherits Rectangle {
     }
 }
 
+// ---- Liquid-glass border (ported from a34489a, 2026-12-17) for the Classic drawer ----
+// T.accent -> Look.accent. Applied to the Classic panel frame; gated by layout==4.
+component Rim inherits Rectangle {
+    in property <length> r;
+    in property <bool> hot;
+    property <float> w: max(8, self.width / 1px);
+    property <float> h: max(8, self.height / 1px);
+    property <float> rad: clamp(r / 1px, 2, min(w, h) / 2);
+    pure function box(x: float, y: float, bw: float, bh: float, c: float) -> string {
+        return "M " + (x + c) + " " + y + " H " + (x + bw - c)
+            + " A " + c + " " + c + " 0 0 1 " + (x + bw) + " " + (y + c) + " V " + (y + bh - c)
+            + " A " + c + " " + c + " 0 0 1 " + (x + bw - c) + " " + (y + bh) + " H " + (x + c)
+            + " A " + c + " " + c + " 0 0 1 " + x + " " + (y + bh - c) + " V " + (y + c)
+            + " A " + c + " " + c + " 0 0 1 " + (x + c) + " " + y + " Z ";
+    }
+    // light caught inside the glass, just in from the edge
+    Rectangle {
+        border-radius: root.rad * 1px;
+        border-width: 7px;
+        border-color: Look.accent.with-alpha(root.hot ? 0.085 : 0.05);
+    }
+    Rectangle {
+        border-radius: root.rad * 1px;
+        border-width: 4px;
+        border-color: Look.accent.with-alpha(root.hot ? 0.11 : 0.07);
+    }
+    Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.w;
+        viewbox-height: root.h;
+        fill-rule: evenodd;
+        commands: root.box(0, 0, root.w, root.h, root.rad) + root.box(2.9, 2.9, root.w - 4.1, root.h - 4.1, max(1, root.rad - 2.3));
+        fill: @linear-gradient(135deg,
+            #ffffffe8 0%,
+            Look.accent.brighter(0.55) 7%,
+            Look.accent.with-alpha(0.72) 22%,
+            Look.accent.with-alpha(0.22) 44%,
+            Look.accent.with-alpha(0.16) 60%,
+            Look.accent.with-alpha(0.78) 84%,
+            #ffffffc8 100%);
+        opacity: root.hot ? 1 : 0.88;
+    }
+    // the glint on the top-left shoulder
+    Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.w;
+        viewbox-height: root.h;
+        commands: "M 5.6 " + (root.rad + 4) + " V " + root.rad + " A " + (root.rad - 5.6) + " " + (root.rad - 5.6) + " 0 0 1 " + root.rad + " 5.6 H " + (root.rad + 22);
+        stroke: @linear-gradient(135deg, #ffffffb0 0%, #ffffff50 50%, #ffffff00 100%);
+        stroke-width: 1.6px;
+        fill: transparent;
+        visible: root.rad > 9;
+    }
+}
+
+
 // ---- Classic "mercury drop" opening (ported from commit e4aa480, 2026-12-17) ----
 // A drop of the accent liquid falls, splats, spreads to the drawer's size, then
 // drains off the bottom in a wave, leaving beads behind. Ported verbatim except
@@ -1685,6 +1747,8 @@ export component AppWindow inherits Window {
                 width: root.cdw; height: root.cdh;
                 radius: 34px; lifted: true;
                 visible: root.ready;
+                // Classic liquid-glass border (a34489a), re-themed via Look.accent.
+                Rim { x: 0; y: 0; width: parent.width; height: parent.height; r: 34px; }
             }
             classic-clip := Rectangle {
             x: root.cdx - parent.x; y: root.cdy + 88px - parent.y; width: root.cdw; height: fs.classic-view;
