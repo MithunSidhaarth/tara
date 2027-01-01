@@ -922,6 +922,19 @@ export component AppWindow inherits Window {
         property <length> sh-span: max(0, fs.sh-rows - 1) * 122px + 110px;
         property <length> sh-view: root.height - 140px;
         property <length> sh-scroll-max: max(0px, fs.sh-span - fs.sh-view);
+        // Monolith scroll (polish-spec v3 §4.3 rule; Manager): the category list (left)
+        // and the app grid (right) each scroll on their own, so picking a low category
+        // never drags the grid out of view. Stride/geometry unchanged (cat 44, grid 116);
+        // panel height is root.height-80, content tops 134 (list) and 176 (grid).
+        property <length> mono-cat-scroll: 0px;
+        property <length> mono-cat-span: max(0, root.groups.length - 1) * 44px + 40px;
+        property <length> mono-cat-view: root.height - 238px;
+        property <length> mono-cat-scroll-max: max(0px, fs.mono-cat-span - fs.mono-cat-view);
+        property <length> mono-app-scroll: 0px;
+        property <int> mono-app-rows: ceil(root.groups[root.mono-cat].apps.length / 3);
+        property <length> mono-app-span: max(0, fs.mono-app-rows - 1) * 116px + 104px;
+        property <length> mono-app-view: root.height - 280px;
+        property <length> mono-app-scroll-max: max(0px, fs.mono-app-span - fs.mono-app-view);
         key-pressed(e) => {
             if (e.text == Key.Escape) {
                 root.dismiss();
@@ -941,6 +954,14 @@ export component AppWindow inherits Window {
             }
             if (root.eff-layout == 1 && e.text == Key.PageUp) {
                 fs.sh-scroll = clamp(fs.sh-scroll - fs.sh-view + 40px, 0px, fs.sh-scroll-max);
+                return accept;
+            }
+            if (root.eff-layout == 2 && e.text == Key.PageDown) {
+                fs.mono-app-scroll = clamp(fs.mono-app-scroll + fs.mono-app-view - 40px, 0px, fs.mono-app-scroll-max);
+                return accept;
+            }
+            if (root.eff-layout == 2 && e.text == Key.PageUp) {
+                fs.mono-app-scroll = clamp(fs.mono-app-scroll - fs.mono-app-view + 40px, 0px, fs.mono-app-scroll-max);
                 return accept;
             }
             reject
@@ -1241,16 +1262,26 @@ export component AppWindow inherits Window {
                 radius: 34px;
                 lifted: true;
                 Rectangle { x: 36px; y: 112px; width: parent.width - 72px; height: 1px; background: @linear-gradient(90deg, #ffffff66 0%, #ffffff00 100%); }
-                for g[i] in root.groups: Rectangle {
-                    x: 26px; y: 134px + i * 44px; width: 180px; height: 40px;
-                    border-radius: 12px;
-                    background: i == root.mono-cat ? #ffffff2a : cat-ta.has-hover ? #ffffff12 : transparent;
-                    animate background { duration: 160ms; }
-                    Text { x: 12px; vertical-alignment: center; text: g.name; color: Theme.text; font-size: 14px; opacity: i == root.mono-cat ? 1 : 0.8; }
-                    Text { x: parent.width - self.width - 12px; vertical-alignment: center; text: g.count; color: Theme.muted; font-size: 12px; }
-                    cat-ta := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.mono-next = i; root.mono-in = false; mono-timer.running = true; }
+                // Category list, wheel-scrollable when it outgrows the panel (§4.3).
+                Rectangle {
+                    x: 26px; y: 134px; width: 180px; height: fs.mono-cat-view; clip: true;
+                    TouchArea {
+                        scroll-event(e) => {
+                            fs.mono-cat-scroll = clamp(fs.mono-cat-scroll - e.delta-y, 0px, fs.mono-cat-scroll-max);
+                            accept
+                        }
+                    }
+                    for g[i] in root.groups: Rectangle {
+                        x: 0px; y: 0px - fs.mono-cat-scroll + i * 44px; width: 180px; height: 40px;
+                        border-radius: 12px;
+                        background: i == root.mono-cat ? #ffffff2a : cat-ta.has-hover ? #ffffff12 : transparent;
+                        animate background { duration: 160ms; }
+                        Text { x: 12px; vertical-alignment: center; text: g.name; color: Theme.text; font-size: 14px; opacity: i == root.mono-cat ? 1 : 0.8; }
+                        Text { x: parent.width - self.width - 12px; vertical-alignment: center; text: g.count; color: Theme.muted; font-size: 12px; }
+                        cat-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.mono-next = i; root.mono-in = false; fs.mono-app-scroll = 0px; mono-timer.running = true; }
+                        }
                     }
                 }
                 Text {
@@ -1260,13 +1291,24 @@ export component AppWindow inherits Window {
                     opacity: root.mono-in && root.query == "" ? 1 : 0;
                     animate opacity { duration: Theme.d; easing: ease-out-quint; }
                 }
-                for a[j] in root.groups[root.mono-cat].apps: Reveal {
-                    x: 236px + mod(j, 3) * 112px; y: 176px + floor(j / 3) * 116px; width: 100px; height: 104px;
-                    shown: root.ready && root.layout == 2 && root.query == "" && root.mono-in; order: j + 1;
-                    AppIcon {
-                        app: a; size: 66px; label: true; x: 17px;
-                        clicked(x, y, s) => { root.start-launch(a, x, y, s); }
-                        menu(x, y) => { root.open-menu(a, x, y); }
+                // App grid, wheel-scrollable when the selected category has more rows
+                // than the panel shows (§4.3). Scrolls on its own, reset on category switch.
+                Rectangle {
+                    x: 236px; y: 176px; width: parent.width - 236px - 12px; height: fs.mono-app-view; clip: true;
+                    TouchArea {
+                        scroll-event(e) => {
+                            fs.mono-app-scroll = clamp(fs.mono-app-scroll - e.delta-y, 0px, fs.mono-app-scroll-max);
+                            accept
+                        }
+                    }
+                    for a[j] in root.groups[root.mono-cat].apps: Reveal {
+                        x: 0px + mod(j, 3) * 112px; y: 0px - fs.mono-app-scroll + floor(j / 3) * 116px; width: 100px; height: 104px;
+                        shown: root.ready && root.layout == 2 && root.query == "" && root.mono-in; order: j + 1;
+                        AppIcon {
+                            app: a; size: 66px; label: true; x: 17px;
+                            clicked(x, y, s) => { root.start-launch(a, x, y, s); }
+                            menu(x, y) => { root.open-menu(a, x, y); }
+                        }
                     }
                 }
             }
