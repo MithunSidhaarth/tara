@@ -329,44 +329,84 @@ component Seg inherits Rectangle {
     in property <string> text;
     in property <bool> active;
     in property <bool> enabled: true;
-    // Optional look swatch (Theme picker, polish-spec §6.5): a 12px dot in the look's glass
-    // g2 with its rim, shown before the label. Off for every other Seg row (the defaults
-    // keep those rows pixel-identical — the dot is 0px and adds no spacing).
-    in property <bool> swatch: false;
-    in property <color> swatch-fill: transparent;
-    in property <brush> swatch-rim: transparent;
     callback clicked();
     height: 32px;
     border-radius: 9px;
     opacity: root.enabled ? 1.0 : 0.4;
     background: active ? @linear-gradient(180deg, #ffffff55 0%, #ffffff22 100%) : ta.has-hover ? #ffffff14 : transparent;
     animate background { duration: 160ms; }
-    HorizontalLayout {
-        alignment: center;
-        spacing: root.swatch ? 6px : 0px;
-        VerticalLayout {
-            alignment: center;
-            Rectangle {
-                width: root.swatch ? 12px : 0px;
-                height: 12px;
-                border-radius: 6px;
-                background: root.swatch-fill;
-                border-width: root.swatch ? 1px : 0px;
-                border-color: root.swatch-rim;
-            }
-        }
-        Text {
-            text: root.text;
-            color: Theme.text;
-            font-size: 12px;
-            font-weight: root.active ? 600 : 500;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
+    Text {
+        text: root.text;
+        color: Theme.text;
+        font-size: 12px;
+        font-weight: root.active ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
     ta := TouchArea {
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { if (root.enabled) { root.clicked(); } }
+    }
+}
+
+// Theme-picker segment (polish-spec §6.5 + Designer fit spec): a 12px swatch dot
+// (the look's glass g2, 1px rim in the look's rim colour) then the label. Selected =
+// the Seg fill + weight 600 and a 2px accent ring on the dot. Its own component so the
+// shared Seg stays the v0.1.0 structure (the swatch layout must not widen other rows).
+// Segments stretch to equal width in their row rather than a fixed 100px, so the row
+// can't overflow if the panel's real inner width differs from the hand-computed 316.
+component LookSeg inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <color> swatch-fill;
+    in property <brush> swatch-rim;
+    callback clicked();
+    height: 34px;
+    border-radius: 9px;
+    background: active ? @linear-gradient(180deg, #ffffff55 0%, #ffffff22 100%) : ta.has-hover ? #ffffff14 : transparent;
+    animate background { duration: 160ms; }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                background: root.swatch-fill;
+                border-width: 1px;
+                border-color: root.swatch-rim;
+                // selection ring: 2px accent, overlaid so it adds no layout width
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 8px;
+                    background: transparent;
+                    border-width: root.active ? 2px : 0px;
+                    border-color: Look.accent;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.text;
+                color: Theme.text;
+                font-size: 12px;
+                font-weight: root.active ? 600 : 500;
+                vertical-alignment: center;
+                overflow: clip; // never ellipsis (Designer)
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
     }
 }
 
@@ -1435,18 +1475,31 @@ export component AppWindow inherits Window {
                     // Theme: Dawn is the dynamic, clock-following default. "Dawn Fixed"
                     // is the same palette frozen as a flat glass; Ember/Terminal/Midnight/
                     // Forest are fixed looks (glass + text re-theme). Index matches
-                    // look::name_of. Each Seg shows a §6.5 swatch dot (the look's glass g2
-                    // with its rim); Dawn Fixed shares Dawn's palette, so its dot matches.
+                    // look::name_of. Two rows of 3 LookSeg (Designer fit spec): the six
+                    // labels + swatch dots don't fit one 360px row, so row 1 is Dawn /
+                    // Dawn Fixed / Ember and row 2 is Terminal / Midnight / Forest.
                     Text { text: "Theme"; color: Theme.muted; font-size: 12px; }
-                    HorizontalLayout {
-                        spacing: 3px;
-                        for label[i] in ["Dawn", "Dawn Fixed", "Ember", "Terminal", "Midnight", "Forest"]: Seg {
-                            text: label;
-                            swatch: true;
-                            swatch-fill: root.look-swatch-fills[i];
-                            swatch-rim: root.look-swatch-rims[i];
-                            active: root.look-index == i;
-                            clicked => { root.set-look(i); }
+                    VerticalLayout {
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            for label[i] in ["Dawn", "Dawn Fixed", "Ember"]: LookSeg {
+                                text: label;
+                                active: root.look-index == i;
+                                swatch-fill: root.look-swatch-fills[i];
+                                swatch-rim: root.look-swatch-rims[i];
+                                clicked => { root.set-look(i); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            for label[j] in ["Terminal", "Midnight", "Forest"]: LookSeg {
+                                text: label;
+                                active: root.look-index == j + 3;
+                                swatch-fill: root.look-swatch-fills[j + 3];
+                                swatch-rim: root.look-swatch-rims[j + 3];
+                                clicked => { root.set-look(j + 3); }
+                            }
                         }
                     }
                     Text { text: "Icons"; color: Theme.muted; font-size: 12px; }
