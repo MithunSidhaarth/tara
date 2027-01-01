@@ -5,12 +5,11 @@
 import "fonts/Geist-400.ttf";
 import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
-import "fonts/Outfit-300.ttf";
-import "fonts/Outfit-400.ttf";
+import { AboutSlint, ScrollView } from "std-widgets.slint";
 import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, CsageWidget, CsageAcct, WidgetMotion, FrostMat, FrostPane, Look } from "widgets.slint";
 export { WidgetMotion, FrostMat, Look }
 
-// One widget in the host stack. kind = 0..7 (Rust maps the stored name), size 0/1/2.
+// One widget in the host stack. kind = 0..8 (Rust maps the stored name), size 0/1/2.
 struct WidgetTile {
     kind: int,
     size: int,
@@ -66,6 +65,8 @@ export global Theme {
     // frost-image pixels per logical pixel
     in property <float> frost-ratio: 0.1;
     in property <bool> overlay: false;
+    // Start Tara when Windows starts (settings mirror of config.startup).
+    in-out property <bool> startup: false;
     in-out property <int> motion: 0;
     in-out property <int> icon-style: 0;
     // widget host: front = IN_FRONT mirror (pauses widget loops when behind);
@@ -392,9 +393,10 @@ component MostUsedWidget inherits Frost {
         x: 18px; y: 13px; width: parent.width - 36px;
         text: "Most used"; align: left; size: 12px; fg: Theme.muted;
     }
-    // small: a 2x2 grid of the top 4. 36px icons on a 6px gap fit the 104px inner box
-    // under the 16px header + 8px gap (real-vs-mock item 2); clip so a child can never
-    // hang over the bottom rim.
+    // small: a 2x2 grid of the top 4 (absolute-positioned; extras stay hidden).
+    // Inner rect is 132 - 2*14 = 104 high; header 16 + 8 gap leaves 80, so two
+    // rows of 36px icons with 6px row/column gaps (78px) fit without the bottom
+    // row hanging over the rim (real-vs-mock.md #2). clip guards the inner rect.
     if root.size == 0: Rectangle {
         clip: true;
         for a[j] in root.apps: AppIcon {
@@ -640,6 +642,8 @@ export component AppWindow inherits Window {
 
     callback query-edited(string);
     callback launch(int);
+    // Enter on the search box with no app match: hand the typed text to the browser.
+    callback handoff(string);
     callback set-layout(int);
     callback set-look(int);
     callback set-icons(int);
@@ -652,6 +656,8 @@ export component AppWindow inherits Window {
     callback set-background(int);
     callback set-focus(bool);
     callback set-widgets(bool);
+    callback set-startup(bool);        // start Tara when Windows starts
+    callback set-start-hidden(bool);   // true = start hidden (open with the hotkey)
     callback toggle-widget(int, bool);   // kind, on
     callback set-slot-size(int, int);    // kind, size
     callback np-toggle();
@@ -682,8 +688,12 @@ export component AppWindow inherits Window {
     in property <[GroupRow]> cz-groups;
     in property <[AppRow]> cz-apps;
     in property <string> cz-note;
+    // Shown on the About screen; set from Rust to env!("CARGO_PKG_VERSION") so it
+    // always matches the built binary.
+    in property <string> version;
     in-out property <bool> focus-mode: true;
     property <bool> cz-open: false;
+    property <bool> about-open: false;
     callback toggle-fav(int);
 
     property <bool> ready: welcome >= 4;
@@ -1121,7 +1131,16 @@ export component AppWindow inherits Window {
                 font-weight: root.layout == 2 ? 300 : 400;
                 single-line: true;
                 edited => { root.query = self.text; root.query-edited(self.text); }
-                accepted => { if (root.results.length > 0) { root.start-launch(root.results[0], root.width / 2 - 32px, 220px, 64px); root.clear-search(); } }
+                accepted => {
+                    if (root.results.length > 0) {
+                        root.start-launch(root.results[0], root.width / 2 - 32px, 220px, 64px);
+                        root.clear-search();
+                    } else if (root.query != "") {
+                        // No app matched: a URL or unrecognised text goes to the browser.
+                        root.handoff(root.query);
+                        root.clear-search();
+                    }
+                }
             }
             Text {
                 x: 50px; height: parent.height; vertical-alignment: center;
@@ -1245,7 +1264,7 @@ export component AppWindow inherits Window {
             accessible-action-default => { root.look-open = !root.look-open; root.menu-open = false; }
         }
         Rectangle {
-            x: root.width - 396px; y: root.look-open ? 88px : 78px; width: 360px; height: 712px;
+            x: root.width - 396px; y: root.look-open ? 88px : 78px; width: 360px; height: min(712px, root.height - 104px);
             opacity: root.look-open ? 1 : 0;
             visible: self.opacity > 0.01;
             animate opacity { duration: Theme.d * 0.7; easing: ease-out-quint; }
@@ -1257,6 +1276,12 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     padding: 18px;
                     spacing: 10px;
+                    // V-2: the settings rows scroll; the Back/Quit row below stays pinned.
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            width: parent.visible-width;
+                            spacing: 10px;
                     Text { text: "Layout"; color: Theme.muted; font-size: 12px; }
                     HorizontalLayout {
                         spacing: 3px;
@@ -1289,6 +1314,18 @@ export component AppWindow inherits Window {
                         spacing: 3px;
                         Seg { text: "Apps I use"; active: root.focus-mode; clicked => { root.set-focus(true); } }
                         Seg { text: "Everything"; active: !root.focus-mode; clicked => { root.set-focus(false); } }
+                    }
+                    Text { text: "Start with Windows"; color: Theme.muted; font-size: 12px; }
+                    HorizontalLayout {
+                        spacing: 3px;
+                        Seg { text: "Off"; active: !Theme.startup; clicked => { root.set-startup(false); } }
+                        Seg { text: "On"; active: Theme.startup; clicked => { root.set-startup(true); } }
+                    }
+                    Text { text: "When Tara opens"; color: Theme.muted; font-size: 12px; }
+                    HorizontalLayout {
+                        spacing: 3px;
+                        Seg { text: "Show Tara"; active: !Theme.overlay; clicked => { root.set-start-hidden(false); } }
+                        Seg { text: "Start hidden"; active: Theme.overlay; clicked => { root.set-start-hidden(true); } }
                     }
                     Text { text: "Widgets"; color: Theme.muted; font-size: 12px; }
                     HorizontalLayout {
@@ -1368,11 +1405,60 @@ export component AppWindow inherits Window {
                     Rectangle { height: 4px; }
                     Pill { text: "Customize apps and groups"; clicked => { root.look-open = false; root.cz-open = true; } }
                     Pill { text: "Replay welcome"; clicked => { root.look-open = false; root.replay(); } }
+                    Pill { text: "About & privacy"; clicked => { root.look-open = false; root.about-open = true; } }
+                        }
+                    }
                     HorizontalLayout {
                         spacing: 8px;
                         Pill { text: "Back to desktop"; clicked => { root.look-open = false; root.to-desktop(); } }
                         Pill { text: "Quit Tara"; clicked => { root.quit(); } }
                     }
+                }
+            }
+        }
+
+        // ---------------- About & privacy / licences ----------------
+        if root.about-open: Rectangle {
+            Rectangle {
+                background: #04050c;
+                opacity: 0.45;
+                TouchArea { clicked => { root.about-open = false; } }
+            }
+            Frost {
+                x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+                width: min(520px, root.width - 80px); height: min(640px, root.height - 60px);
+                radius: 26px;
+                lifted: true;
+                TouchArea { }
+                VerticalLayout {
+                    padding: 26px; spacing: 10px;
+                    // V-1: the about content scrolls; Done below stays pinned.
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            width: parent.visible-width;
+                            spacing: 8px;
+                    Text { text: "About Tara"; color: Theme.text; font-size: 24px; font-weight: 600; }
+                    Text { text: "Version " + root.version + " · early version for Windows"; color: Theme.muted; font-size: 14px; }
+                    Text {
+                        text: "Your apps, right on your desktop. A frosted-glass app drawer for Windows, built in Rust with Slint.";
+                        color: Theme.muted; font-size: 13px; wrap: word-wrap;
+                    }
+                    // Native "Made with Slint" badge + slint.dev link.
+                    AboutSlint { }
+                    Text { text: "Privacy"; color: Theme.text; font-size: 15px; font-weight: 600; }
+                    Text {
+                        text: "Tara stays on your PC, except the text you send to your browser, and has no networking code of its own. It reads how often you open each app from Windows' own usage records (UserAssist, under HKEY_CURRENT_USER) and from Tara's own launch counts in %APPDATA%\\Tara\\config.json — none of which leaves your PC. The only time Tara reaches out is when you press Enter on a search with no installed-app match: it hands that text to your browser, as the URL you typed or a DuckDuckGo search. Your browser does the networking, not Tara. When the Now playing widget is on, Tara reads the song title and artist your media apps report to Windows to show them, and you can hide it. To draw, Tara also reads your installed-app list (from the Start menu) and your wallpaper (once, decoded for the frosted-glass look); and when the System widget is on it reads your battery, your fixed drives (letters and volume labels) and their available and total space. The song, battery, drive and wallpaper details are kept in memory only, not saved or sent anywhere. Tara's list of your apps is read when it starts; what Tara saves is in config.json: your counts and last-opened times, the groups, hidden apps and favourites you set, what you type into widgets, such as a countdown's name and date and any labels you give your Claude-usage accounts, and the look you pick. If you turn on Start with Windows, Tara also adds a start-up entry for your account.";
+                        color: Theme.muted; font-size: 13px; wrap: word-wrap;
+                    }
+                    Text { text: "Licences"; color: Theme.text; font-size: 15px; font-weight: 600; }
+                    Text {
+                        text: "Tara is released under the MIT License.\nBuilt with Slint (slint.dev), used under its royalty-free desktop licence.\nBundled fonts — Geist, Geist Mono and Bricolage Grotesque — under the SIL Open Font License 1.1.";
+                        color: Theme.muted; font-size: 13px; wrap: word-wrap;
+                    }
+                        }
+                    }
+                    Pill { text: "Done"; clicked => { root.about-open = false; } }
                 }
             }
         }
@@ -1617,7 +1703,9 @@ export component AppWindow inherits Window {
                         y: parent.off;
                         text: ch;
                         color: #ffffff;
-                        font-family: "Outfit";
+                        // Outfit dropped from the kit; Geist is the neutral stand-in
+                        // for the splash wordmark (Designer to confirm the display face).
+                        font-family: "Geist";
                         font-size: 92px;
                         font-weight: 300;
                     }
@@ -1627,7 +1715,7 @@ export component AppWindow inherits Window {
                 x: 0; width: root.width; y: parent.cy + 210px;
                 text: "EVERY APP, ALWAYS ON DISPLAY";
                 fg: #ffffffe8;
-                family: "Outfit";
+                family: "Geist";
                 size: 13px;
                 weight: 500;
                 spacing: 5px;

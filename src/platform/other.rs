@@ -69,6 +69,15 @@ pub fn launch(id: &str) {
     println!("Tara (demo): would launch {id}");
 }
 
+pub fn open_url_default(url: &str) {
+    println!("Tara (demo): would open {url} in the default browser");
+}
+
+pub fn set_run_at_startup(enable: bool, value: &str) -> bool {
+    println!("Tara (demo): would {} autostart = {value}", if enable { "set" } else { "clear" });
+    true
+}
+
 pub fn wallpaper_path() -> Option<PathBuf> {
     None
 }

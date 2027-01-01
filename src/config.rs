@@ -27,7 +27,7 @@ pub fn widget_kind_name(i: i32) -> String {
         .to_string()
 }
 
-/// stored name -> kind index (0..7). Unknown falls back to 0.
+/// stored name -> kind index (0..8). Unknown falls back to 0.
 pub fn widget_kind_index(name: &str) -> i32 {
     WIDGET_KINDS.iter().position(|k| *k == name).unwrap_or(0) as i32
 }
@@ -109,6 +109,13 @@ pub struct Config {
     /// Hide the labels and show "Account N" instead. Default ON (privacy on a shared
     /// screen): a clean install never shows a name you might have typed.
     pub csage_hide_names: bool,
+    /// Browser the first-use chooser picked, as an absolute path to its `.exe`
+    /// (Aki or any browser). None = not chosen yet; the hand-off falls back to the
+    /// OS default browser. Only the path is stored — never anything the user typed.
+    pub browser: Option<String>,
+    /// Start Tara when Windows starts (per-user HKCU Run entry; no admin). Off by
+    /// default — a fresh install never adds itself to startup until the user asks.
+    pub startup: bool,
 }
 
 impl Default for Config {
@@ -142,6 +149,8 @@ impl Default for Config {
             look: "dawn".into(),
             csage_labels: HashMap::new(),
             csage_hide_names: true,
+            browser: None,
+            startup: false,
         }
     }
 }
