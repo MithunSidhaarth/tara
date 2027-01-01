@@ -45,6 +45,28 @@ export global FrostMat {
     in property <float> shadow-sign: 1;
 }
 
+// The active fixed "look" (Dawn is dynamic and leaves `fixed` false; Ember/Terminal set
+// it true). When `fixed`, every FrostPane draws a flat g1->g2->g3 glass gradient instead
+// of the clock-following wallpaper patch + phase scrim, and text re-themes from these
+// tokens (Theme.text / Theme.muted bind to them). Rust sets these from src/look.rs on a
+// look change. Values are the Dawn tokens so nothing looks wrong before Rust sets them.
+//   FOUNDATION WIRING (2027-01-01): panes + primary text theme from here; per-widget
+//   accent colours (#59d0ff focus ring, #ff3d12 timer, etc.) and per-look corner radius
+//   are NOT yet driven by the look — a flagged follow-up.
+export global Look {
+    in property <bool> fixed: false;            // false = dynamic frost (Dawn default)
+    in property <color> g1: #3b3040;            // glass gradient: lightest (used when fixed)
+    in property <color> g2: #2b2434;
+    in property <color> g3: #1f1a26;            // darkest
+    in property <color> rim: #ffd6c46b;         // 1.5px inside border (alpha baked)
+    in property <color> edge: #ffe6dc4d;        // 1px top highlight
+    // Defaults are the RC2 dynamic-Dawn values (pure white), so the default look is
+    // pixel-identical to RC2; Rust sets the look's own tokens for Ember/Terminal.
+    in property <brush> text: #ffffff;
+    in property <brush> text-2: #ffffffcc;
+    in property <color> accent: #ff9e7a;
+}
+
 export struct NpTrack {
     title: string,
     artist: string,
@@ -114,22 +136,30 @@ export component FrostPane inherits Rectangle {
         Rectangle {
             border-radius: root.radius;
             clip: true;
-            // 1 Patch — the pre-blurred wallpaper under this pane, clipped to its position
-            Image {
-                width: parent.width;
-                height: parent.height;
-                source: FrostMat.patch;
-                image-fit: fill;
-                image-rendering: smooth;
-                source-clip-x: max(0, root.absolute-position.x / 1px * FrostMat.ratio);
-                source-clip-y: max(0, root.absolute-position.y / 1px * FrostMat.ratio);
-                source-clip-width: max(1, root.width / 1px * FrostMat.ratio);
-                source-clip-height: max(1, root.height / 1px * FrostMat.ratio);
+            // DYNAMIC (Dawn default): the clock-following wallpaper patch + phase scrim.
+            if !Look.fixed: Rectangle {
+                // 1 Patch — the pre-blurred wallpaper under this pane, clipped to its position
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: FrostMat.patch;
+                    image-fit: fill;
+                    image-rendering: smooth;
+                    source-clip-x: max(0, root.absolute-position.x / 1px * FrostMat.ratio);
+                    source-clip-y: max(0, root.absolute-position.y / 1px * FrostMat.ratio);
+                    source-clip-width: max(1, root.width / 1px * FrostMat.ratio);
+                    source-clip-height: max(1, root.height / 1px * FrostMat.ratio);
+                }
+                // 1b ×0.50 — halve the brightest wallpaper (black .5 == multiplying patch by 0.5)
+                Rectangle { background: #000000; opacity: 0.50; }
+                // 2 Scrim — phase tint at .56 (warm dawn/dusk, cool day, deep night)
+                Rectangle { background: FrostMat.scrim; opacity: 0.56; }
             }
-            // 1b ×0.50 — halve the brightest wallpaper (black .5 == multiplying patch by 0.5)
-            Rectangle { background: #000000; opacity: 0.50; }
-            // 2 Scrim — phase tint at .56 (warm dawn/dusk, cool day, deep night)
-            Rectangle { background: FrostMat.scrim; opacity: 0.56; }
+            // FIXED look (Ember/Terminal): a flat g1->g2->g3 glass gradient (no wallpaper,
+            // no phase scrim — choosing a look turns the time-of-day material off).
+            if Look.fixed: Rectangle {
+                background: @linear-gradient(160deg, Look.g1 0%, Look.g2 55%, Look.g3 100%);
+            }
             // 3 Top light — glass catching light (its peak is in the contrast worst case)
             Rectangle { background: @linear-gradient(180deg, #ffffff1a 0%, #ffffff00 38%); }
             // hover flash
@@ -139,11 +169,11 @@ export component FrostPane inherits Rectangle {
                 animate opacity { duration: WidgetMotion.reduced ? 0ms : 180ms; easing: ease-out; }
             }
         }
-        // 4 Rim — 1px inside, white .22; the folder's edge, now on widgets too
+        // 4 Rim — 1px inside; white .22 dynamic, the look's rim when fixed
         Rectangle {
             border-radius: root.radius;
             border-width: 1px;
-            border-color: #ffffff38;
+            border-color: Look.fixed ? Look.rim : #ffffff38;
         }
     }
     @children

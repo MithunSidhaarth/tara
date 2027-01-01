@@ -7,8 +7,8 @@ import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
 import "fonts/Outfit-300.ttf";
 import "fonts/Outfit-400.ttf";
-import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, CsageWidget, CsageAcct, WidgetMotion, FrostMat, FrostPane } from "widgets.slint";
-export { WidgetMotion, FrostMat }
+import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, CsageWidget, CsageAcct, WidgetMotion, FrostMat, FrostPane, Look } from "widgets.slint";
+export { WidgetMotion, FrostMat, Look }
 
 // One widget in the host stack. kind = 0..7 (Rust maps the stored name), size 0/1/2.
 struct WidgetTile {
@@ -172,8 +172,12 @@ export global Theme {
     in-out property <color> pane-bk2: #2a2824;
     out property <duration> d: motion == 2 ? 0ms : motion == 1 ? 280ms : 560ms;
     out property <duration> st: motion == 2 ? 0ms : motion == 1 ? 12ms : 32ms;
-    out property <brush> text: #ffffff;
-    out property <brush> muted: #ffffffcc; // white .80 (kit.css 2026-12-31; raised from .72 for real-blur panes)
+    // Primary text brushes follow the active look. Dawn (dynamic) keeps white / white .80
+    // (its Look.text/text-2 are those values); Ember/Terminal re-theme here, so every
+    // widget that reads Theme.text/muted re-themes for free. (Per-widget hardcoded accent
+    // colours are a flagged follow-up — they don't change with the look yet.)
+    out property <brush> text: Look.text;
+    out property <brush> muted: Look.text-2;
 }
 
 // The shell's folder/tile surface. It IS the shared FrostPane (widgets.slint) — the
@@ -613,6 +617,9 @@ export component AppWindow inherits Window {
     in property <string> status;
     in-out property <string> query;
     in-out property <int> layout: 0;
+    // Active fixed look: 0 Dawn (dynamic default), 1 Ember, 2 Terminal. Drives the
+    // Theme picker's active state; Rust sets the Look global + saves on a change.
+    in-out property <int> look-index: 0;
     in-out property <int> welcome: 0;
     // Widget host (off by default). Several widgets stack in the reserved region,
     // top→bottom; Rust owns the list (built from config, capped to what fits) and the
@@ -634,6 +641,7 @@ export component AppWindow inherits Window {
     callback query-edited(string);
     callback launch(int);
     callback set-layout(int);
+    callback set-look(int);
     callback set-icons(int);
     callback set-motion(int);
     callback replay();
@@ -1253,6 +1261,13 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         spacing: 3px;
                         for t[i] in ["Library", "Shelves", "Monolith", "Ribbon"]: Seg { text: t; active: root.layout == i; clicked => { root.set-layout(i); } }
+                    }
+                    // Theme (fixed looks): Dawn is the dynamic, clock-following default;
+                    // Ember and Terminal are fixed looks (glass + text re-theme).
+                    Text { text: "Theme"; color: Theme.muted; font-size: 12px; }
+                    HorizontalLayout {
+                        spacing: 3px;
+                        for t[i] in ["Dawn", "Ember", "Terminal"]: Seg { text: t; active: root.look-index == i; clicked => { root.set-look(i); } }
                     }
                     Text { text: "Icons"; color: Theme.muted; font-size: 12px; }
                     HorizontalLayout {

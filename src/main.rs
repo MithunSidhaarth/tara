@@ -154,6 +154,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_widgets_on(cfg.widgets);
     ui.set_np_hide_titles(cfg.np_hide_titles);
     ui.global::<Theme>().set_cs_hide_names(cfg.csage_hide_names);
+    ui.set_look_index(apply_look(&ui, &cfg.look));
     ui.set_np_track(np_sample_tracks()[0].clone());
     ui.set_np_pos(0);
     {
@@ -547,6 +548,42 @@ fn pane_scrim(bg: i32, hour: f32) -> (slint::Color, f32) {
         }
     };
     (c(tint), sign)
+}
+
+/// Push the active look's tokens into the Look Slint global and return its picker index.
+/// Dawn (the dynamic, clock-following default) keeps RC2's pure-white text and leaves
+/// `fixed` false; Ember/Terminal set their flat-glass + text tokens and `fixed` true, so
+/// FrostPane draws a gradient and Theme.text/muted follow the look. Accents beyond the
+/// panes are not re-themed yet (flagged follow-up).
+fn apply_look(ui: &AppWindow, name: &str) -> i32 {
+    use slint::{Brush, Color};
+    let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    let ca = |v: u32, a: f64| {
+        Color::from_argb_u8(
+            (a * 255.0).round().clamp(0.0, 255.0) as u8,
+            (v >> 16) as u8,
+            (v >> 8) as u8,
+            v as u8,
+        )
+    };
+    let (index, lk, fixed) = look::by_name(name);
+    let g = ui.global::<Look>();
+    g.set_fixed(fixed);
+    if fixed {
+        g.set_g1(c(lk.g1));
+        g.set_g2(c(lk.g2));
+        g.set_g3(c(lk.g3));
+        g.set_rim(ca(lk.rim.0, lk.rim.1));
+        g.set_edge(ca(lk.edge.0, lk.edge.1));
+        g.set_text(Brush::SolidColor(c(lk.text)));
+        g.set_text_2(Brush::SolidColor(c(lk.text_2)));
+        g.set_accent(c(lk.accent));
+    } else {
+        // dynamic Dawn: RC2 pure white (the gradient tokens stay unused while !fixed)
+        g.set_text(Brush::SolidColor(Color::from_rgb_u8(255, 255, 255)));
+        g.set_text_2(Brush::SolidColor(Color::from_argb_u8(0xcc, 255, 255, 255)));
+    }
+    index
 }
 
 /// "Wed 12 Feb 2026" for the countdown's date line.
@@ -1430,6 +1467,15 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         ui.set_layout(l);
         st.borrow_mut().cfg.layout = l;
         st.borrow().cfg.save();
+    });
+    on!(on_set_look, |ui, st, i: i32| {
+        let name = look::name_of(i);
+        {
+            let mut s = st.borrow_mut();
+            s.cfg.look = name.to_string();
+            s.cfg.save();
+        }
+        ui.set_look_index(apply_look(&ui, name));
     });
     on!(on_set_icons, |ui, st, v: i32| {
         ui.global::<Theme>().set_icon_style(v);

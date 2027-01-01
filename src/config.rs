@@ -99,6 +99,9 @@ pub struct Config {
     pub clock_offset: i32,
     /// Clock face: false = digital rolling digits, true = 64px analog face.
     pub clock_analog: bool,
+    /// The active fixed look: "dawn" (the dynamic, clock-following default), "ember" or
+    /// "terminal". Unknown values fall back to Dawn. Later versions add more looks.
+    pub look: String,
     /// Claude-usage (csage) widget: the user's own label for each account, keyed by
     /// slot number (e.g. "1" -> "College"). Their words, stored locally — never an
     /// email or anything read from csage's cache.
@@ -136,6 +139,7 @@ impl Default for Config {
             clock_name: String::new(),
             clock_offset: 0,
             clock_analog: false,
+            look: "dawn".into(),
             csage_labels: HashMap::new(),
             csage_hide_names: true,
         }

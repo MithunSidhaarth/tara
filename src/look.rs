@@ -137,6 +137,26 @@ pub const TERMINAL: Look = Look {
 /// The three looks this version ships, Dawn first (the default).
 pub const LOOKS: [&Look; 3] = [&DAWN, &EMBER, &TERMINAL];
 
+/// Map a stored look name to (picker index, the Look, is-it-a-fixed-look). Dawn (index 0)
+/// is the dynamic, clock-following default and is NOT fixed; Ember/Terminal are fixed.
+/// An unknown name falls back to Dawn.
+pub fn by_name(name: &str) -> (i32, &'static Look, bool) {
+    match name {
+        "ember" => (1, &EMBER, true),
+        "terminal" => (2, &TERMINAL, true),
+        _ => (0, &DAWN, false),
+    }
+}
+
+/// The stored name for a picker index (0 Dawn, 1 Ember, 2 Terminal).
+pub fn name_of(index: i32) -> &'static str {
+    match index {
+        1 => "ember",
+        2 => "terminal",
+        _ => "dawn",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
