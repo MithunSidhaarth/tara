@@ -59,6 +59,9 @@ jobs:
           '{"favorites":["Sample"]}' | Out-File "$data\config.json" -Encoding ascii
           '{"days":{}}' | Out-File "$data\screentime.json" -Encoding ascii
 
+          # the tests before this made the key; start without it, so 'ticked' shows that setup can make it
+          if (Test-Path $run) { Remove-Item $run -Recurse }
+
           # startup off by default, on when ticked, and carried over from the old shortcut
           foreach ($case in 'plain', 'ticked', 'old shortcut') {
             $extra = @(); $want = $null
