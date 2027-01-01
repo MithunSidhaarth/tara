@@ -7,7 +7,7 @@ import "fonts/HostGrotesk-500.ttf";
 import "fonts/HostGrotesk-600.ttf";
 import "fonts/JetBrainsMono-400.ttf";
 import "fonts/JetBrainsMono-500.ttf";
-import { AboutSlint } from "std-widgets.slint";
+import { AboutSlint, Palette } from "std-widgets.slint";
 
 export struct AppItem {
     name: string,
@@ -2654,6 +2654,8 @@ export component AppWindow inherits Window {
                     width: root.dw - root.side - 2px;
                     height: root.dh - 135px - 35px;
                     clip: true;
+                    // the badge takes its colours from here; on its own it follows Windows, not the look
+                    init => { Palette.color-scheme = T.light ? ColorScheme.light : ColorScheme.dark; }
                     Flickable {
                         content-height: about-col.preferred-height + 28px;
                         about-col := VerticalLayout {
@@ -2677,7 +2679,13 @@ export component AppWindow inherits Window {
                             Section { text: "// licences"; }
                             Para { text: "Tara is released under the MIT licence. It is built with Slint, used under the Slint Royalty-free License 2.0. The fonts are Anton, Host Grotesk and JetBrains Mono, under the SIL Open Font License 1.1."; }
                             Para { text: "The installer puts every licence text in Tara's licenses folder."; }
-                            AboutSlint { }
+                            HorizontalLayout {
+                                alignment: start;
+                                AboutSlint {
+                                    width: 200px;
+                                    height: 140px;
+                                }
+                            }
                         }
                     }
                 }
