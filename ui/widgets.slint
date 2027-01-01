@@ -61,6 +61,11 @@ export global Look {
     in property <color> g3: #1f1a26;            // darkest
     in property <color> rim: #ffd6c46b;         // 1.5px inside border (alpha baked)
     in property <color> edge: #ffe6dc4d;        // 1px top highlight
+    // Decorative tokens (alpha baked) a re-themed widget reads (§6.3c). Rust sets them per
+    // look; defaults are Dawn's values so dynamic Dawn renders exactly as v0.1.0.
+    in property <color> bloom: #ff9e7a1a;        // outer glow tint (Dawn coral, alpha .10)
+    in property <color> track: #00000061;        // empty bar / flap divider / pill track (.38)
+    in property <color> chip: #00000047;         // cells, nav keys, account/flap rows (.28)
     // Defaults are the RC2 dynamic-Dawn values, so the default look is pixel-identical to
     // RC2; Rust sets the look's own tokens for Ember/Terminal.
     in property <brush> text: #ffffff;          // pure white (Dawn dynamic)
@@ -212,7 +217,7 @@ export component Digit inherits Rectangle {
     in property <int> d;
     in property <length> cw: 22px;
     in property <length> ch: 40px;
-    in property <color> fg: #ffffff;
+    in property <brush> fg: #ffffff;   // brush so a look token (Look.text) can drive it
     in property <int> weight: 800;
     property <int> slot: root.d;     // displayed slot 0..10 (10 = duplicate 0)
     property <bool> snap: false;     // true = reposition with no animation
@@ -1062,30 +1067,36 @@ component FlapDigit inherits Rectangle {
     in property <length> fw: 44px;
     in property <length> fh: 56px;
     in property <bool> dim: false;
-    in property <color> fg: #ece5d4;
+    in property <brush> fg: #ece5d4;
     width: root.fw;
     height: root.fh;
     border-radius: 7px;
     clip: true;
     opacity: root.dim ? 0.35 : 1.0;
     animate opacity { duration: WidgetMotion.reduced ? 0ms : 200ms; }
-    // top half (lighter) over bottom half (darker)
+    // top half (lighter) over bottom half (darker). A fixed look builds the flap face
+    // from its own dark glass stops (§6.3c rule 4, "flap face from chip"); dynamic Dawn
+    // keeps its exact v0.1.0 brown gradients so it renders unchanged.
     Rectangle { y: 0; width: 100%; height: parent.height / 2;
-        background: @linear-gradient(180deg, #2f2c29 0%, #2a2724 100%); }
+        background: Look.fixed ? @linear-gradient(180deg, Look.g2 0%, Look.g3 100%)
+                               : @linear-gradient(180deg, #2f2c29 0%, #2a2724 100%); }
     Rectangle { y: parent.height / 2; width: 100%; height: parent.height / 2;
-        background: @linear-gradient(180deg, #24211e 0%, #1e1c1a 100%); }
+        background: Look.fixed ? @linear-gradient(180deg, Look.g3 0%, Look.g3 100%)
+                               : @linear-gradient(180deg, #24211e 0%, #1e1c1a 100%); }
     if root.d >= 0: Digit {
-        d: root.d; cw: root.fw; ch: root.fh; fg: root.fg; weight: 800;
+        d: root.d; cw: root.fw; ch: root.fh; fg: Look.fixed ? Look.text : root.fg; weight: 800;
     }
     if root.d < 0: Text {
-        width: 100%; height: 100%; text: "–"; color: root.fg;
+        width: 100%; height: 100%; text: "–"; color: Look.fixed ? Look.text : root.fg;
         font-family: "Bricolage Grotesque 96pt ExtraBold"; font-weight: 800;
         font-size: root.fh * 0.5;
         horizontal-alignment: center; vertical-alignment: center;
     }
-    // hinge line + rim (over the digit)
-    Rectangle { y: parent.height / 2 - 0.5px; width: 100%; height: 1px; background: #0000008c; }
-    Rectangle { border-radius: 7px; border-width: 0.5px; border-color: #00000066; }
+    // hinge (divider → Look.track when fixed) + rim. The rim stays a fixed black edge —
+    // depth, universal across looks.
+    Rectangle { y: parent.height / 2 - 0.5px; width: 100%; height: 1px;
+        background: Look.fixed ? Look.track : #0000008c; }
+    Rectangle { border-radius: 7px; border-width: 0.5px; border-color: #00000066; } // depth
 }
 
 // Days group: 2 flaps, plus a hundreds flap only when days >= 100.

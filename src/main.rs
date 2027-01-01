@@ -574,6 +574,11 @@ fn apply_look(ui: &AppWindow, name: &str) -> i32 {
     let (index, lk, fixed) = look::by_name(name);
     let g = ui.global::<Look>();
     g.set_fixed(fixed);
+    // Decorative tokens are read in every look (fixed or not). `lk` is DAWN for dynamic
+    // Dawn, so these reproduce its exact v0.1.0 values there and re-theme the fixed looks.
+    g.set_bloom(ca(lk.bloom.0, lk.bloom.1));
+    g.set_track(ca(lk.track.0, lk.track.1));
+    g.set_chip(ca(lk.chip.0, lk.chip.1));
     if fixed {
         g.set_g1(c(lk.g1));
         g.set_g2(c(lk.g2));
