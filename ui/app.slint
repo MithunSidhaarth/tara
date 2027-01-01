@@ -1287,12 +1287,13 @@ export component AppWindow inherits Window {
                         spacing: 3px;
                         for t[i] in ["Library", "Shelves", "Monolith", "Ribbon"]: Seg { text: t; active: root.layout == i; clicked => { root.set-layout(i); } }
                     }
-                    // Theme (fixed looks): Dawn is the dynamic, clock-following default;
-                    // Ember and Terminal are fixed looks (glass + text re-theme).
+                    // Theme: Dawn is the dynamic, clock-following default. "Dawn Fixed"
+                    // is the same palette frozen as a flat glass; Ember and Terminal are
+                    // fixed looks (glass + text re-theme). Index matches look::name_of.
                     Text { text: "Theme"; color: Theme.muted; font-size: 12px; }
                     HorizontalLayout {
                         spacing: 3px;
-                        for t[i] in ["Dawn", "Ember", "Terminal"]: Seg { text: t; active: root.look-index == i; clicked => { root.set-look(i); } }
+                        for t[i] in ["Dawn", "Dawn Fixed", "Ember", "Terminal"]: Seg { text: t; active: root.look-index == i; clicked => { root.set-look(i); } }
                     }
                     Text { text: "Icons"; color: Theme.muted; font-size: 12px; }
                     HorizontalLayout {

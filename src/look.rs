@@ -132,25 +132,30 @@ pub const TERMINAL: Look = Look {
     mono_font: GEIST_MONO,
 };
 
-/// The three looks this version ships, Dawn first (the default).
+/// The distinct token palettes this version ships, Dawn first (the default). "Dawn
+/// Fixed" is NOT a separate entry here: it is the Dawn palette rendered as a flat glass
+/// instead of the clock-following sky, so it shares DAWN's tokens and AA proof.
 pub const LOOKS: [&Look; 3] = [&DAWN, &EMBER, &TERMINAL];
 
-/// Map a stored look name to (picker index, the Look, is-it-a-fixed-look). Dawn (index 0)
-/// is the dynamic, clock-following default and is NOT fixed; Ember/Terminal are fixed.
-/// An unknown name falls back to Dawn.
+/// Map a stored look name to (picker index, the Look, is-it-a-fixed-look).
+/// Picker order: 0 Dawn (dynamic, clock-following — NOT fixed), 1 Dawn Fixed (Dawn's
+/// palette as a flat glass), 2 Ember, 3 Terminal. Ember/Terminal/Dawn-Fixed are fixed.
+/// An unknown name falls back to dynamic Dawn.
 pub fn by_name(name: &str) -> (i32, &'static Look, bool) {
     match name {
-        "ember" => (1, &EMBER, true),
-        "terminal" => (2, &TERMINAL, true),
+        "dawn-fixed" => (1, &DAWN, true),
+        "ember" => (2, &EMBER, true),
+        "terminal" => (3, &TERMINAL, true),
         _ => (0, &DAWN, false),
     }
 }
 
-/// The stored name for a picker index (0 Dawn, 1 Ember, 2 Terminal).
+/// The stored name for a picker index (0 Dawn, 1 Dawn Fixed, 2 Ember, 3 Terminal).
 pub fn name_of(index: i32) -> &'static str {
     match index {
-        1 => "ember",
-        2 => "terminal",
+        1 => "dawn-fixed",
+        2 => "ember",
+        3 => "terminal",
         _ => "dawn",
     }
 }
@@ -202,5 +207,23 @@ mod tests {
     fn dawn_is_the_default_and_first() {
         assert_eq!(LOOKS[0].name, "Dawn");
         assert_eq!(LOOKS.len(), 3);
+    }
+
+    #[test]
+    fn picker_index_round_trips_and_only_dynamic_dawn_is_unfixed() {
+        // name_of(i) -> by_name -> same index, for every picker slot.
+        for i in 0..4 {
+            let (idx, _, _) = by_name(name_of(i));
+            assert_eq!(idx, i, "index {i} did not round-trip");
+        }
+        // Dawn (0) is the only dynamic look; the other three (incl. Dawn Fixed) are fixed.
+        assert!(!by_name("dawn").2, "dynamic Dawn must not be fixed");
+        assert!(by_name("dawn-fixed").2, "Dawn Fixed must be fixed");
+        assert!(by_name("ember").2 && by_name("terminal").2);
+        // Dawn Fixed shares Dawn's palette (same AA proof, no new tokens).
+        assert_eq!(by_name("dawn-fixed").1.name, "Dawn");
+        // An unknown name falls back to dynamic Dawn.
+        let (idx, lk, fixed) = by_name("nope");
+        assert_eq!((idx, lk.name, fixed), (0, "Dawn", false));
     }
 }
