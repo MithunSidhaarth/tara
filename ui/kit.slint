@@ -1,0 +1,902 @@
+// Tara's shared parts: the `T` look, the glass Card and the small controls.
+// Every widget card and the app drawer are built from these.
+
+import "fonts/Anton-400.ttf";
+import "fonts/HostGrotesk-400.ttf";
+import "fonts/HostGrotesk-500.ttf";
+import "fonts/HostGrotesk-600.ttf";
+import "fonts/JetBrainsMono-400.ttf";
+import "fonts/JetBrainsMono-500.ttf";
+
+export struct AppItem {
+    name: string,
+    icon: image,
+    // the icon fills its own square (already rounded), so it needs no plate
+    full: bool,
+    tint: color,
+    id: int,
+    fav: bool,
+    hidden: bool,
+}
+
+export struct UsedRow { app: AppItem, rank: string, count: string, frac: float }
+export struct Tab { key: string, name: string, count: int }
+export struct GroupRow { key: string, name: string, count: int, custom: bool }
+export struct AppRow { app: AppItem, group: string }
+
+export struct CalDay { text: string, today: bool, dim: bool }
+export struct ScreenDay { label: string, frac: float, today: bool }
+export struct ScreenApp { app: AppItem, time: string, frac: float }
+export struct CsageLimit { known: bool, frac: float, text: string, left: string }
+export struct CsageAccount { number: int, name: string, plan: string, active: bool, five: CsageLimit, week: CsageLimit, problem: string }
+
+// One look in the picker, from src/look.rs.
+export struct LookInfo {
+    name: string,
+    blurb: string,
+    sky1: color, sky2: color, sky3: color, sky-mid: float, // its wallpaper, top to bottom
+    g1: color, g2: color, g3: color, // its glass
+    rim: color,
+}
+
+export global T {
+    // Everything here is user-changeable from Settings, and everything else derives from it.
+    in-out property <color> accent: #ff3524;
+
+    // The look, set from src/look.rs. The defaults are Ember, the December design.
+    in property <bool> light: false;            // Paper: dark text on light glass
+    in property <color> base-body1: #1a1012;    // what the glass is made of, before the accent
+    in property <color> base-body2: #0a0506;
+    in property <color> base-body3: #030102;
+    in property <color> base-card: #070506;
+    in property <color> base-panel: #070304;
+    in property <color> base-menu: #070304;
+    in property <color> base-sel: #0b0405;
+    in property <color> ink: #f3e9e0;
+    in property <color> muted: #f3e9e0c4;
+    in property <color> dim: #f3e9e0a8;
+    in property <color> look-accent: #ff3524;   // the look's own accent, and what goes with it
+    in property <color> look-accent-text: #ff3524;
+    in property <color> look-on-accent: #0a0405;
+    in property <color> paper: #ece5d4;         // the Month ticket: card, pad edge, text
+    in property <color> paper2: #d6cdb8;
+    in property <color> paper-ink: #14161b;
+
+    in-out property <float> glass: 0.86;
+    in-out property <float> corners: 20;
+    in-out property <bool> glow: true;
+    in-out property <int> icon-style: 0; // Glass, Neon, Bare
+    in-out property <int> motion: 0; // Fluid, Calm, Off
+    in-out property <bool> locked: false;
+    in-out property <int> clock-style: 0; // Neon, Terminal, Clean
+    in-out property <bool> clock-12h: false;
+    in-out property <bool> clock-seconds: false;
+    in-out property <int> fav-cols: 4;
+    in-out property <int> used-rows: 5;
+    in-out property <int> icon-size: 1; // Small, Medium, Large
+    in-out property <string> prompt: "tara@os ~ %";
+
+    // set for the drawer's window: it is big, so it changes in one frame and never animates
+    in-out property <bool> still: false;
+    out property <duration> d: still || motion == 2 ? 0ms : motion == 1 ? 200ms : 360ms;
+    out property <duration> quick: still || motion == 2 ? 0ms : 140ms;
+    out property <duration> step: motion == 2 ? 0ms : motion == 1 ? 40ms : 90ms;
+
+    out property <length> radius: corners * 1px;
+    // accent as small text; a colour the user picked is used as it is
+    out property <color> accent-text: accent == look-accent ? look-accent-text : accent;
+    // a raised or outlined part of the glass: white on dark glass, ink on light
+    public pure function lit(a: float) -> color { return light ? ink.with-alpha(a) : Colors.white.with-alpha(a); }
+    // a part sunk into the glass
+    public pure function deep(a: float) -> color { return light ? ink.with-alpha(a * 0.3) : Colors.black.with-alpha(a); }
+    // running out
+    out property <color> warn: light ? #8a4b00 : #ffc24d;
+    out property <brush> warn-bar: light ? @linear-gradient(90deg, #a85a00 0%, #8a4b00 100%) : @linear-gradient(90deg, #ff9d2e 0%, #ffd166 100%);
+    // space around each widget, inside its window, for the shadow and glow
+    out property <length> pad: 16px;
+    out property <brush> body: @linear-gradient(168deg,
+        accent.mix(base-body1, 0.13).with-alpha(glass) 0%,
+        accent.mix(base-body2, 0.055).with-alpha(glass) 42%,
+        accent.mix(base-body3, 0.03).with-alpha(min(1, glass + 0.04)) 100%);
+    // on light glass the brighter top half would wash out
+    out property <brush> metal: @linear-gradient(180deg, (light ? accent : accent.brighter(0.38)) 0%, accent 48%, accent.darker(0.38) 100%);
+    out property <color> on-accent: accent == look-accent ? look-on-accent
+        : accent.red * 0.299 + accent.green * 0.587 + accent.blue * 0.114 > 70 ? #0a0405 : #ffffff;
+    out property <color> card: accent.mix(base-card, 0.045).with-alpha(glass);
+    out property <color> panel: accent.mix(base-panel, 0.03).with-alpha(0.95);
+    out property <color> menu: accent.mix(base-menu, 0.04).with-alpha(0.975);
+    out property <color> sel: accent.mix(base-sel, 0.22).with-alpha(0.88);
+    out property <color> hover: lit(13 / 255);
+    out property <color> well: lit(10 / 255);
+    out property <color> line: accent.with-alpha(0.2);
+    out property <brush> edge: @linear-gradient(160deg, accent.with-alpha(0.58) 0%, accent.with-alpha(0.10) 38%, lit(18 / 255) 68%, accent.with-alpha(0.40) 100%);
+    out property <string> display: "Anton";
+    out property <string> ui: "Host Grotesk";
+    out property <string> mono: "JetBrains Mono";
+
+    public pure function glyph(kind: string) -> string {
+        if (kind == "up") { return "M 6 15 L 12 9 L 18 15"; }
+        if (kind == "down") { return "M 6 9 L 12 15 L 18 9"; }
+        if (kind == "left") { return "M 15 6 L 9 12 L 15 18"; }
+        if (kind == "right") { return "M 9 6 L 15 12 L 9 18"; }
+        if (kind == "x") { return "M 6 6 L 18 18 M 18 6 L 6 18"; }
+        if (kind == "eye") { return "M 2.5 12 C 6 5.5 18 5.5 21.5 12 C 18 18.5 6 18.5 2.5 12 Z M 12 9 C 16 9 16 15 12 15 C 8 15 8 9 12 9 Z"; }
+        if (kind == "eye-off") { return "M 2.5 12 C 6 5.5 18 5.5 21.5 12 C 18 18.5 6 18.5 2.5 12 Z M 4 20 L 20 4"; }
+        return "M 12 2.8 L 14.7 8.5 L 20.9 9.3 L 16.3 13.6 L 17.5 19.8 L 12 16.8 L 6.5 19.8 L 7.7 13.6 L 3.1 9.3 L 9.3 8.5 Z";
+    }
+}
+
+// An app's icon. Icons with their own background fill the square; the rest sit on a plate.
+export component Tile inherits Rectangle {
+    in property <AppItem> app;
+    in property <length> size: 56px;
+    in property <bool> lit: false;
+    property <bool> plate: !app.full && T.icon-style != 2;
+    width: size;
+    height: size;
+    border-radius: size * 0.24;
+    background: !plate ? transparent
+        : T.icon-style == 1 ? @linear-gradient(160deg, T.accent.mix(#1a0b0c, 0.2).with-alpha(0.97) 0%, T.accent.mix(#060203, 0.025).with-alpha(0.98) 100%)
+        : @linear-gradient(155deg, app.tint.with-alpha(0.72) 0%, T.accent.mix(#171112, 0.07).with-alpha(0.96) 56%, #080405fa 100%);
+    drop-shadow-blur: plate || app.full ? size * 0.14 : 0px;
+    drop-shadow-offset-y: size * 0.07;
+    drop-shadow-color: plate || app.full ? #000000a6 : transparent;
+    if root.plate: Rectangle {
+        y: 0;
+        height: root.size * 0.52;
+        border-radius: root.size * 0.24;
+        background: @linear-gradient(180deg, #ffffff38 0%, #ffffff08 60%, #ffffff00 100%);
+    }
+    if root.app.icon.width > 0: Image {
+        property <length> s: root.app.full ? root.size : root.size * (root.plate ? 0.64 : 0.9);
+        x: (root.width - self.s) / 2;
+        y: (root.height - self.s) / 2;
+        width: self.s;
+        height: self.s;
+        source: root.app.icon;
+        image-fit: contain;
+        image-rendering: smooth;
+    }
+    if root.app.icon.width == 0: Path {
+        x: root.size * 0.25;
+        y: root.size * 0.25;
+        width: root.size * 0.5;
+        height: root.size * 0.5;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 12 0 C 12.7 8.6 15.4 11.3 24 12 C 15.4 12.7 12.7 15.4 12 24 C 11.3 15.4 8.6 12.7 0 12 C 8.6 11.3 11.3 8.6 12 0 Z";
+        fill: T.accent;
+    }
+    Rectangle {
+        border-radius: root.size * 0.24;
+        border-width: root.lit || root.plate || T.icon-style == 1 ? 1.2px : 0px;
+        border-color: root.lit ? T.accent.with-alpha(0.95)
+            : T.icon-style == 1 ? @linear-gradient(150deg, T.accent.brighter(0.4) 0%, T.accent.with-alpha(0.35) 45%, T.accent.with-alpha(0.75) 100%)
+            : @linear-gradient(150deg, #ffffff66 0%, #ffffff12 42%, #ffffff30 100%);
+    }
+}
+
+// Icon plus a name of up to two lines. The name can never leave the cell.
+export component AppCell inherits Rectangle {
+    in property <AppItem> app;
+    in property <length> icon: 60px;
+    in property <length> text-size: 12.5px;
+    in property <bool> selected: false;
+    // how much the widget holding this cell is scaled
+    in property <float> zoom: 1;
+    callback open();
+    callback menu(length, length);
+    border-radius: 14px;
+    background: selected ? T.sel : ta.has-hover ? T.hover : transparent;
+    border-width: selected ? 1px : 0px;
+    border-color: T.accent.with-alpha(0.55);
+    animate background { duration: T.quick; }
+    property <length> lift: ta.pressed ? 0px : ta.has-hover ? -3px : 0px;
+    animate lift { duration: T.quick; easing: ease-out; }
+    Tile {
+        app: root.app;
+        size: root.icon;
+        lit: ta.has-hover || root.selected;
+        x: (root.width - root.icon) / 2;
+        y: 9px + root.lift;
+    }
+    Text {
+        x: 4px;
+        y: root.icon + 16px;
+        width: root.width - 8px;
+        height: root.text-size * 2.8;
+        text: root.app.name;
+        color: T.ink;
+        font-family: T.ui;
+        font-size: root.text-size;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: top;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.menu(self.absolute-position.x + self.mouse-x * root.zoom, self.absolute-position.y + self.mouse-y * root.zoom);
+            }
+        }
+    }
+}
+
+// The liquid edge: a glass rim that is thick and bright where the light hits it
+// and thin on the shaded sides, like the edge of a drop of water.
+export component Rim inherits Rectangle {
+    in property <length> r;
+    in property <bool> hot;
+    property <float> w: max(8, self.width / 1px);
+    property <float> h: max(8, self.height / 1px);
+    property <float> rad: clamp(r / 1px, 2, min(w, h) / 2);
+    pure function box(x: float, y: float, bw: float, bh: float, c: float) -> string {
+        return "M " + (x + c) + " " + y + " H " + (x + bw - c)
+            + " A " + c + " " + c + " 0 0 1 " + (x + bw) + " " + (y + c) + " V " + (y + bh - c)
+            + " A " + c + " " + c + " 0 0 1 " + (x + bw - c) + " " + (y + bh) + " H " + (x + c)
+            + " A " + c + " " + c + " 0 0 1 " + x + " " + (y + bh - c) + " V " + (y + c)
+            + " A " + c + " " + c + " 0 0 1 " + (x + c) + " " + y + " Z ";
+    }
+    // light caught inside the glass, just in from the edge
+    Rectangle {
+        border-radius: root.rad * 1px;
+        border-width: 7px;
+        border-color: T.accent.with-alpha(root.hot ? 0.085 : 0.05);
+    }
+    Rectangle {
+        border-radius: root.rad * 1px;
+        border-width: 4px;
+        border-color: T.accent.with-alpha(root.hot ? 0.11 : 0.07);
+    }
+    Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.w;
+        viewbox-height: root.h;
+        fill-rule: evenodd;
+        commands: root.box(0, 0, root.w, root.h, root.rad) + root.box(2.9, 2.9, root.w - 4.1, root.h - 4.1, max(1, root.rad - 2.3));
+        fill: @linear-gradient(135deg,
+            #ffffffe8 0%,
+            T.accent.brighter(0.55) 7%,
+            T.accent.with-alpha(0.72) 22%,
+            T.accent.with-alpha(0.22) 44%,
+            T.accent.with-alpha(0.16) 60%,
+            T.accent.with-alpha(0.78) 84%,
+            #ffffffc8 100%);
+        opacity: root.hot ? 1 : 0.88;
+    }
+    // the glint on the top-left shoulder
+    Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.w;
+        viewbox-height: root.h;
+        commands: "M 5.6 " + (root.rad + 4) + " V " + root.rad + " A " + (root.rad - 5.6) + " " + (root.rad - 5.6) + " 0 0 1 " + root.rad + " 5.6 H " + (root.rad + 22);
+        stroke: @linear-gradient(135deg, #ffffffb0 0%, #ffffff50 50%, #ffffff00 100%);
+        stroke-width: 1.6px;
+        fill: transparent;
+        visible: root.rad > 9;
+    }
+}
+
+// A pane of liquid glass. Drag it by any empty part; drag its bottom-right corner to resize it.
+export component Card inherits Rectangle {
+    in-out property <float> zoom: 1;
+    in property <float> max-zoom: 1.6;
+    in property <length> base-w;
+    in property <length> base-h;
+    in property <bool> shown: true;
+    in property <int> order: 0;
+    out property <bool> dragging: false;
+    out property <bool> resizing: false;
+    callback tapped();
+    callback drag-begin();
+    callback drag-move(length, length);
+    callback drag-end();
+    callback resize-begin();
+    callback resize-step();
+    callback resized();
+    property <float> start-zoom;
+    property <length> start-x;
+    property <bool> hot: drag.has-hover || dragging || resizing || grip.has-hover;
+    // the card fills its own window, less the room for its shadow
+    x: T.pad;
+    y: T.pad;
+    width: base-w * zoom;
+    height: base-h * zoom;
+    border-radius: T.radius * zoom;
+    background: T.body;
+    drop-shadow-blur: 13px;
+    drop-shadow-offset-y: 5px;
+    drop-shadow-color: #000000b8;
+    opacity: shown ? 1 : 0;
+    visible: self.opacity > 0.01;
+    animate opacity { duration: T.d; delay: shown ? T.step * order : 0ms; easing: ease-out; }
+    // gloss across the top of the glass
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: min(root.height * 0.5, 120px);
+        border-radius: root.border-radius;
+        background: @linear-gradient(180deg, #ffffff17 0%, #ffffff06 45%, #ffffff00 100%);
+    }
+    Rim {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        r: root.border-radius;
+        hot: root.hot;
+    }
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.base-w;
+        height: root.base-h;
+        transform-origin: { x: 0px, y: 0px };
+        transform-scale: root.zoom;
+        // Nothing here may depend on the mouse position, or every mouse move would redraw the widget.
+        if T.glow: Rectangle {
+            border-radius: T.radius;
+            background: @linear-gradient(160deg, T.accent.with-alpha(0.14) 0%, T.accent.with-alpha(0) 42%);
+        }
+        drag := TouchArea {
+            mouse-cursor: T.locked ? MouseCursor.default : root.dragging ? MouseCursor.grabbing : MouseCursor.grab;
+            moved => {
+                if (self.pressed && !T.locked) {
+                    if (!root.dragging && (abs((self.mouse-x - self.pressed-x) / 1px) > 4 || abs((self.mouse-y - self.pressed-y) / 1px) > 4)) {
+                        root.dragging = true;
+                        root.drag-begin();
+                    }
+                    if (root.dragging) {
+                        root.drag-move((self.mouse-x - self.pressed-x) * root.zoom, (self.mouse-y - self.pressed-y) * root.zoom);
+                    }
+                }
+            }
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                    if (root.dragging) {
+                        root.dragging = false;
+                        root.drag-end();
+                    } else if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left && self.has-hover) {
+                        root.tapped();
+                    }
+                }
+            }
+        }
+        Rectangle {
+            x: (root.base-w - 28px) / 2;
+            y: 6px;
+            width: 28px;
+            height: 3px;
+            border-radius: 1.5px;
+            background: T.accent;
+            opacity: root.hot && !T.locked ? 0.75 : 0;
+            animate opacity { duration: T.quick; }
+        }
+        @children
+    }
+    grip := TouchArea {
+        x: root.width - self.width;
+        y: root.height - self.height;
+        width: 22px;
+        height: 22px;
+        enabled: !T.locked && root.shown;
+        mouse-cursor: T.locked ? MouseCursor.default : MouseCursor.nwse-resize;
+        moved => {
+            if (self.pressed) {
+                if (!root.resizing) {
+                    root.resizing = true;
+                    root.start-zoom = root.zoom;
+                    root.start-x = self.absolute-position.x + self.pressed-x;
+                    root.resize-begin();
+                }
+                root.zoom = clamp(root.start-zoom + (self.absolute-position.x + self.mouse-x - root.start-x) / root.base-w,
+                    0.7, max(0.7, root.max-zoom));
+                root.resize-step();
+            }
+        }
+        pointer-event(e) => {
+            if ((e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && root.resizing) {
+                root.resizing = false;
+                root.resized();
+            }
+        }
+        Path {
+            x: 7px;
+            y: 7px;
+            width: 9px;
+            height: 9px;
+            viewbox-width: 10;
+            viewbox-height: 10;
+            commands: "M 10 0 C 10 6 6 10 0 10";
+            stroke: T.accent;
+            stroke-width: 2px;
+            opacity: root.hot && !T.locked ? 0.9 : 0;
+            animate opacity { duration: T.quick; }
+        }
+    }
+}
+
+// "~/favorites" with a small red count, like the nav on the portfolio.
+export component Head inherits Rectangle {
+    in property <string> text;
+    in property <string> sup;
+    x: 22px;
+    y: 16px;
+    height: 18px;
+    width: 200px;
+    t := Text {
+        x: 0;
+        y: 0;
+        text: root.text;
+        font-family: T.mono;
+        font-size: 13px;
+        font-weight: 500;
+        color: T.ink.with-alpha(0.88);
+    }
+    Text {
+        x: t.preferred-width + 3px;
+        y: -3px;
+        text: root.sup;
+        font-family: T.mono;
+        font-size: 10.5px;
+        font-weight: 500;
+        color: T.accent-text;
+    }
+}
+
+export component IconBtn inherits Rectangle {
+    in property <string> kind;
+    in property <bool> on: false;
+    in property <bool> active: true;
+    callback clicked();
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: ta.has-hover && active
+        ? @linear-gradient(180deg, T.accent.with-alpha(0.34) 0%, T.accent.with-alpha(0.12) 100%)
+        : @linear-gradient(180deg, T.lit(26 / 255) 0%, T.lit(6 / 255) 100%);
+    border-width: 1px;
+    border-color: @linear-gradient(160deg, T.lit(56 / 255) 0%, T.lit(8 / 255) 55%, T.accent.with-alpha(0.35) 100%);
+    drop-shadow-blur: 5px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-color: #00000090;
+    opacity: active ? 1 : 0.25;
+    animate background { duration: T.quick; }
+    Path {
+        x: 7px;
+        y: 7px;
+        width: 16px;
+        height: 16px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: T.glyph(root.kind);
+        stroke: root.on ? T.accent : ta.has-hover && root.active ? T.ink : T.muted;
+        stroke-width: 1.5px;
+        fill: root.on ? T.accent : transparent;
+    }
+    ta := TouchArea {
+        enabled: root.active;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component TabRow inherits Rectangle {
+    in property <string> text;
+    in property <string> sup;
+    in property <bool> active;
+    callback clicked();
+    height: 36px;
+    border-radius: 10px;
+    background: active ? T.sel : ta.has-hover ? T.hover : transparent;
+    animate background { duration: T.quick; }
+    Rectangle {
+        x: 0;
+        y: 10px;
+        width: 3px;
+        height: 16px;
+        border-radius: 1.5px;
+        background: T.accent;
+        visible: root.active;
+    }
+    Text {
+        x: 14px;
+        y: 0;
+        width: root.width - 52px;
+        height: root.height;
+        vertical-alignment: center;
+        text: root.text;
+        font-family: T.ui;
+        font-size: 14px;
+        font-weight: 500;
+        color: root.active || ta.has-hover ? T.ink : T.muted;
+        overflow: elide;
+    }
+    Text {
+        x: root.width - self.width - 12px;
+        y: 0;
+        height: root.height;
+        vertical-alignment: center;
+        text: root.sup;
+        font-family: T.mono;
+        font-size: 11px;
+        color: root.active ? T.accent-text : T.dim;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Seg inherits Rectangle {
+    in property <[string]> options;
+    in property <int> value;
+    callback picked(int);
+    height: 40px;
+    border-radius: 11px;
+    background: T.well;
+    border-width: 1px;
+    border-color: T.line;
+    for o[i] in root.options: Rectangle {
+        x: 3px + i * (root.width - 6px) / root.options.length;
+        y: 3px;
+        width: (root.width - 6px) / root.options.length;
+        height: root.height - 6px;
+        border-radius: 9px;
+        background: i == root.value ? T.accent : ta.has-hover ? T.hover : transparent;
+        animate background { duration: T.quick; }
+        Text {
+            text: o;
+            color: i == root.value ? T.on-accent : T.ink;
+            font-family: T.mono;
+            font-size: 12px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.picked(i); }
+        }
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in property <bool> on;
+    callback flip();
+    width: 42px;
+    height: 24px;
+    border-radius: 12px;
+    background: on ? T.accent : T.lit(26 / 255);
+    animate background { duration: T.quick; }
+    Rectangle {
+        x: root.on ? 21px : 3px;
+        y: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: root.on ? T.on-accent : T.ink;
+        animate x { duration: T.quick; easing: ease-out; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.flip(); }
+    }
+}
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 38px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: ta.has-hover ? T.accent.with-alpha(0.7) : T.line;
+    background: ta.has-hover ? T.accent.with-alpha(0.14) : T.well;
+    animate background, border-color { duration: T.quick; }
+    Text {
+        text: root.text;
+        color: T.ink;
+        font-family: T.mono;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Slider inherits Rectangle {
+    in property <float> value;
+    in property <brush> track: T.lit(20 / 255);
+    in property <bool> fill: true;
+    callback moved-to(float);
+    callback released();
+    height: 28px;
+    Rectangle {
+        x: 0;
+        y: 11px;
+        width: root.width;
+        height: 6px;
+        border-radius: 3px;
+        background: root.track;
+        if root.fill: Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.value, 0, 1);
+            border-radius: 3px;
+            background: T.accent;
+        }
+    }
+    Rectangle {
+        x: (root.width - 22px) * clamp(root.value, 0, 1);
+        y: 3px;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: T.ink;
+        border-width: 4px;
+        border-color: T.accent;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        moved => {
+            if (self.pressed) {
+                root.moved-to(clamp((self.mouse-x - 11px) / (root.width - 22px), 0, 1));
+            }
+        }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.moved-to(clamp((self.mouse-x - 11px) / (root.width - 22px), 0, 1));
+            }
+            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                root.released();
+            }
+        }
+    }
+}
+
+export component Section inherits Rectangle {
+    in property <string> text;
+    height: 40px;
+    Text {
+        x: 0;
+        y: 16px;
+        text: root.text;
+        color: T.accent-text;
+        font-family: T.mono;
+        font-size: 12px;
+        font-weight: 500;
+    }
+}
+
+export component Label inherits Rectangle {
+    in property <string> text;
+    height: 18px;
+    Text {
+        x: 0;
+        y: 0;
+        text: root.text;
+        color: T.muted;
+        font-family: T.mono;
+        font-size: 11.5px;
+    }
+}
+
+// The ten looks, two rows of five. Tab reaches it, arrow keys move and select.
+export component LookPicker inherits VerticalLayout {
+    in property <[LookInfo]> looks;
+    in property <int> current;
+    callback picked(int);
+    property <int> columns: 5;
+    spacing: 9px;
+    fs := FocusScope {
+        // a click must not take the keyboard away from the search box
+        focus-on-click: false;
+        height: 2 * 82px + 6px;
+        accessible-role: radio-group;
+        accessible-label: "Look";
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow) { root.picked(mod(root.current + 1, 10)); return accept; }
+            if (e.text == Key.LeftArrow) { root.picked(mod(root.current + 9, 10)); return accept; }
+            if (e.text == Key.DownArrow || e.text == Key.UpArrow) { root.picked(mod(root.current + 5, 10)); return accept; }
+            reject
+        }
+        for l[i] in root.looks: Rectangle {
+            property <bool> on: i == root.current;
+            width: (root.width - 24px) / root.columns;
+            height: 82px;
+            x: mod(i, root.columns) * (self.width + 6px);
+            y: floor(i / root.columns) * 88px;
+            border-radius: 12px;
+            background: on ? T.deep(56 / 255) : look-ta.has-hover ? T.hover : transparent;
+            border-width: on ? 2px : 0px;
+            border-color: T.accent-text;
+            // a drawing of the look: its glass on its wallpaper
+            Rectangle {
+                x: 5px;
+                y: 5px;
+                width: parent.width - 10px;
+                height: 38px;
+                border-radius: 8px;
+                background: @linear-gradient(180deg, l.sky1 0%, l.sky2 l.sky-mid * 100%, l.sky3 100%);
+                border-width: 1px;
+                border-color: T.lit(46 / 255);
+                Rectangle {
+                    x: 6px;
+                    y: 6px;
+                    width: parent.width - 22px;
+                    height: parent.height - 12px;
+                    border-radius: 6px;
+                    background: @linear-gradient(160deg, l.g1 0%, l.g2 55%, l.g3 100%);
+                    border-width: 1px;
+                    border-color: l.rim;
+                }
+            }
+            Text {
+                x: 2px;
+                y: 47px;
+                width: parent.width - 4px;
+                height: 32px;
+                text: l.name;
+                color: T.ink;
+                font-family: T.ui;
+                font-size: 12px;
+                font-weight: 500;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                visible: fs.has-focus && parent.on;
+                x: -3px;
+                y: -3px;
+                width: parent.width + 6px;
+                height: parent.height + 6px;
+                border-radius: 15px;
+                border-width: 1.5px;
+                border-color: T.ink;
+            }
+            look-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.picked(i); }
+            }
+            accessible-role: radio-button;
+            accessible-label: l.name;
+            accessible-checkable: true;
+            accessible-checked: on;
+            accessible-action-default => { root.picked(i); }
+        }
+    }
+    Text {
+        text: "Now using: " + root.looks[root.current].name + ". " + root.looks[root.current].blurb
+            + (T.accent == T.look-accent ? "" : " With your own accent: pick the look again to undo it.");
+        color: T.muted;
+        font-family: T.ui;
+        font-size: 13px;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-label: self.text;
+        accessible-live-region: polite;
+    }
+}
+
+export component ToggleRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback flip();
+    height: 34px;
+    Text {
+        x: 0;
+        y: 0;
+        height: root.height;
+        vertical-alignment: center;
+        text: root.text;
+        color: T.ink;
+        font-family: T.ui;
+        font-size: 14px;
+    }
+    Toggle {
+        x: root.width - 42px;
+        y: 5px;
+        on: root.on;
+        flip => { root.flip(); }
+    }
+}
+
+export component MenuRow inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    x: 8px;
+    width: 232px;
+    height: 30px;
+    border-radius: 9px;
+    background: ta.has-hover ? T.accent.with-alpha(0.16) : transparent;
+    Text {
+        x: 10px;
+        y: 0;
+        width: root.width - 20px;
+        height: root.height;
+        vertical-alignment: center;
+        text: root.text;
+        color: T.ink;
+        font-family: T.ui;
+        font-size: 13px;
+        overflow: elide;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// One usage limit: "5h  [=====     ]  42%  2h 10m"
+export component LimitBar inherits Rectangle {
+    in property <string> label;
+    in property <CsageLimit> l;
+    height: 15px;
+    Text {
+        x: 0;
+        y: 0;
+        width: 18px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.label;
+        font-family: T.mono;
+        font-size: 9.5px;
+        color: T.dim;
+    }
+    Rectangle {
+        x: 20px;
+        y: 4.5px;
+        width: root.width - 20px - 90px;
+        height: 6px;
+        border-radius: 3px;
+        background: T.deep(120 / 255);
+        border-width: 1px;
+        border-color: T.lit(14 / 255);
+        if root.l.known && root.l.frac > 0: Rectangle {
+            x: 0;
+            y: 0;
+            width: max(6px, parent.width * root.l.frac);
+            height: 6px;
+            border-radius: 3px;
+            background: root.l.frac >= 0.9 ? T.warn-bar : T.metal;
+        }
+    }
+    Text {
+        x: root.width - 88px;
+        y: 0;
+        width: 32px;
+        height: parent.height;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+        text: root.l.known ? root.l.text : "–";
+        font-family: T.mono;
+        font-size: 10px;
+        font-weight: 500;
+        color: root.l.known && root.l.frac >= 0.9 ? T.warn : T.ink;
+    }
+    Text {
+        x: root.width - 53px;
+        y: 0;
+        width: 53px;
+        height: parent.height;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+        text: root.l.left;
+        font-family: T.mono;
+        font-size: 9.5px;
+        color: T.dim;
+    }
+}
