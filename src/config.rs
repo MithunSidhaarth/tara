@@ -99,8 +99,8 @@ pub struct Config {
     pub clock_offset: i32,
     /// Clock face: false = digital rolling digits, true = 64px analog face.
     pub clock_analog: bool,
-    /// The active fixed look: "dawn" (the dynamic, clock-following default), "ember" or
-    /// "terminal". Unknown values fall back to Dawn. Later versions add more looks.
+    /// The saved look name, one of look::PICKER. "dawn" (the default) follows the clock.
+    /// An unknown value falls back to Dawn.
     pub look: String,
     /// Claude-usage (csage) widget: the user's own label for each account, keyed by
     /// slot number (e.g. "1" -> "College"). Their words, stored locally — never an
@@ -175,9 +175,17 @@ fn path() -> PathBuf {
 }
 
 impl Config {
+    /// A new install starts in Ember. `default()` stays Dawn on purpose: serde uses it for
+    /// keys missing from an existing config.json, so nobody who already has Tara is switched.
+    fn first_run() -> Self {
+        Self { look: "ember".into(), ..Self::default() }
+    }
+
     pub fn load() -> Self {
-        let p = path();
-        // No file yet = first run; that's a normal default, not corruption.
+        Self::load_from(path())
+    }
+
+    fn load_from(p: PathBuf) -> Self {
         let mut cfg = match std::fs::read_to_string(&p) {
             Ok(s) => match serde_json::from_str::<Config>(&s) {
                 Ok(cfg) => cfg,
@@ -189,6 +197,8 @@ impl Config {
                     Self::default()
                 }
             },
+            // No file yet = first run; that's a normal default, not corruption.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::first_run(),
             Err(_) => Self::default(),
         };
         cfg.migrate_widgets();
@@ -296,6 +306,41 @@ mod tests {
         // idempotent: migrating again must not duplicate the entry
         cfg.migrate_widgets();
         assert_eq!(cfg.widgets_list.len(), 1);
+    }
+
+    #[test]
+    fn old_and_odd_look_settings_load() {
+        // Before looks existed, from v0.1.1, and from some later version we don't know.
+        for (json, index) in [
+            (r#"{"layout":1}"#, 0),
+            (r#"{"look":"ember"}"#, 1),
+            (r#"{"look":"from-the-future"}"#, 0),
+        ] {
+            let cfg: Config = serde_json::from_str(json).unwrap();
+            assert_eq!(crate::look::by_name(&cfg.look).0, index, "{json}");
+        }
+    }
+
+    /// Only a missing file is a new install. Anything else is someone who has Tara already.
+    #[test]
+    fn only_new_installs_start_in_ember() {
+        let dir = std::env::temp_dir().join(format!("tara-look-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let load = |json: Option<&str>| {
+            let p = dir.join("config.json");
+            let _ = std::fs::remove_file(&p);
+            if let Some(json) = json {
+                std::fs::write(&p, json).unwrap();
+            }
+            let cfg = Config::load_from(p);
+            crate::look::name_of(crate::look::by_name(&cfg.look).0)
+        };
+        assert_eq!(load(None), "ember");
+        assert_eq!(load(Some(r#"{"layout":1}"#)), "dawn"); // no "look" key
+        assert_eq!(load(Some(r#"{"look":"dawn"}"#)), "dawn");
+        assert_eq!(load(Some(r#"{"look":"from-the-future"}"#)), "dawn");
+        assert_eq!(load(Some("{ broken")), "dawn");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

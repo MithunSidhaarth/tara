@@ -160,24 +160,26 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_np_hide_titles(cfg.np_hide_titles);
     ui.global::<Theme>().set_cs_hide_names(cfg.csage_hide_names);
     ui.set_look_index(apply_look(&ui, &cfg.look));
-    // Theme-picker swatch colours, sourced from look.rs (single source) in picker-index
-    // order so they can't drift from the looks themselves: fill = glass g2, rim = rim.
+    // Picker previews, sourced from look.rs so they can't drift from the looks themselves.
     {
-        use slint::{Brush, Color};
-        let (mut fills, mut rims) = (Vec::new(), Vec::new());
-        for i in 0..6 {
-            let (_, lk, _) = look::by_name(look::name_of(i));
-            fills.push(Color::from_rgb_u8((lk.g2 >> 16) as u8, (lk.g2 >> 8) as u8, lk.g2 as u8));
-            let a = (lk.rim.1 * 255.0).round().clamp(0.0, 255.0) as u8;
-            rims.push(Brush::SolidColor(Color::from_argb_u8(
-                a,
-                (lk.rim.0 >> 16) as u8,
-                (lk.rim.0 >> 8) as u8,
-                lk.rim.0 as u8,
-            )));
-        }
-        ui.set_look_swatch_fills(model(fills));
-        ui.set_look_swatch_rims(model(rims));
+        use slint::Color;
+        let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
+        let looks = look::PICKER.iter().map(|(id, lk, _)| {
+            let (name, blurb) = look::title(id);
+            LookInfo {
+                name: name.into(),
+                blurb: blurb.into(),
+                sky1: c(lk.sky[0].0),
+                sky2: c(lk.sky[1].0),
+                sky3: c(lk.sky[2].0),
+                sky_mid: lk.sky[1].1,
+                g1: c(lk.g1),
+                g2: c(lk.g2),
+                g3: c(lk.g3),
+                rim: c(lk.rim.0).with_alpha(lk.rim.1 as f32),
+            }
+        });
+        ui.set_looks(model(looks.collect()));
     }
     ui.set_np_track(np_sample_tracks()[0].clone());
     ui.set_np_pos(0);
@@ -604,6 +606,19 @@ fn apply_look(ui: &AppWindow, name: &str) -> i32 {
     g.set_paper(c(lk.paper));
     g.set_paper2(c(lk.paper2));
     g.set_ink(c(lk.ink));
+    // Settings panel: always the palette's own values, in dynamic Dawn too, because the
+    // functional accent (#ff3d12) is too dark on frost.
+    g.set_acc(c(lk.accent));
+    g.set_acct(c(lk.accent_small));
+    g.set_on_acc(c(lk.on_accent));
+    g.set_sel(ca(lk.sel().0, lk.sel().1));
+    g.set_cell_sel(ca(lk.cell_sel().0, lk.cell_sel().1));
+    g.set_hov(ca(lk.hov().0, lk.hov().1));
+    g.set_line(ca(lk.line().0, lk.line().1));
+    let light = fixed && lk.light;
+    g.set_light(light);
+    g.set_wash(if light { c(lk.text) } else { c(0xffffff) });
+    g.set_warn(c(if light { look::WARN_LIGHT } else { look::WARN_DARK }));
     if fixed {
         g.set_g1(c(lk.g1));
         g.set_g2(c(lk.g2));
@@ -612,16 +627,21 @@ fn apply_look(ui: &AppWindow, name: &str) -> i32 {
         g.set_edge(ca(lk.edge.0, lk.edge.1));
         g.set_text(Brush::SolidColor(c(lk.text)));
         g.set_text_2(Brush::SolidColor(c(lk.text_2)));
+        g.set_dim(Brush::SolidColor(c(lk.dim)));
         // the look's accent drives both the functional accent and the focus ring
         g.set_accent(c(lk.accent));
         g.set_focus(c(lk.accent));
+        g.set_accent_small(c(lk.accent_small));
         g.set_panel_radius(lk.panel_radius);
         g.set_cell_radius(lk.cell_radius);
     } else {
         // dynamic Dawn: RC2 values unchanged (gradient/panel-radius stay unused while !fixed)
         g.set_text(Brush::SolidColor(Color::from_rgb_u8(255, 255, 255)));
         g.set_text_2(Brush::SolidColor(Color::from_argb_u8(0xcc, 255, 255, 255)));
+        // same as text-2: the palette's dim is under 4.5:1 on frost over a white wallpaper
+        g.set_dim(Brush::SolidColor(Color::from_argb_u8(0xcc, 255, 255, 255)));
         g.set_accent(Color::from_rgb_u8(0xff, 0x3d, 0x12));
+        g.set_accent_small(Color::from_rgb_u8(0xff, 0x3d, 0x12));
         g.set_focus(Color::from_rgb_u8(0x59, 0xd0, 0xff));
     }
     index

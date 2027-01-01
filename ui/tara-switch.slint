@@ -1,0 +1,59 @@
+// The on/off switch for the settings panel (v6 spec section 5). Put the label beside it and
+// pass the same words as `label`, for screen readers.
+import { Look, WidgetMotion } from "widgets.slint";
+import { PanelType, PanelFocus } from "panel-tokens.slint";
+
+export component TaraSwitch inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    callback toggled();
+
+    width: 76px;
+    height: 36px;   // hit area; the pill is 44 x 26
+
+    Text {
+        x: 0; width: 24px; height: parent.height;
+        text: root.on ? "On" : "Off";   // words too, so state is never colour alone
+        color: root.on ? Look.text : Look.text-2;
+        font-family: PanelType.family; font-size: PanelType.helper;
+        font-weight: PanelType.strong;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: 32px; y: 5px; width: 44px; height: 26px;
+        border-radius: 13px;
+        background: root.on ? Look.acc : transparent;
+        border-width: root.on ? 0px : 1.5px;
+        border-color: Look.dim;
+        Rectangle {
+            x: 4px + (root.on ? 18px : 0px); y: 4px; width: 18px; height: 18px;
+            border-radius: 9px;
+            background: root.on ? Look.on-acc : Look.dim;
+            animate x { duration: WidgetMotion.reduced ? 0ms : 140ms; easing: ease-out; }
+        }
+    }
+    fs := FocusScope {
+        property <bool> by-keyboard;
+        changed has-focus => { if (self.has-focus) { PanelFocus.took(root.absolute-position.y, root.height, true); } }
+        focus-gained(reason) => { self.by-keyboard = reason == FocusReason.tab-navigation; }
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.toggled(); return accept; }
+            reject
+        }
+    }
+    Rectangle {
+        visible: fs.has-focus && fs.by-keyboard;
+        x: 28px; y: 1px; width: 52px; height: 34px;
+        border-radius: 17px;
+        border-width: 2px;
+        border-color: Look.text;
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.toggled(); } }
+
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.toggled(); }
+}

@@ -79,6 +79,21 @@ export global Look {
     in property <color> accent: #ff3d12;        // functional accent: timer, pin, ruler, low-state, warm focus rings
     in property <color> focus: #59d0ff;         // the cool focus ring (Key, slider, list rows)
     in property <length> panel-radius: 26px;    // used only when `fixed` (Terminal 10, Ember 26)
+    // Light looks (Paper). `wash` is the hover/selected/outline tint: white on dark panes,
+    // ink on light ones. False + white for every dark look, so those render as before.
+    in property <bool> light: false;
+    in property <color> wash: #ffffff;
+    in property <color> accent-small: #ff3d12;  // small accent text
+    in property <color> warn: #ff3d12;          // low battery / disk / limit: red in every look
+    // Settings panel (v6 spec section 9), set in every look, dynamic Dawn included.
+    in property <color> acc: #ff9e7a;           // switch track and other accent fills
+    in property <color> on-acc: #1f1218;        // knob or text on `acc`
+    in property <color> acct: #ffb396;          // every ring and bar
+    in property <brush> dim: #ffffffcc;         // inactive tabs, switch-off edge and knob
+    in property <color> sel: #ffffff29;         // selected segment and row fill
+    in property <color> cell-sel: #00000038;    // selected look cell fill
+    in property <color> hov: #ffffff14;         // hover fill
+    in property <color> line: #ffffff29;        // 1px hairlines
     in property <length> cell-radius: 12px;     // used only when `fixed` — inner cells (buttons, bars): Terminal 3, Ember 12
 }
 
@@ -119,15 +134,15 @@ export struct SysCell {
 // Objects (keycaps, cover art, bars) still sit matte on top via @children.
 //   UNVERIFIED in a build here (no GUI): the two stacked drop-shadows and the
 //   absolute-position patch clip need a real render to confirm; Dev 3's harness covers it.
-// ponytail: dark pane only in v1. `light` (the bone-paper pane, patch lifted toward
-//   white + bone scrim + ink text) lands with the themes (item D) — kept as a no-op
-//   prop so widget call sites don't change when it arrives. The contrast gate
-//   (src/contrast.rs) already models the light worst case for when it does.
+// A light look (Paper) needs nothing special here: its g1->g2->g3 stops are the pane. The
+// `light` prop is unused and kept only so widget call sites stay the same.
 export component FrostPane inherits Rectangle {
     in property <bool> light: false;
     in property <length> radius: 26px;
     in property <bool> hot: false;
     in property <bool> lifted: false;
+    // Phase tint strength. Panes full of small text pass .88 (AA over a white wallpaper).
+    in property <float> scrim-alpha: 0.56;
     // Effective radius: a fixed look overrides the passed radius with its own panel
     // radius (Terminal's sharp 10px); dynamic Dawn keeps the call-site radius (RC2).
     property <length> r: Look.fixed ? Look.panel-radius : root.radius;
@@ -171,7 +186,7 @@ export component FrostPane inherits Rectangle {
                 // 1b ×0.50 — halve the brightest wallpaper (black .5 == multiplying patch by 0.5)
                 Rectangle { background: #000000; opacity: 0.50; }
                 // 2 Scrim — phase tint at .56 (warm dawn/dusk, cool day, deep night)
-                Rectangle { background: FrostMat.scrim; opacity: 0.56; }
+                Rectangle { background: FrostMat.scrim; opacity: root.scrim-alpha; }
             }
             // FIXED look (Ember/Terminal): a flat g1->g2->g3 glass gradient (no wallpaper,
             // no phase scrim — choosing a look turns the time-of-day material off).
@@ -182,7 +197,7 @@ export component FrostPane inherits Rectangle {
             Rectangle { background: @linear-gradient(180deg, #ffffff1a 0%, #ffffff00 38%); }
             // hover flash
             Rectangle {
-                background: #ffffff;
+                background: Look.wash;
                 opacity: root.hot ? 0.07 : 0;
                 animate opacity { duration: WidgetMotion.reduced ? 0ms : 180ms; easing: ease-out; }
             }
@@ -330,12 +345,13 @@ export component Key inherits Rectangle {
     in property <bool> primary: false;
     in property <string> sym: "play";
     in property <color> fg: #ffffff;
+    in property <color> inv: #14161b;   // the glyph on a primary key (fg is its fill)
     in property <string> label: "Button";
     callback clicked();
     width: primary ? 52px : 38px;
     height: primary ? 38px : 34px;
     border-radius: Look.fixed ? Look.cell-radius : (primary ? 19px : 12px);
-    background: primary ? root.fg : (ta.has-hover ? #ffffff1f : #00000000);
+    background: primary ? root.fg : (ta.has-hover ? root.fg.with-alpha(31 / 255) : #00000000);
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
@@ -350,7 +366,7 @@ export component Key inherits Rectangle {
         KeyGlyph {
             sym: root.sym;
             s: root.primary ? 18px : 16px;
-            fill: root.primary ? #14161b : root.fg;
+            fill: root.primary ? root.inv : root.fg;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
         }
@@ -484,7 +500,7 @@ export component NowPlaying inherits Rectangle {
     in property <int> pos;        // seconds
     in property <bool> playing;
     in property <int> size;       // 0 S, 1 M, 2 L
-    in property <bool> light: false;
+    in property <bool> light: Look.light;
     in property <bool> hide-titles: false;
     in property <float> spin;
     in property <color> bk1: #7d6c71;
@@ -550,7 +566,7 @@ export component NowPlaying inherits Rectangle {
             HorizontalLayout {
                 x: 0; y: parent.height - 38px; width: parent.width; alignment: center; spacing: 16px;
                 Key { sym: "prev"; fg: root.fg; label: "Previous"; clicked => { root.skip-prev(); } }
-                Key { primary: true; sym: root.playing ? "pause" : "play"; fg: root.fg; label: root.playing ? "Pause" : "Play"; clicked => { root.toggle-play(); } }
+                Key { primary: true; sym: root.playing ? "pause" : "play"; fg: root.fg; inv: root.light ? #ffffff : #14161b; label: root.playing ? "Pause" : "Play"; clicked => { root.toggle-play(); } }
                 Key { sym: "next"; fg: root.fg; label: "Next"; clicked => { root.skip-next(); } }
             }
         }
@@ -584,7 +600,7 @@ export component NowPlaying inherits Rectangle {
         HorizontalLayout {
             x: 0; y: parent.height - 40px; width: parent.width; alignment: center; spacing: 20px;
             Key { sym: "prev"; fg: root.fg; label: "Previous"; clicked => { root.skip-prev(); } }
-            Key { primary: true; sym: root.playing ? "pause" : "play"; fg: root.fg; label: root.playing ? "Pause" : "Play"; clicked => { root.toggle-play(); } }
+            Key { primary: true; sym: root.playing ? "pause" : "play"; fg: root.fg; inv: root.light ? #ffffff : #14161b; label: root.playing ? "Pause" : "Play"; clicked => { root.toggle-play(); } }
             Key { sym: "next"; fg: root.fg; label: "Next"; clicked => { root.skip-next(); } }
         }
     }
@@ -613,7 +629,7 @@ export component DayArc inherits Rectangle {
     in property <float> moon-set: 6.2;
     in property <bool> empty: false;   // sky background is off
     in property <int> size: 1;         // 0 S, 1 M, 2 L
-    in property <bool> light: false;
+    in property <bool> light: Look.light;
     in property <color> bk1: #51454b;
     in property <color> bk2: #453b41;
     callback scrub(float);             // set the scrub hour (turns scrubbing on)
@@ -855,7 +871,7 @@ export component FocusDial inherits Rectangle {
     in property <bool> done: false;
     in property <string> status: "Ready";
     in property <int> size: 1;
-    in property <bool> light: false;
+    in property <bool> light: Look.light;
     in property <color> bk1: #51454b;
     in property <color> bk2: #453b41;
     callback set-minutes(float);
@@ -874,7 +890,7 @@ export component FocusDial inherits Rectangle {
     property <color> fg: root.light ? #14161b : #ffffff;
     property <color> fg2: root.light ? #14161bcc : #ffffffcc;
     property <color> acc: Look.accent;
-    property <color> cap: root.light ? #e4ddcc : #2a2724;
+    property <color> cap: root.light ? #d7cdba : #2a2724;
     property <color> capfg: root.light ? #14161b : #ece5d4;
 
     // drag state (Slint-local, 1:1); release -> set-minutes(round)
@@ -1160,7 +1176,7 @@ export component Countdown inherits Rectangle {
     in property <string> raw-name;
     in property <string> raw-date;
     in property <int> size: 1;
-    in property <bool> light: false;
+    in property <bool> light: Look.light;
     in property <color> bk1: #34312c;
     in property <color> bk2: #2a2824;
     callback save(string, string);
@@ -1328,7 +1344,7 @@ export component MonthGlance inherits Rectangle {
     in property <bool> browsing;         // off != 0
     in property <[MonthCell]> cells;
     in property <int> size: 1;
-    in property <bool> light: false;
+    in property <bool> light: Look.light;
     in property <color> bk1: #34312c;
     in property <color> bk2: #2a2824;
     callback next();
@@ -1473,7 +1489,7 @@ component ClockFace inherits Rectangle {
     in property <angle> hh-ang;
     in property <angle> mh-ang;
     in property <bool> off;   // no zone -> hide the hands
-    property <color> cap: root.light ? #e4ddcc : #2a2724;
+    property <color> cap: root.light ? #d7cdba : #2a2724;
     property <color> capfg: root.light ? #14161b : #ece5d4;
     // transform-rotation turns about the element centre, so each hand/tick lives in a
     // 64x64 box centred on the face; animating these intermediaries rolls the hands.
@@ -1603,7 +1619,7 @@ export component Clock inherits Rectangle {
     in property <float> there-n2w;
     in property <string> plan-text;
     in property <int> size: 1;
-    in property <bool> light: false;
+    in property <bool> light: Look.light;
     in property <color> bk1: #34312c;
     in property <color> bk2: #2a2824;
     callback save(string, string);   // name, offset text ("+5:30")
@@ -1683,7 +1699,7 @@ export component Clock inherits Rectangle {
                     // here strip: night fixed at 00–06 and 18–24
                     hereStrip := Rectangle {
                         height: 24px; border-radius: 8px; clip: true;
-                        background: root.light ? #e4ddcc : #2a2724;
+                        background: root.light ? #d7cdba : #2a2724;
                         Rectangle { x: 0; width: parent.width * 0.25; height: 100%;
                             background: root.light ? #14161b38 : #0000006b; }
                         Rectangle { x: parent.width * 0.75; width: parent.width * 0.25; height: 100%;
@@ -1693,7 +1709,7 @@ export component Clock inherits Rectangle {
                     // there strip: up to two night bands from the offset
                     thereStrip := Rectangle {
                         height: 24px; border-radius: 8px; clip: true;
-                        background: root.light ? #e4ddcc : #2a2724;
+                        background: root.light ? #d7cdba : #2a2724;
                         Rectangle { visible: root.there-n1w > 0; x: parent.width * root.there-n1x;
                             width: parent.width * root.there-n1w; height: 100%;
                             background: root.light ? #14161b38 : #0000006b; }
@@ -1781,9 +1797,9 @@ component MatteCell inherits Rectangle {
     in property <bool> battery;    // draw the nub
     in property <bool> na;         // couldn't read → no fill
     in property <bool> light;
-    property <color> cap: root.light ? #e4ddcc : #2a2724;
+    property <color> cap: root.light ? #d7cdba : #2a2724;
     property <color> capfg: root.light ? #14161b : #ece5d4;
-    property <color> acc: Look.accent;
+    property <color> acc: Look.warn;
     height: 24px;
     border-radius: Look.fixed ? Look.cell-radius : 8px;
     background: root.cap;
@@ -1823,7 +1839,7 @@ component SysHero inherits VerticalLayout {
             font-family: "Bricolage Grotesque 96pt ExtraBold"; font-weight: 800; }
         Text { text: root.cell.unit; color: root.fg; font-size: 15px; vertical-alignment: bottom; }
     }
-    Text { text: root.cell.sub; color: root.cell.low ? Look.accent : root.fg2; font-size: 12px; overflow: elide; }
+    Text { text: root.cell.sub; color: root.cell.low ? Look.accent-small : root.fg2; font-size: 12px; overflow: elide; }
     Rectangle { vertical-stretch: 1; }
     MatteCell {
         frac: root.cell.frac; low: root.cell.low;
@@ -1841,7 +1857,7 @@ export component SystemGlance inherits Rectangle {
     in property <[SysCell]> list;
     in property <string> read-at;
     in property <int> size: 1;
-    in property <bool> light: false;
+    in property <bool> light: Look.light;
     in property <color> bk1: #34312c;
     in property <color> bk2: #2a2824;
     property <color> fg: root.light ? #14161b : #ffffff;
@@ -1910,7 +1926,7 @@ export component CsageWidget inherits Rectangle {
     in property <[CsageAcct]> accounts;
     in property <bool> found;              // false → nothing readable → empty state
     in property <int> size: 1;
-    in property <bool> light: false;
+    in property <bool> light: Look.light;
     in property <color> bk1: #34312c;      // vestigial (call-site parity); unused
     in property <color> bk2: #2a2824;
     property <color> fg: root.light ? #14161b : #ffffff;

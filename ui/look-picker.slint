@@ -1,0 +1,158 @@
+// The ten-look picker for the settings panel (v6 spec section 4): two rows of five, then a
+// "Now using" line. All data comes from src/look.rs through `looks`.
+import { Look } from "widgets.slint";
+import { PanelType, PanelFocus } from "panel-tokens.slint";
+import { TaraSwitch } from "tara-switch.slint";
+
+export struct LookInfo {
+    name: string,
+    blurb: string,
+    // that look's wallpaper, top to bottom (sky2 sits at sky-mid, 0..1)
+    sky1: color, sky2: color, sky3: color, sky-mid: float,
+    // its glass
+    g1: color, g2: color, g3: color,
+    rim: color,
+}
+
+component LookCell inherits Rectangle {
+    in property <LookInfo> info;
+    in property <bool> selected;
+    in property <bool> focused;
+    callback picked();
+
+    border-radius: 12px;
+    background: root.selected ? Look.cell-sel : ta.has-hover ? Look.hov : transparent;
+
+    VerticalLayout {
+        padding: 4px;
+        padding-bottom: 5px;
+        spacing: 5px;
+        // a drawing of the look: its glass on its wallpaper
+        Rectangle {
+            height: 34px;
+            border-radius: 8px;
+            background: @linear-gradient(180deg, root.info.sky1 0%, root.info.sky2 root.info.sky-mid * 100%, root.info.sky3 100%);
+            border-width: 1px;
+            border-color: #ffffff2e;
+            Rectangle {
+                x: 5px; y: 5px; width: parent.width - 19px; height: parent.height - 10px;
+                border-radius: 6px;
+                background: @linear-gradient(160deg, root.info.g1 0%, root.info.g2 55%, root.info.g3 100%);
+                border-width: 1px;
+                border-color: root.info.rim;
+            }
+        }
+        Text {
+            min-height: 25px;   // room for two lines, so both rows are the same height
+            text: root.info.name;
+            color: Look.text;
+            font-family: PanelType.family; font-size: PanelType.cell;
+            font-weight: PanelType.medium;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    Rectangle {
+        visible: root.selected;
+        border-radius: parent.border-radius;
+        border-width: 2px;
+        border-color: Look.acct;
+    }
+    // keyboard focus: 2px ring in the text colour, 2px outside the cell
+    Rectangle {
+        visible: root.focused;
+        x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px;
+        border-radius: parent.border-radius + 4px;
+        border-width: 2px;
+        border-color: Look.text;
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.picked(); } }
+
+    accessible-role: radio-button;
+    accessible-label: root.info.name;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.picked(); }
+}
+
+export component LookPicker inherits VerticalLayout {
+    // Every saved look in look::PICKER order: ten cells, then Dawn Fixed (index 10), which
+    // is the Dawn cell with "Same colours all day" on.
+    in property <[LookInfo]> looks;
+    in property <int> current;
+    callback pick(int);
+
+    property <int> cell: root.current == 10 ? 0 : root.current;
+    property <bool> by-keyboard;
+
+    Text { text: "Look"; color: Look.text; font-family: PanelType.family; font-size: PanelType.heading; font-weight: PanelType.strong; }
+    Text {
+        text: "Colours and glass for the whole of Tara.";
+        color: Look.text-2;
+        font-family: PanelType.family; font-size: PanelType.helper;
+        wrap: word-wrap;
+    }
+    Rectangle { height: 8px; }
+    // One tab stop for the whole group; arrow keys move and select.
+    fs := FocusScope {
+        accessible-role: radio-group;
+        accessible-label: "Look";
+        changed has-focus => { if (self.has-focus) { PanelFocus.took(root.absolute-position.y, root.height, true); } }
+        focus-gained(reason) => { root.by-keyboard = reason == FocusReason.tab-navigation; }
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow) { root.by-keyboard = true; root.pick(mod(root.cell + 1, 10)); return accept; }
+            if (e.text == Key.LeftArrow) { root.by-keyboard = true; root.pick(mod(root.cell + 9, 10)); return accept; }
+            if (e.text == Key.DownArrow || e.text == Key.UpArrow) { root.by-keyboard = true; root.pick(mod(root.cell + 5, 10)); return accept; }
+            reject
+        }
+        VerticalLayout {
+            spacing: 6px;
+            for r in 2: HorizontalLayout {
+                spacing: 6px;
+                for c in 5: LookCell {
+                    width: (root.width - 24px) / 5;
+                    info: root.looks[r * 5 + c];
+                    selected: root.cell == r * 5 + c;
+                    focused: self.selected && fs.has-focus && root.by-keyboard;
+                    picked => {
+                        fs.focus();
+                        root.by-keyboard = false;
+                        // clicking the chosen cell again must not turn Dawn Fixed off
+                        if (root.cell != r * 5 + c) { root.pick(r * 5 + c); }
+                    }
+                }
+            }
+        }
+    }
+    Rectangle { height: 10px; }
+    Text {
+        text: "Now using: " + root.looks[root.current].name + ". " + root.looks[root.current].blurb;
+        color: Look.text-2;
+        font-family: PanelType.family; font-size: PanelType.helper;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-label: self.text;
+        accessible-live-region: polite;
+    }
+    if root.cell == 0: VerticalLayout {
+        padding-top: 10px;
+        HorizontalLayout {
+            spacing: 12px;
+            Rectangle { width: 2px; background: Look.line; }   // belongs to Dawn: indented, left rule
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text { text: "Same colours all day"; color: Look.text; font-family: PanelType.family; font-size: PanelType.control; font-weight: PanelType.medium; }
+                Text { text: "Off: Dawn follows the clock."; color: Look.text-2; font-family: PanelType.family; font-size: PanelType.helper; wrap: word-wrap; }
+            }
+            VerticalLayout {
+                alignment: center;
+                TaraSwitch {
+                    label: "Same colours all day";
+                    on: root.current == 10;
+                    toggled => { root.pick(self.on ? 0 : 10); }
+                }
+            }
+        }
+    }
+}

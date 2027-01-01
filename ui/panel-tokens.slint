@@ -1,0 +1,33 @@
+// Every font, size and weight in the settings panel, its look picker and its switch.
+// A new type scale or a new font is one edit here.
+import { Look } from "widgets.slint";
+
+export global PanelType {
+    out property <string> family: "Geist";
+    out property <length> title: 18px;
+    out property <length> heading: 14px;    // group headings, action-row labels
+    out property <length> control: 13px;    // tabs, segments, buttons
+    out property <length> helper: 12px;     // helper lines, On / Off words
+    out property <length> cell: 11px;       // look names under the swatches
+    out property <int> regular: 400;
+    out property <int> medium: 500;
+    out property <int> strong: 600;
+}
+
+// Colours come straight from Look. The radius needs a rule: cell-radius is only set for
+// fixed looks.
+export global PanelStyle {
+    out property <length> radius: Look.fixed ? min(Look.cell-radius, 12px) : 12px;
+}
+
+// Controls report here when they take the keyboard, so the scrolling body can bring them
+// into view. `tick` changes on every report; the panel watches it.
+export global PanelFocus {
+    out property <length> y;
+    out property <length> h;
+    out property <bool> in-body;   // false for the tabs and footer, which never scroll
+    out property <int> tick;
+    public function took(y: length, h: length, in-body: bool) {
+        self.y = y; self.h = h; self.in-body = in-body; self.tick += 1;
+    }
+}
