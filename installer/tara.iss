@@ -52,10 +52,14 @@ UninstallDisplayName=Tara
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-; Replace a running copy safely via the Windows Restart Manager instead of taskkill:
-; only a process holding THIS install dir's files is asked to close, matched by name,
-; and it is asked to close gracefully, never force-killed. If Tara is still open, Inno
-; shows its normal "close the application" prompt. Covers both install and uninstall.
+; Closing a running Tara: the Restart Manager (CloseApplications) asks tara.exe to close
+; gracefully, but Tara's window lives on the desktop (Progman) layer and HIDES instead of
+; exiting on a close request, so that graceful close times out and setup stops. So we also
+; force-close tara.exe in PrepareToInstall (and on uninstall) — see [Code]. That runs
+; before the Restart Manager acts, so by the time CloseApplications checks, nothing is
+; holding the files. CloseApplications stays on as a harmless backstop for any stray copy.
+; At PrivilegesRequired=lowest the taskkill is non-elevated, so it can only end THIS user's
+; own processes — it never touches another account's Tara.
 CloseApplications=yes
 CloseApplicationsFilter=tara.exe
 RestartApplications=no
@@ -95,16 +99,39 @@ Name: "{autodesktop}\Tara";  Filename: "{app}\tara.exe"; Tasks: desktopicon
 [Run]
 Filename: "{app}\tara.exe"; Description: "Open Tara now"; Flags: nowait postinstall skipifsilent
 
-; No [UninstallRun]/[Code] taskkill: CloseApplications (above) lets the Restart Manager
-; close only the install-dir copy, so we never force-kill unrelated tara.exe processes.
-
 [Code]
+// Force-close any running Tara so its files can be replaced/removed. The Restart Manager
+// (CloseApplications) can't do it on its own because Tara's window lives on the desktop
+// (Progman) layer and hides instead of exiting when asked to close, so its graceful close
+// times out and setup stops. taskkill is non-elevated here (PrivilegesRequired=lowest), so
+// it can only end THIS user's own tara.exe — never another account's.
+procedure KillRunningTara;
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM tara.exe /F', '', SW_HIDE,
+       ewWaitUntilTerminated, ResultCode);
+  // ResultCode 128 just means nothing was running — fine. Let Windows release the handles.
+  Sleep(500);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  // Runs before the Restart Manager acts, so the files are free by the time it checks.
+  KillRunningTara;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  // M-1 backstop: on uninstall, always remove the HKCU Run "Tara" value, whether the
-  // installer or the in-app toggle wrote it. Otherwise a Run entry could point at a
-  // deleted exe. User settings in %APPDATA%\Tara (config.json) are deliberately left
-  // in place so a reinstall keeps the user's layout/groups.
   if CurUninstallStep = usUninstall then
+  begin
+    // Close the running copy first so the uninstaller can delete tara.exe.
+    KillRunningTara;
+    // M-1 backstop: always remove the HKCU Run "Tara" value, whether the installer or the
+    // in-app toggle wrote it. Otherwise a Run entry could point at a deleted exe. User
+    // settings in %APPDATA%\Tara (config.json) are deliberately left in place so a
+    // reinstall keeps the user's layout/groups.
     RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Tara');
+  end;
 end;
