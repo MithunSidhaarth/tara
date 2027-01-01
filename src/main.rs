@@ -39,7 +39,7 @@ struct State {
     apps: Vec<App>,
     cfg: Config,
     scanned: bool,
-    /// "foryou", "all", "fav", "g:<group>", "customize" or "settings"
+    /// "foryou", "all", "fav", "g:<group>", "customize", "settings" or "about"
     tab: String,
     area: (i32, i32, u32, u32),
     opened_at: Instant,
@@ -1157,12 +1157,15 @@ fn refresh(w: &Wins, state: &Shared) {
     let view = match s.tab.as_str() {
         "customize" => 1,
         "settings" if query.is_empty() => 2,
+        "about" if query.is_empty() => 3,
         _ => 0,
     };
     let (title, sub, empty, list): (String, String, &str, Vec<usize>) = if view == 1 {
         ("CUSTOMIZE".into(), String::new(), "", Vec::new())
     } else if view == 2 {
         ("SETTINGS".into(), String::new(), "", Vec::new())
+    } else if view == 3 {
+        ("ABOUT TARA".into(), String::new(), "", Vec::new())
     } else if !query.is_empty() {
         let items: Vec<search::Searchable> = everything
             .iter()
@@ -1595,6 +1598,7 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
         save_and_refresh(&w, st);
         show_widgets(&w, st);
     });
+    w.overlay.set_version(env!("CARGO_PKG_VERSION").into());
     w.overlay.set_startup(platform::starts_with_windows());
     on!(on_toggle_startup, |w, _st| {
         platform::set_starts_with_windows(!platform::starts_with_windows());

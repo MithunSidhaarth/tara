@@ -14,13 +14,14 @@ Built in Rust with [Slint](https://slint.dev): one small native program, no brow
 - **Calendar** with today marked and month arrows. Click the month name to jump back.
 - **Favorites**: right-click any app and add it.
 - **Most used**: your top 3, 5 or 8, counted from Windows' own records plus launches from Tara.
-- **Screen time**: today's total, the last seven days and your top three apps. Tara counts it
-  itself, pauses when you lock the PC or step away, and keeps it in
-  `%APPDATA%\Tara\screentime.json`. It never leaves the PC.
+- **Screen time** (off by default): today's total, the last seven days and your top three apps.
+  Tara counts only while this widget is on, and not while the PC is locked or you step away. It
+  keeps 60 days in `%APPDATA%\Tara\screentime.json`, which never leaves the PC. Settings has a
+  button to clear it.
 - **Sticky note** (off by default): type into it, it saves itself.
-- **Claude Code usage** (off by default): for [csage](https://github.com/MithunSidhaarth/csage).
-  Tokens today, the last seven days, and each account's 5 hour and weekly limits. Click another
-  account to switch to it. Tara only runs csage while this widget is on.
+- **Claude Code usage** (off by default): each account's 5 hour and weekly limits, as
+  [csage](https://github.com/MithunSidhaarth/csage) last saved them on this PC. Tara reads that
+  one file. It never runs csage, never switches accounts and never shows an email address.
 - **Prompt bar**: click it for the app drawer.
 
 Drag a widget by any empty part to move it. Drag its bottom-right corner to resize it.
@@ -48,7 +49,10 @@ Open the drawer and pick **Settings**:
 - the name in the prompt (`kc@os ~ %`)
 - motion: Fluid, Calm or Off
 
-Everything is saved to `%APPDATA%\Tara\config.json`.
+Everything is saved to `%APPDATA%\Tara\config.json`. Coming from Tara 0.1, your favorites, hidden
+apps, groups and look carry over, and the old file stays beside it as `config.before-0.2.json`.
+A file Tara can't read is kept as `config.bad.json`. Set `TARA_CONFIG_DIR` to use another folder,
+for example to try a build without touching your own settings.
 
 ## Keys
 
@@ -62,9 +66,13 @@ Everything is saved to `%APPDATA%\Tara\config.json`.
 
 ## Install
 
-Download **TaraSetup** from the latest run under the repo's Actions tab, unzip it and run
-`TaraSetup.exe`. No admin rights needed. It adds Tara to the Start menu and can start it with
-Windows. Uninstall it from Settings > Apps like anything else.
+Get `TaraSetup.exe` from the [releases page](https://github.com/MithunSidhaarth/tara/releases) and
+run it. No admin rights needed. It isn't signed yet, so Windows may warn you: check the file
+against `SHA256SUMS.txt`, then choose More info > Run anyway.
+
+Tara starts with Windows only if you tick that in the installer or switch it on in Settings.
+Uninstall it from Windows Settings > Apps. Your settings stay, and the uninstaller asks whether to
+delete your screen time.
 
 ## Build and run
 
@@ -92,11 +100,16 @@ The installer script is `installer/tara.iss` (Inno Setup 6).
 | `src/layout.rs` | Widget placement without overlaps |
 | `src/icons.rs` | Icon trimming, rounding and colors |
 | `src/screentime.rs` | Screen time counting |
-| `src/csage.rs` | Reading usage from csage, and switching accounts through it |
+| `src/csage.rs` | Reading the limits csage saved |
+| `src/config.rs`, `src/storage.rs` | Settings, and carrying older ones over |
 | `src/platform/windows.rs` | App list, icons, launching, desktop windows, hotkey |
 | `src/platform/other.rs` | Demo apps so the UI also runs on Linux/macOS for development |
 | `src/categorize.rs` | Group rules |
 | `src/search.rs` | Search ranking |
 
-Fonts are Anton, Host Grotesk and JetBrains Mono, each under the SIL Open Font License
-(see `ui/fonts/`).
+## Licence
+
+Tara's own code is under the [MIT licence](LICENSE). It is built with [Slint](https://slint.dev),
+used under the Slint Royalty-free License 2.0. The fonts are Anton, Host Grotesk and JetBrains
+Mono, each under the SIL Open Font License (see `ui/fonts/`). Everything else Tara uses is listed
+in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

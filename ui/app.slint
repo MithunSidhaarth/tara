@@ -7,6 +7,7 @@ import "fonts/HostGrotesk-500.ttf";
 import "fonts/HostGrotesk-600.ttf";
 import "fonts/JetBrainsMono-400.ttf";
 import "fonts/JetBrainsMono-500.ttf";
+import { AboutSlint } from "std-widgets.slint";
 
 export struct AppItem {
     name: string,
@@ -791,6 +792,13 @@ component LookPicker inherits VerticalLayout {
     }
 }
 
+component Para inherits Text {
+    color: T.ink;
+    font-family: T.ui;
+    font-size: 13px;
+    wrap: word-wrap;
+}
+
 component ToggleRow inherits Rectangle {
     in property <string> text;
     in property <bool> on;
@@ -1187,7 +1195,7 @@ export component AppWindow inherits Window {
     in property <[UsedRow]> used-rows;
     in property <[Tab]> tabs;
     in property <string> tab-key;
-    in property <int> view; // 0 apps, 1 customize, 2 settings
+    in property <int> view; // 0 apps, 1 customize, 2 settings, 3 about
     in property <int> tab-serial;
     in property <string> drawer-title;
     in property <string> drawer-sub;
@@ -1301,6 +1309,7 @@ export component AppWindow inherits Window {
     callback reset-widgets();
     callback clear-screen-time();
     in property <bool> startup;
+    in property <string> version;
     callback toggle-startup();
     callback prefs-changed();
     callback cal-shift(int);
@@ -2328,7 +2337,7 @@ export component AppWindow inherits Window {
                     x: 10px;
                     y: 74px;
                     width: root.side - 20px;
-                    height: root.dh - 74px - 34px - 92px;
+                    height: root.dh - 74px - 34px - 131px;
                     content-height: root.tabs.length * 39px;
                     for t[i] in root.tabs: TabRow {
                         x: 0;
@@ -2342,14 +2351,14 @@ export component AppWindow inherits Window {
                 }
                 Rectangle {
                     x: 18px;
-                    y: root.dh - 34px - 90px;
+                    y: root.dh - 34px - 129px;
                     width: root.side - 36px;
                     height: 1px;
                     background: T.line;
                 }
                 TabRow {
                     x: 10px;
-                    y: root.dh - 34px - 82px;
+                    y: root.dh - 34px - 121px;
                     width: root.side - 20px;
                     text: "Customize";
                     active: root.view == 1;
@@ -2357,11 +2366,19 @@ export component AppWindow inherits Window {
                 }
                 TabRow {
                     x: 10px;
-                    y: root.dh - 34px - 43px;
+                    y: root.dh - 34px - 82px;
                     width: root.side - 20px;
                     text: "Settings";
                     active: root.view == 2;
                     clicked => { root.select-tab("settings"); }
+                }
+                TabRow {
+                    x: 10px;
+                    y: root.dh - 34px - 43px;
+                    width: root.side - 20px;
+                    text: "About";
+                    active: root.view == 3;
+                    clicked => { root.select-tab("about"); }
                 }
                 Rectangle {
                     x: root.side;
@@ -2626,6 +2643,41 @@ export component AppWindow inherits Window {
                                 kind: r.app.hidden ? "eye-off" : "eye";
                                 clicked => { root.toggle-hidden(r.app.id); }
                             }
+                        }
+                    }
+                }
+
+                // ---- about ----
+                if root.view == 3: about-area := Rectangle {
+                    x: root.side + 1px;
+                    y: 135px;
+                    width: root.dw - root.side - 2px;
+                    height: root.dh - 135px - 35px;
+                    clip: true;
+                    Flickable {
+                        content-height: about-col.preferred-height + 28px;
+                        about-col := VerticalLayout {
+                            x: 24px;
+                            y: 0;
+                            width: min(460px, about-area.width - 48px);
+                            height: self.preferred-height;
+                            spacing: 9px;
+                            alignment: start;
+                            Para { text: "Version " + root.version + ". Glass widgets and an app drawer for your Windows desktop."; }
+                            Section { text: "// what tara reads"; }
+                            Para { text: "Your apps, from the Start menu, and how often you open them, from Windows' own records."; }
+                            Para { text: "With Screen time on: which app is in front, and whether you are at the PC. With it off, Tara looks at neither."; }
+                            Para { text: "With Claude Code usage on: the limits csage saved on this PC. Accounts show as a number. Tara never uses your email address, runs csage or switches accounts."; }
+                            Section { text: "// what tara saves"; }
+                            Para { text: "Your settings, in %APPDATA%\\Tara: your look, widget places, favorites, hidden apps, groups, sticky note, prompt name, and how often and when you last opened each app."; }
+                            Para { text: "Screen time, in the same folder, if you switch it on: app names and time for each of the last 60 days. Settings has a button to clear it."; }
+                            Para { text: "A startup entry for your Windows account, if you switch on Start with Windows."; }
+                            Section { text: "// what tara sends"; }
+                            Para { text: "Nothing. Tara has no networking code. The Slint link below opens in your browser."; }
+                            Section { text: "// licences"; }
+                            Para { text: "Tara is released under the MIT licence. It is built with Slint, used under the Slint Royalty-free License 2.0. The fonts are Anton, Host Grotesk and JetBrains Mono, under the SIL Open Font License 1.1."; }
+                            Para { text: "The installer puts every licence text in Tara's licenses folder."; }
+                            AboutSlint { }
                         }
                     }
                 }
