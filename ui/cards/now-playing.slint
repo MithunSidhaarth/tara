@@ -132,14 +132,14 @@ export component NowPlayingCard inherits Rectangle {
         Cap { x: 142px; y: 91px; width: 208px; text: np.album; }
         Control {
             x: 142px;
-            y: 114px;
+            y: 122px;
             label: "Previous";
             icon: "M 11 2 L 4 7 L 11 12 Z M 2 2 L 3.6 2 L 3.6 12 L 2 12 Z";
             clicked => { root.control(-1); }
         }
         Control {
             x: 186px;
-            y: 114px;
+            y: 122px;
             main: true;
             label: np.playing ? "Pause" : "Play";
             icon: np.playing ? "M 3 2 L 6 2 L 6 12 L 3 12 Z M 8 2 L 11 2 L 11 12 L 8 12 Z" : "M 3.5 1.5 L 12 7 L 3.5 12.5 Z";
@@ -147,7 +147,7 @@ export component NowPlayingCard inherits Rectangle {
         }
         Control {
             x: 238px;
-            y: 114px;
+            y: 122px;
             label: "Next";
             icon: "M 3 2 L 10 7 L 3 12 Z M 10.4 2 L 12 2 L 12 12 L 10.4 12 Z";
             clicked => { root.control(1); }
