@@ -711,6 +711,10 @@ fn look_info(l: &look::Look) -> LookInfo {
         g2: hex(l.g2),
         g3: hex(l.g3),
         rim: hex(l.rim.0).with_alpha(l.rim.1),
+        accent: hex(l.accent),
+        glass: l.glass,
+        corners: l.corners,
+        glow: l.glow,
     }
 }
 
@@ -731,6 +735,8 @@ fn apply_prefs(ui: &AppWindow, cfg: &Config) {
     t.set_base_panel(hex(base.panel));
     t.set_base_menu(hex(base.menu));
     t.set_base_sel(hex(base.sel));
+    t.set_own_tint(lk.tint.is_some());
+    t.set_look_tint(hex(lk.tint.unwrap_or(lk.accent)));
     t.set_ink(hex(lk.text));
     t.set_muted(hex(lk.text).with_alpha(lk.muted as f32 / 255.0));
     t.set_dim(hex(lk.text).with_alpha(lk.dim as f32 / 255.0));

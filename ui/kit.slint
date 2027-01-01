@@ -37,6 +37,8 @@ export struct LookInfo {
     sky1: color, sky2: color, sky3: color, sky-mid: float, // its wallpaper, top to bottom
     g1: color, g2: color, g3: color, // its glass
     rim: color,
+    // what picking it sets, to tell when the user has changed something
+    accent: color, glass: float, corners: float, glow: bool,
 }
 
 export global T {
@@ -45,13 +47,15 @@ export global T {
 
     // The look, set from src/look.rs. The defaults are Ember, the December design.
     in property <bool> light: false;            // Paper: dark text on light glass
-    in property <color> base-body1: #1a1012;    // what the glass is made of, before the accent
+    in property <color> base-body1: #1a1012;    // what the glass is made of, before the tint
     in property <color> base-body2: #0a0506;
     in property <color> base-body3: #030102;
     in property <color> base-card: #070506;
     in property <color> base-panel: #070304;
     in property <color> base-menu: #070304;
     in property <color> base-sel: #0b0405;
+    in property <bool> own-tint: false;         // the glass has its own hue (Harbor: blue glass, gold accent)
+    in property <color> look-tint: #ff3524;
     in property <color> ink: #f3e9e0;
     in property <color> muted: #f3e9e0c4;
     in property <color> dim: #f3e9e0a8;
@@ -94,18 +98,20 @@ export global T {
     out property <brush> warn-bar: light ? @linear-gradient(90deg, #a85a00 0%, #8a4b00 100%) : @linear-gradient(90deg, #ff9d2e 0%, #ffd166 100%);
     // space around each widget, inside its window, for the shadow and glow
     out property <length> pad: 16px;
+    // what the glass is mixed from; without its own it follows the accent, also a custom one
+    out property <color> tint: own-tint ? look-tint : accent;
     out property <brush> body: @linear-gradient(168deg,
-        accent.mix(base-body1, 0.13).with-alpha(glass) 0%,
-        accent.mix(base-body2, 0.055).with-alpha(glass) 42%,
-        accent.mix(base-body3, 0.03).with-alpha(min(1, glass + 0.04)) 100%);
+        tint.mix(base-body1, 0.13).with-alpha(glass) 0%,
+        tint.mix(base-body2, 0.055).with-alpha(glass) 42%,
+        tint.mix(base-body3, 0.03).with-alpha(min(1, glass + 0.04)) 100%);
     // on light glass the brighter top half would wash out
     out property <brush> metal: @linear-gradient(180deg, (light ? accent : accent.brighter(0.38)) 0%, accent 48%, accent.darker(0.38) 100%);
     out property <color> on-accent: accent == look-accent ? look-on-accent
         : accent.red * 0.299 + accent.green * 0.587 + accent.blue * 0.114 > 70 ? #0a0405 : #ffffff;
-    out property <color> card: accent.mix(base-card, 0.045).with-alpha(glass);
-    out property <color> panel: accent.mix(base-panel, 0.03).with-alpha(0.95);
-    out property <color> menu: accent.mix(base-menu, 0.04).with-alpha(0.975);
-    out property <color> sel: accent.mix(base-sel, 0.22).with-alpha(0.88);
+    out property <color> card: tint.mix(base-card, 0.045).with-alpha(glass);
+    out property <color> panel: tint.mix(base-panel, 0.03).with-alpha(0.95);
+    out property <color> menu: tint.mix(base-menu, 0.04).with-alpha(0.975);
+    out property <color> sel: tint.mix(base-sel, 0.22).with-alpha(0.88);
     out property <color> hover: lit(13 / 255);
     out property <color> well: lit(10 / 255);
     out property <color> line: accent.with-alpha(0.2);
@@ -131,17 +137,21 @@ export component Tile inherits Rectangle {
     in property <AppItem> app;
     in property <length> size: 56px;
     in property <bool> lit: false;
+    in property <bool> selected: false;
     property <bool> plate: !app.full && T.icon-style != 2;
+    // the white tile of a light look; the dark one is too heavy there
+    property <color> white: lit && !selected ? #ffffff : #fffdf8eb;
     width: size;
     height: size;
     border-radius: size * 0.24;
     background: !plate ? transparent
+        : T.light ? (selected ? T.accent.mix(#fffdf8, 0.16) : white)
         : T.icon-style == 1 ? @linear-gradient(160deg, T.accent.mix(#1a0b0c, 0.2).with-alpha(0.97) 0%, T.accent.mix(#060203, 0.025).with-alpha(0.98) 100%)
         : @linear-gradient(155deg, app.tint.with-alpha(0.72) 0%, T.accent.mix(#171112, 0.07).with-alpha(0.96) 56%, #080405fa 100%);
-    drop-shadow-blur: plate || app.full ? size * 0.14 : 0px;
-    drop-shadow-offset-y: size * 0.07;
-    drop-shadow-color: plate || app.full ? #000000a6 : transparent;
-    if root.plate: Rectangle {
+    drop-shadow-blur: !plate && !app.full ? 0px : T.light ? 3px : size * 0.14;
+    drop-shadow-offset-y: T.light ? 1px : size * 0.07;
+    drop-shadow-color: !plate && !app.full ? transparent : T.light ? #3c28121f : #000000a6;
+    if root.plate && !T.light: Rectangle {
         y: 0;
         height: root.size * 0.52;
         border-radius: root.size * 0.24;
@@ -171,6 +181,7 @@ export component Tile inherits Rectangle {
         border-radius: root.size * 0.24;
         border-width: root.lit || root.plate || T.icon-style == 1 ? 1.2px : 0px;
         border-color: root.lit ? T.accent.with-alpha(0.95)
+            : T.light && T.icon-style != 1 ? #46321a24
             : T.icon-style == 1 ? @linear-gradient(150deg, T.accent.brighter(0.4) 0%, T.accent.with-alpha(0.35) 45%, T.accent.with-alpha(0.75) 100%)
             : @linear-gradient(150deg, #ffffff66 0%, #ffffff12 42%, #ffffff30 100%);
     }
@@ -197,6 +208,7 @@ export component AppCell inherits Rectangle {
         app: root.app;
         size: root.icon;
         lit: ta.has-hover || root.selected;
+        selected: root.selected;
         x: (root.width - root.icon) / 2;
         y: 9px + root.lift;
     }
@@ -540,72 +552,168 @@ export component TabRow inherits Rectangle {
     }
 }
 
-export component Seg inherits Rectangle {
-    in property <[string]> options;
-    in property <int> value;
-    callback picked(int);
-    height: 40px;
-    border-radius: 11px;
-    background: T.well;
-    border-width: 1px;
-    border-color: T.line;
-    for o[i] in root.options: Rectangle {
-        x: 3px + i * (root.width - 6px) / root.options.length;
-        y: 3px;
-        width: (root.width - 6px) / root.options.length;
-        height: root.height - 6px;
-        border-radius: 9px;
-        background: i == root.value ? T.accent : ta.has-hover ? T.hover : transparent;
-        animate background { duration: T.quick; }
-        Text {
-            text: o;
-            color: i == root.value ? T.on-accent : T.ink;
-            font-family: T.mono;
-            font-size: 12px;
-            font-weight: 500;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        ta := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.picked(i); }
-        }
+// Tells the page being scrolled where the control with the keyboard is, so it can bring it into view.
+export global Reveal {
+    out property <length> top;
+    out property <length> tall;
+    out property <int> count;
+    public function at(y: length, h: length) {
+        top = y;
+        tall = h;
+        count += 1;
     }
 }
 
+// Every control gets one: a ring around it while it has the keyboard.
+export component Ring inherits Rectangle {
+    in property <bool> on;
+    in property <length> round: 10px;
+    in property <length> gap: 2px;
+    if root.on: Rectangle {
+        x: -root.gap - 2px;
+        y: -root.gap - 2px;
+        width: root.width + 2 * root.gap + 4px;
+        height: root.height + 2 * root.gap + 4px;
+        border-radius: root.round + root.gap + 2px;
+        border-width: 2px;
+        border-color: T.accent;
+    }
+}
+
+// Pick one of a few. Tab reaches it, arrow keys change it.
+export component Seg inherits Rectangle {
+    in property <string> label;
+    in property <[string]> options;
+    in property <int> value;
+    callback picked(int);
+    function go(i: int) {
+        if (i >= 0 && i < root.options.length && i != root.value) {
+            root.picked(i);
+        }
+    }
+    width: cells.preferred-width;
+    height: 34px;
+    border-radius: 10px;
+    accessible-role: radio-group;
+    accessible-label: root.label;
+    accessible-delegate-focus: root.value;
+    fs := FocusScope {
+        // a click must not take the keyboard away from the search box
+        focus-on-click: false;
+        focus-gained => { Reveal.at(self.absolute-position.y, self.height); }
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow || e.text == Key.DownArrow) { root.go(root.value + 1); return accept; }
+            if (e.text == Key.LeftArrow || e.text == Key.UpArrow) { root.go(root.value - 1); return accept; }
+            if (e.text == Key.Home) { root.go(0); return accept; }
+            if (e.text == Key.End) { root.go(root.options.length - 1); return accept; }
+            reject
+        }
+        cells := HorizontalLayout {
+            for o[i] in root.options: Rectangle {
+                property <length> l: i == 0 ? 10px : 0px;
+                property <length> r: i == root.options.length - 1 ? 10px : 0px;
+                min-width: 58px;
+                border-top-left-radius: l;
+                border-bottom-left-radius: l;
+                border-top-right-radius: r;
+                border-bottom-right-radius: r;
+                background: i == root.value ? T.metal : ta.has-hover ? T.hover : transparent;
+                accessible-role: radio-button;
+                accessible-label: o;
+                accessible-checkable: true;
+                accessible-checked: i == root.value;
+                accessible-action-default => { root.go(i); }
+                HorizontalLayout {
+                    padding-left: 13px;
+                    padding-right: 13px;
+                    Text {
+                        text: o;
+                        color: i == root.value ? T.on-accent : T.muted;
+                        font-family: T.mono;
+                        font-size: 12px;
+                        font-weight: i == root.value ? 500 : 400;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                if i > 0: Rectangle {
+                    x: 0;
+                    width: 1px;
+                    background: T.ink.with-alpha(0.12);
+                }
+                ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.go(i); }
+                }
+            }
+        }
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: T.ink.with-alpha(0.16);
+    }
+    Ring { on: fs.has-focus; round: 10px; }
+}
+
+// A switch. Space or Enter flips it.
 export component Toggle inherits Rectangle {
+    in property <string> label;
+    in property <string> note;
     in property <bool> on;
     callback flip();
-    width: 42px;
-    height: 24px;
-    border-radius: 12px;
-    background: on ? T.accent : T.lit(26 / 255);
-    animate background { duration: T.quick; }
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    background: on ? T.metal : T.ink.with-alpha(0.16);
+    border-width: on ? 0px : 1px;
+    border-color: T.ink.with-alpha(0.4);
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-description: root.note;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.flip(); }
     Rectangle {
         x: root.on ? 21px : 3px;
         y: 3px;
-        width: 18px;
-        height: 18px;
-        border-radius: 9px;
-        background: root.on ? T.on-accent : T.ink;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.on ? T.on-accent : T.dim;
         animate x { duration: T.quick; easing: ease-out; }
+    }
+    fs := FocusScope {
+        focus-on-click: false;
+        focus-gained => { Reveal.at(self.absolute-position.y, self.height); }
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.flip(); return accept; }
+            reject
+        }
     }
     TouchArea {
         mouse-cursor: pointer;
         clicked => { root.flip(); }
     }
+    Ring { on: fs.has-focus; round: 11px; }
 }
 
 export component Btn inherits Rectangle {
     in property <string> text;
     callback clicked();
+    forward-focus: fs;
+    min-width: t.preferred-width + 32px;
+    preferred-width: self.min-width;
     height: 38px;
     border-radius: 10px;
     border-width: 1px;
     border-color: ta.has-hover ? T.accent.with-alpha(0.7) : T.line;
     background: ta.has-hover ? T.accent.with-alpha(0.14) : T.well;
     animate background, border-color { duration: T.quick; }
-    Text {
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    t := Text {
         text: root.text;
         color: T.ink;
         font-family: T.mono;
@@ -613,19 +721,42 @@ export component Btn inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
+    fs := FocusScope {
+        focus-on-click: false;
+        focus-gained => { Reveal.at(self.absolute-position.y, self.height); }
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
+            reject
+        }
+    }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+    Ring { on: fs.has-focus; round: 10px; }
 }
 
+// 0 to 1. Arrow keys move it by `step`, Home and End go to the ends.
 export component Slider inherits Rectangle {
+    in property <string> label;
+    in property <string> value-text; // what a screen reader says, like "86 percent"
     in property <float> value;
-    in property <brush> track: T.lit(20 / 255);
+    in property <float> step: 0.05;
+    in property <brush> track: T.ink.with-alpha(0.12);
     in property <bool> fill: true;
     callback moved-to(float);
     callback released();
+    width: 220px;
     height: 28px;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.value-text;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 1;
+    accessible-value-step: root.step;
+    accessible-action-increment => { root.by(root.step); root.released(); }
+    accessible-action-decrement => { root.by(-root.step); root.released(); }
+    function by(d: float) { root.moved-to(clamp(root.value + d, 0, 1)); }
     Rectangle {
         x: 0;
         y: 11px;
@@ -635,45 +766,65 @@ export component Slider inherits Rectangle {
         background: root.track;
         if root.fill: Rectangle {
             x: 0;
-            width: parent.width * clamp(root.value, 0, 1);
+            width: knob.x + 9px;
             border-radius: 3px;
             background: T.accent;
         }
     }
-    Rectangle {
-        x: (root.width - 22px) * clamp(root.value, 0, 1);
-        y: 3px;
-        width: 22px;
-        height: 22px;
-        border-radius: 11px;
+    knob := Rectangle {
+        x: (root.width - 18px) * clamp(root.value, 0, 1);
+        y: 5px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
         background: T.ink;
-        border-width: 4px;
-        border-color: T.accent;
+    }
+    fs := FocusScope {
+        focus-on-click: false;
+        focus-gained => { Reveal.at(self.absolute-position.y, self.height); }
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow || e.text == Key.UpArrow) { root.by(root.step); return accept; }
+            if (e.text == Key.LeftArrow || e.text == Key.DownArrow) { root.by(-root.step); return accept; }
+            if (e.text == Key.Home) { root.moved-to(0); return accept; }
+            if (e.text == Key.End) { root.moved-to(1); return accept; }
+            reject
+        }
+        // saved once, when the key comes up
+        key-released(e) => {
+            if (e.text == Key.RightArrow || e.text == Key.UpArrow || e.text == Key.LeftArrow
+                || e.text == Key.DownArrow || e.text == Key.Home || e.text == Key.End) {
+                root.released();
+                return accept;
+            }
+            reject
+        }
     }
     ta := TouchArea {
         mouse-cursor: pointer;
         moved => {
             if (self.pressed) {
-                root.moved-to(clamp((self.mouse-x - 11px) / (root.width - 22px), 0, 1));
+                root.moved-to(clamp((self.mouse-x - 9px) / (root.width - 18px), 0, 1));
             }
         }
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down) {
-                root.moved-to(clamp((self.mouse-x - 11px) / (root.width - 22px), 0, 1));
+                root.moved-to(clamp((self.mouse-x - 9px) / (root.width - 18px), 0, 1));
             }
             if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
                 root.released();
             }
         }
     }
+    Ring { on: fs.has-focus; round: 14px; }
 }
 
 export component Section inherits Rectangle {
     in property <string> text;
-    height: 40px;
+    in property <length> gap: 16px; // space above it
+    height: root.gap + 24px;
     Text {
         x: 0;
-        y: 16px;
+        y: root.gap;
         text: root.text;
         color: T.accent-text;
         font-family: T.mono;
@@ -695,121 +846,181 @@ export component Label inherits Rectangle {
     }
 }
 
+export component Para inherits Text {
+    color: T.ink;
+    font-family: T.ui;
+    font-size: 13px;
+    wrap: word-wrap;
+}
+
 // The ten looks, two rows of five. Tab reaches it, arrow keys move and select.
-export component LookPicker inherits VerticalLayout {
+export component LookPicker inherits Rectangle {
     in property <[LookInfo]> looks;
     in property <int> current;
     callback picked(int);
-    property <int> columns: 5;
-    spacing: 9px;
+    property <length> cell: (root.width - 32px) / 5;
+    function go(i: int) {
+        if (i >= 0 && i < root.looks.length && i != root.current) {
+            root.picked(i);
+        }
+    }
+    height: 2 * 82px + 10px;
+    forward-focus: fs;
+    accessible-role: radio-group;
+    accessible-label: "Look";
+    accessible-delegate-focus: root.current;
     fs := FocusScope {
         // a click must not take the keyboard away from the search box
         focus-on-click: false;
-        height: 2 * 82px + 6px;
-        accessible-role: radio-group;
-        accessible-label: "Look";
+        focus-gained => { Reveal.at(self.absolute-position.y, self.height); }
         key-pressed(e) => {
-            if (e.text == Key.RightArrow) { root.picked(mod(root.current + 1, 10)); return accept; }
-            if (e.text == Key.LeftArrow) { root.picked(mod(root.current + 9, 10)); return accept; }
-            if (e.text == Key.DownArrow || e.text == Key.UpArrow) { root.picked(mod(root.current + 5, 10)); return accept; }
+            if (e.text == Key.RightArrow) { root.go(mod(root.current + 1, root.looks.length)); return accept; }
+            if (e.text == Key.LeftArrow) { root.go(mod(root.current + root.looks.length - 1, root.looks.length)); return accept; }
+            if (e.text == Key.DownArrow) { root.go(root.current + 5); return accept; }
+            if (e.text == Key.UpArrow) { root.go(root.current - 5); return accept; }
+            if (e.text == Key.Home) { root.go(0); return accept; }
+            if (e.text == Key.End) { root.go(root.looks.length - 1); return accept; }
             reject
         }
-        for l[i] in root.looks: Rectangle {
+        for l[i] in root.looks: tile := Rectangle {
             property <bool> on: i == root.current;
-            width: (root.width - 24px) / root.columns;
+            x: mod(i, 5) * (root.cell + 8px);
+            y: floor(i / 5) * 92px;
+            width: root.cell;
             height: 82px;
-            x: mod(i, root.columns) * (self.width + 6px);
-            y: floor(i / root.columns) * 88px;
-            border-radius: 12px;
-            background: on ? T.deep(56 / 255) : look-ta.has-hover ? T.hover : transparent;
-            border-width: on ? 2px : 0px;
-            border-color: T.accent-text;
-            // a drawing of the look: its glass on its wallpaper
-            Rectangle {
-                x: 5px;
-                y: 5px;
-                width: parent.width - 10px;
-                height: 38px;
-                border-radius: 8px;
+            accessible-role: radio-button;
+            accessible-label: l.name;
+            accessible-checkable: true;
+            accessible-checked: self.on;
+            accessible-action-default => { root.go(i); }
+            // a drawing of the look: its glass and accent on its wallpaper
+            swatch := Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: 0;
+                width: min(88px, parent.width - 4px);
+                height: 58px;
+                border-radius: 12px;
                 background: @linear-gradient(180deg, l.sky1 0%, l.sky2 l.sky-mid * 100%, l.sky3 100%);
                 border-width: 1px;
-                border-color: T.lit(46 / 255);
+                border-color: T.ink.with-alpha(look-ta.has-hover ? 0.4 : 0.14);
                 Rectangle {
-                    x: 6px;
-                    y: 6px;
-                    width: parent.width - 22px;
-                    height: parent.height - 12px;
+                    x: 8px;
+                    y: 8px;
+                    width: 34px;
+                    height: 20px;
                     border-radius: 6px;
                     background: @linear-gradient(160deg, l.g1 0%, l.g2 55%, l.g3 100%);
                     border-width: 1px;
                     border-color: l.rim;
                 }
+                Rectangle {
+                    x: parent.width - 18px;
+                    y: parent.height - 18px;
+                    width: 11px;
+                    height: 11px;
+                    border-radius: 5.5px;
+                    background: l.accent;
+                }
+                if tile.on: Rectangle {
+                    x: parent.width - 22px;
+                    y: 6px;
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 8px;
+                    background: T.ink;
+                    Path {
+                        x: 3px;
+                        y: 3px;
+                        width: 10px;
+                        height: 10px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "M 4 13 L 10 19 L 20 6";
+                        stroke: T.panel;
+                        stroke-width: 1.6px;
+                    }
+                }
+                if tile.on: Rectangle {
+                    x: -4px;
+                    y: -4px;
+                    width: parent.width + 8px;
+                    height: parent.height + 8px;
+                    border-radius: 16px;
+                    border-width: 2px;
+                    border-color: T.ink;
+                }
+                Ring { on: fs.has-focus && tile.on; round: 12px; gap: 5px; }
             }
             Text {
-                x: 2px;
-                y: 47px;
-                width: parent.width - 4px;
-                height: 32px;
+                x: 0;
+                y: 67px;
+                width: parent.width;
                 text: l.name;
-                color: T.ink;
-                font-family: T.ui;
-                font-size: 12px;
-                font-weight: 500;
+                color: tile.on ? T.ink : T.muted;
+                font-family: T.mono;
+                font-size: 11px;
+                font-weight: tile.on ? 500 : 400;
                 horizontal-alignment: center;
-                wrap: word-wrap;
-            }
-            Rectangle {
-                visible: fs.has-focus && parent.on;
-                x: -3px;
-                y: -3px;
-                width: parent.width + 6px;
-                height: parent.height + 6px;
-                border-radius: 15px;
-                border-width: 1.5px;
-                border-color: T.ink;
+                overflow: elide;
             }
             look-ta := TouchArea {
                 mouse-cursor: pointer;
-                clicked => { root.picked(i); }
+                clicked => { root.go(i); }
             }
-            accessible-role: radio-button;
-            accessible-label: l.name;
-            accessible-checkable: true;
-            accessible-checked: on;
-            accessible-action-default => { root.picked(i); }
         }
-    }
-    Text {
-        text: "Now using: " + root.looks[root.current].name + ". " + root.looks[root.current].blurb
-            + (T.accent == T.look-accent ? "" : " With your own accent: pick the look again to undo it.");
-        color: T.muted;
-        font-family: T.ui;
-        font-size: 13px;
-        wrap: word-wrap;
-        accessible-role: text;
-        accessible-label: self.text;
-        accessible-live-region: polite;
     }
 }
 
-export component ToggleRow inherits Rectangle {
+// One setting: its name on the left, its control on the right, a hairline under it.
+export component Row inherits Rectangle {
     in property <string> text;
+    in property <string> note;
+    HorizontalLayout {
+        // keeps a row without a note 44 high
+        Rectangle {
+            width: 0px;
+            min-height: 44px;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            padding-top: 5px;
+            padding-bottom: 5px;
+            spacing: 1px;
+            Text {
+                text: root.text;
+                color: T.ink;
+                font-family: T.mono;
+                font-size: 13px;
+                overflow: elide;
+            }
+            if root.note != "": Text {
+                text: root.note;
+                color: T.muted;
+                font-family: T.mono;
+                font-size: 11.5px;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            padding-left: 14px;
+            alignment: center;
+            @children
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: T.ink.with-alpha(0.07);
+    }
+}
+
+export component ToggleRow inherits Row {
     in property <bool> on;
     callback flip();
-    height: 34px;
-    Text {
-        x: 0;
-        y: 0;
-        height: root.height;
-        vertical-alignment: center;
-        text: root.text;
-        color: T.ink;
-        font-family: T.ui;
-        font-size: 14px;
-    }
     Toggle {
-        x: root.width - 42px;
-        y: 5px;
+        label: root.text;
+        note: root.note;
         on: root.on;
         flip => { root.flip(); }
     }

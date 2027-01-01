@@ -2,19 +2,13 @@
 // Nothing is drawn behind them. The user's own wallpaper stays as it is.
 
 import {
-    AppItem, UsedRow, Tab, GroupRow, AppRow, CalDay, ScreenDay, ScreenApp, CsageLimit, CsageAccount, LookInfo, T, Tile, AppCell, Rim, Card, Head, IconBtn, TabRow, Seg, Btn, Slider, Section, Label, LookPicker, ToggleRow, MenuRow, LimitBar
+    AppItem, UsedRow, Tab, GroupRow, AppRow, CalDay, ScreenDay, ScreenApp, CsageLimit, CsageAccount, LookInfo, T, Tile, AppCell, Rim, Card, Head, IconBtn, TabRow, Btn, Section, Para, MenuRow, LimitBar
 } from "kit.slint";
-import { NowPlaying, NowPlayingCard } from "cards/now-playing.slint";
-import { SunDay, DayArcCard, CityPicker } from "cards/day-arc.slint";
-export { AppItem, UsedRow, Tab, GroupRow, AppRow, CalDay, ScreenDay, ScreenApp, CsageLimit, CsageAccount, LookInfo, NowPlaying, SunDay, T }
+import { Settings } from "settings.slint";
 import { AboutSlint } from "std-widgets.slint";
-
-component Para inherits Text {
-    color: T.ink;
-    font-family: T.ui;
-    font-size: 13px;
-    wrap: word-wrap;
-}
+import { NowPlaying, NowPlayingCard } from "cards/now-playing.slint";
+import { SunDay, DayArcCard } from "cards/day-arc.slint";
+export { AppItem, UsedRow, Tab, GroupRow, AppRow, CalDay, ScreenDay, ScreenApp, CsageLimit, CsageAccount, LookInfo, NowPlaying, SunDay, T }
 
 // A bead of mercury left behind on the glass while the rest drains off.
 component Bead inherits Rectangle {
@@ -1822,281 +1816,40 @@ export component AppWindow inherits Window {
                 }
 
                 // ---- settings ----
-                if root.view == 2: set-area := Rectangle {
+                if root.view == 2: Settings {
                     x: root.side + 1px;
                     y: 135px;
                     width: root.dw - root.side - 2px;
                     height: root.dh - 135px - 35px;
-                    clip: true;
-                    Flickable {
-                        content-height: col.preferred-height + 28px;
-                        col := VerticalLayout {
-                            x: 24px;
-                            y: 0;
-                            width: min(460px, set-area.width - 48px);
-                            height: self.preferred-height;
-                            spacing: 9px;
-                            alignment: start;
-
-                            Label { text: "look"; }
-                            LookPicker {
-                                looks: root.looks;
-                                current: root.look-index;
-                                picked(i) => { root.set-look(i); }
-                            }
-                            Label { text: "accent"; }
-                            swatches := Rectangle {
-                                height: 34px;
-                                for c[i] in [#ff3524, #ff7a1a, #ffc21a, #29e07a, #22d3ee, #4d8dff, #a06bff, #ff4fa3, #f3e9e0]: Rectangle {
-                                    x: i * (swatches.width - 30px) / 8;
-                                    y: 2px;
-                                    width: 30px;
-                                    height: 30px;
-                                    border-radius: 15px;
-                                    border-width: 2px;
-                                    border-color: T.accent == c ? T.ink : transparent;
-                                    Rectangle {
-                                        x: 5px;
-                                        y: 5px;
-                                        width: 20px;
-                                        height: 20px;
-                                        border-radius: 10px;
-                                        background: c;
-                                    }
-                                    TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => {
-                                            T.accent = c;
-                                            root.prefs-changed();
-                                        }
-                                    }
-                                }
-                            }
-                            Label { text: "or any color you like"; }
-                            Slider {
-                                value: T.accent.to-hsv().hue / 360;
-                                fill: false;
-                                track: @linear-gradient(90deg, #ff2424 0%, #ffff24 17%, #24ff24 33%, #24ffff 50%, #2424ff 67%, #ff24ff 83%, #ff2424 100%);
-                                moved-to(v) => { T.accent = hsv(min(v, 0.999) * 360, 0.86, 1); root.prefs-live(); }
-                                released => { root.prefs-changed(); }
-                            }
-                            Label { text: "glass   " + round(T.glass * 100) + "%"; }
-                            Slider {
-                                value: (T.glass - 0.3) / 0.7;
-                                moved-to(v) => { T.glass = 0.3 + v * 0.7; root.prefs-live(); }
-                                released => { root.prefs-changed(); }
-                            }
-                            Label { text: "corners   " + T.corners; }
-                            Slider {
-                                value: T.corners / 32;
-                                moved-to(v) => { T.corners = round(v * 32); root.prefs-live(); }
-                                released => { root.prefs-changed(); }
-                            }
-                            ToggleRow {
-                                text: "Glow";
-                                on: T.glow;
-                                flip => {
-                                    T.glow = !T.glow;
-                                    root.prefs-changed();
-                                }
-                            }
-                            Label { text: "icons"; }
-                            Seg {
-                                options: ["Glass", "Neon", "Bare"];
-                                value: T.icon-style;
-                                picked(i) => { root.set-icons(i); }
-                            }
-
-                            Section { text: "// widgets"; }
-                            Label { text: "drag one to move it. drag its bottom-right corner to resize it."; }
-                            ToggleRow {
-                                text: "Clock";
-                                on: root.show-clock;
-                                flip => { root.toggle-widget("clock"); }
-                            }
-                            ToggleRow {
-                                text: "Calendar";
-                                on: root.show-cal;
-                                flip => { root.toggle-widget("cal"); }
-                            }
-                            ToggleRow {
-                                text: "Screen time";
-                                on: root.show-screen;
-                                flip => { root.toggle-widget("screen"); }
-                            }
-                            Label { text: "while on, keeps app names and minutes here for 60 days."; }
-                            Btn {
-                                property <bool> asked;
-                                text: self.asked ? "press again to delete all screen time" : "clear screen time";
-                                clicked => {
-                                    if (self.asked) { root.clear-screen-time(); }
-                                    self.asked = !self.asked;
-                                }
-                            }
-                            ToggleRow {
-                                text: "Favorites";
-                                on: root.show-favs;
-                                flip => { root.toggle-widget("favs"); }
-                            }
-                            ToggleRow {
-                                text: "Most used";
-                                on: root.show-used;
-                                flip => { root.toggle-widget("used"); }
-                            }
-                            ToggleRow {
-                                text: "Now playing";
-                                on: root.show-now;
-                                flip => { root.toggle-widget("now"); }
-                            }
-                            ToggleRow {
-                                text: "Day arc";
-                                on: root.show-arc;
-                                flip => { root.toggle-widget("arc"); }
-                            }
-                            if root.show-arc: CityPicker {
-                                cities: root.cities;
-                                index: root.city-index;
-                                picked(i) => { root.set-city(i); }
-                            }
-                            ToggleRow {
-                                text: "Sticky note";
-                                on: root.show-note;
-                                flip => { root.toggle-widget("note"); }
-                            }
-                            ToggleRow {
-                                text: "Claude Code usage (csage)";
-                                on: root.show-csage;
-                                flip => { root.toggle-widget("csage"); }
-                            }
-                            ToggleRow {
-                                text: "Lock positions and sizes";
-                                on: T.locked;
-                                flip => {
-                                    T.locked = !T.locked;
-                                    root.prefs-changed();
-                                }
-                            }
-                            Btn {
-                                text: "put widgets back how they started";
-                                clicked => { root.reset-widgets(); }
-                            }
-
-                            Section { text: "// clock"; }
-                            Seg {
-                                options: ["Neon", "Terminal", "Clean"];
-                                value: T.clock-style;
-                                picked(i) => {
-                                    T.clock-style = i;
-                                    root.prefs-changed();
-                                }
-                            }
-                            Seg {
-                                options: ["24 hour", "12 hour"];
-                                value: T.clock-12h ? 1 : 0;
-                                picked(i) => {
-                                    T.clock-12h = i == 1;
-                                    root.prefs-changed();
-                                }
-                            }
-                            ToggleRow {
-                                text: "Show seconds";
-                                on: T.clock-seconds;
-                                flip => {
-                                    T.clock-seconds = !T.clock-seconds;
-                                    root.prefs-changed();
-                                }
-                            }
-
-                            Section { text: "// apps"; }
-                            Label { text: "favorites per row"; }
-                            Seg {
-                                options: ["3", "4", "5"];
-                                value: T.fav-cols - 3;
-                                picked(i) => {
-                                    T.fav-cols = i + 3;
-                                    root.prefs-changed();
-                                }
-                            }
-                            Label { text: "apps in most used"; }
-                            Seg {
-                                options: ["3", "5", "8"];
-                                value: T.used-rows == 3 ? 0 : T.used-rows == 8 ? 2 : 1;
-                                picked(i) => {
-                                    T.used-rows = i == 0 ? 3 : i == 2 ? 8 : 5;
-                                    root.prefs-changed();
-                                }
-                            }
-                            Label { text: "icon size in the drawer"; }
-                            Seg {
-                                options: ["Small", "Medium", "Large"];
-                                value: T.icon-size;
-                                picked(i) => {
-                                    T.icon-size = i;
-                                    root.prefs-changed();
-                                }
-                            }
-
-                            Section { text: "// you"; }
-                            Label { text: "name in the prompt"; }
-                            Rectangle {
-                                height: 40px;
-                                border-radius: 11px;
-                                background: T.well;
-                                border-width: 1px;
-                                border-color: you-in.has-focus ? T.accent.with-alpha(0.7) : T.line;
-                                you-in := TextInput {
-                                    x: 14px;
-                                    y: 0;
-                                    width: parent.width - 28px;
-                                    height: parent.height;
-                                    vertical-alignment: center;
-                                    text <=> root.name-text;
-                                    color: T.ink;
-                                    font-family: T.mono;
-                                    font-size: 14px;
-                                    single-line: true;
-                                    selection-background-color: T.accent.with-alpha(0.35);
-                                    selection-foreground-color: T.ink;
-                                    text-cursor-width: 2px;
-                                    edited => { root.name-edited(self.text); }
-                                }
-                                if root.name-text == "": Text {
-                                    x: 18px;
-                                    y: 0;
-                                    height: parent.height;
-                                    vertical-alignment: center;
-                                    text: "tara";
-                                    color: T.dim;
-                                    font-family: T.mono;
-                                    font-size: 14px;
-                                }
-                            }
-
-                            Section { text: "// system"; }
-                            ToggleRow {
-                                text: "Start with Windows";
-                                on: root.startup;
-                                flip => { root.toggle-startup(); }
-                            }
-                            Label { text: "motion"; }
-                            Seg {
-                                options: ["Fluid", "Calm", "Off"];
-                                value: T.motion;
-                                picked(i) => { root.set-motion(i); }
-                            }
-                            HorizontalLayout {
-                                spacing: 10px;
-                                Btn {
-                                    text: "replay intro";
-                                    clicked => { root.replay(); }
-                                }
-                                Btn {
-                                    text: "quit tara";
-                                    clicked => { root.quit(); }
-                                }
-                            }
-                        }
-                    }
+                    looks: root.looks;
+                    look-index: root.look-index;
+                    version: root.version;
+                    startup: root.startup;
+                    show-clock: root.show-clock;
+                    show-cal: root.show-cal;
+                    show-screen: root.show-screen;
+                    show-favs: root.show-favs;
+                    show-used: root.show-used;
+                    show-now: root.show-now;
+                    show-arc: root.show-arc;
+                    show-note: root.show-note;
+                    show-csage: root.show-csage;
+                    cities: root.cities;
+                    city-index: root.city-index;
+                    name-text <=> root.name-text;
+                    set-look(i) => { root.set-look(i); }
+                    set-icons(i) => { root.set-icons(i); }
+                    set-motion(i) => { root.set-motion(i); }
+                    set-city(i) => { root.set-city(i); }
+                    toggle-widget(id) => { root.toggle-widget(id); }
+                    name-edited(s) => { root.name-edited(s); }
+                    toggle-startup => { root.toggle-startup(); }
+                    clear-screen-time => { root.clear-screen-time(); }
+                    reset-widgets => { root.reset-widgets(); }
+                    prefs-changed => { root.prefs-changed(); }
+                    prefs-live => { root.prefs-live(); }
+                    replay => { root.replay(); }
+                    quit => { root.quit(); }
                 }
 
             }
