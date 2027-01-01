@@ -1,0 +1,89 @@
+// Favorites and Most used: the two cards made of the user's own apps.
+
+import { AppItem, UsedRow, T, Tile, AppCell, Head } from "../kit.slint";
+import { Empty, Bar, Cap, RightCap, Link } from "parts.slint";
+
+export component FavoritesCard inherits Rectangle {
+    in property <[AppItem]> apps;
+    in property <int> count; // all favorites, shown or not
+    in property <int> cols;
+    in property <int> rows;
+    in property <float> zoom;
+    callback open(int);
+    callback menu(AppItem, length, length);
+    callback see-all();
+    Head { text: "~/favorites"; sup: count > 0 ? count : ""; }
+    if count > cols * rows: Link { x: root.width - self.width - 22px; y: 17px; text: root.cols < 3 ? "all" : "see all"; color: T.accent-text; clicked => { root.see-all(); } }
+    if apps.length == 0: Empty { text: "Nothing pinned yet.\nRight-click any app and add it to favorites."; }
+    for a[i] in root.apps: AppCell {
+        visible: i < root.cols * root.rows;
+        x: 10px + mod(i, root.cols) * 88px;
+        y: 35px + floor(i / root.cols) * 96px;
+        width: 88px;
+        height: 78px;
+        icon: 44px;
+        text-size: 11.5px;
+        one-line: true;
+        zoom: root.zoom;
+        app: a;
+        open => { root.open(a.id); }
+        menu(x, y) => { root.menu(a, x, y); }
+    }
+}
+
+export component MostUsedCard inherits Rectangle {
+    in property <[UsedRow]> apps;
+    in property <int> rows;
+    in property <bool> small; // S: no rank and no bar
+    in property <float> zoom;
+    callback open(int);
+    callback menu(AppItem, length, length);
+    Head { text: "~/most-used"; }
+    if apps.length == 0: Empty { text: "Apps you open often\nshow up here."; }
+    for r[i] in root.apps: Rectangle {
+        visible: i < root.rows;
+        x: 10px;
+        y: 44px + i * 46px;
+        width: root.width - 20px;
+        height: 44px;
+        border-radius: 12px;
+        background: ta.has-hover ? T.hover : transparent;
+        animate background { duration: T.quick; }
+        property <length> name-x: root.small ? 54px : 84px;
+        if !root.small: Text {
+            x: 12px;
+            y: 0;
+            height: parent.height;
+            vertical-alignment: center;
+            text: r.rank;
+            font-family: T.display;
+            font-size: 19px;
+            color: i == 0 ? T.accent-text : T.dim;
+        }
+        Tile { x: root.small ? 12px : 42px; y: 6px; size: 32px; app: r.app; lit: ta.has-hover; }
+        times := RightCap { y: 0; height: parent.height; vertical-alignment: center; right: parent.width - 12px; text: r.count; font-size: 11px; color: T.muted; }
+        Text {
+            x: parent.name-x;
+            y: root.small ? 12px : 5px;
+            width: (root.small ? times.x : parent.width - 56px) - self.x - 8px;
+            height: 19px;
+            vertical-alignment: center;
+            text: r.app.name;
+            color: T.ink;
+            font-family: T.ui;
+            font-size: 13.5px;
+            font-weight: 500;
+            overflow: elide;
+        }
+        if !root.small: Bar { x: 84px; y: 28px; width: parent.width - 148px; frac: r.frac; }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.open(r.app.id); }
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                    root.menu(r.app, self.absolute-position.x + self.mouse-x * root.zoom, self.absolute-position.y + self.mouse-y * root.zoom);
+                }
+            }
+        }
+    }
+}

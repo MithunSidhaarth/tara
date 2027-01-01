@@ -2,7 +2,7 @@
 // S arc and times, M adds labels, L adds the city and the daylight left.
 
 import { T, Head, Btn, Label, Reveal, Ring } from "../kit.slint";
-import { Empty, Bar, Cap } from "parts.slint";
+import { Empty, Bar, Cap, RightCap } from "parts.slint";
 
 export struct SunDay {
     city: string, // empty until the user picks one
@@ -84,32 +84,24 @@ export component DayArcCard inherits Rectangle {
     Head { text: "~/day-arc"; }
     if sun.city == "": Empty { text: size == 0 ? "Set your city\nin Settings." : "Set your city in Settings\nto see sunrise and sunset."; }
     if sun.city != "" && size == 0: Rectangle {
-        Arc { x: 42px; y: 34px; r: 68px; frac: sun.frac; up: sun.up; }
-        Cap { x: 30px; y: 108px; text: sun.rise; }
-        Cap { x: 194px - self.width; y: 108px; text: sun.set; }
+        Arc { x: 50px; y: 44px; r: 60px; frac: sun.frac; up: sun.up; }
+        Cap { x: 22px; y: 109px; text: sun.rise; }
+        RightCap { right: 198px; y: 109px; text: sun.set; }
     }
     if sun.city != "" && size == 1: Rectangle {
-        Arc { x: 52px; y: 43px; r: 98px; frac: sun.frac; up: sun.up; }
-        Cap { x: 24px; y: 152px; text: "sunrise " + sun.rise; }
-        Cap { x: 276px - self.width; y: 152px; text: "sunset " + sun.set; }
+        Arc { x: 56px; y: 46px; r: 94px; frac: sun.frac; up: sun.up; }
+        Cap { x: 22px; y: 147px; text: "sunrise " + sun.rise; }
+        RightCap { right: 278px; y: 147px; text: "sunset " + sun.set; }
     }
     if sun.city != "" && size == 2: Rectangle {
-        Text {
-            x: 350px - self.width;
-            y: 16px;
-            text: sun.city;
-            font-family: T.mono;
-            font-size: 12px;
-            font-weight: 500;
-            color: T.accent-text;
-        }
+        RightCap { right: 350px; y: 16px; text: sun.city; font-weight: 500; color: T.accent-text; }
         Arc { x: 60px; y: 43px; r: 126px; frac: sun.frac; up: sun.up; }
-        Cap { x: 24px; y: 178px; text: "sunrise"; }
-        Big { x: 24px; y: 194px; text: sun.rise; }
-        Cap { x: 348px - self.width; y: 178px; text: "sunset"; }
-        Big { x: 348px - self.width; y: 194px; text: sun.set; }
-        Cap { x: 82px; y: 196px; width: 208px; horizontal-alignment: center; color: T.muted; text: sun.left; }
-        Bar { x: 22px; y: 232px; width: 328px; frac: sun.frac; }
+        Cap { x: 22px; y: 176px; text: "sunrise"; }
+        RightCap { y: 176px; right: 350px; text: "sunset"; }
+        Big { x: 22px; y: 192px; text: sun.rise; }
+        Big { x: 200px; width: 150px; horizontal-alignment: right; y: 192px; text: sun.set; }
+        Cap { x: 76px; y: 194px; width: 220px; horizontal-alignment: center; color: T.muted; text: sun.left; }
+        Bar { x: 22px; y: 228px; width: 328px; frac: sun.frac; }
     }
 }
 

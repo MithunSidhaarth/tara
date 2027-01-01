@@ -43,3 +43,91 @@ export component Bar inherits Rectangle {
         background: T.metal;
     }
 }
+
+// A cap whose right end sits at `right`. The slack is for zooms where glyphs come out wider than measured.
+export component RightCap inherits Cap {
+    in property <length> right;
+    x: right - self.width;
+    width: self.preferred-width + 4px;
+    horizontal-alignment: TextHorizontalAlignment.right;
+}
+
+// Big 3D digits. `left` and `top` are where the ink starts, not the text box, so they line up
+// with the heading above. Too long for `room`, they get smaller.
+export component Num inherits Rectangle {
+    in property <string> text;
+    in property <length> size;
+    in property <length> left: 23px;
+    in property <length> top;
+    in property <length> room;
+    in property <bool> deep: false; // the clock: more layers, a highlight and a glow
+    property <length> fs: min(size, size * (room / max(1px, probe.preferred-width)));
+    out property <length> ink-right: left + probe.preferred-width * (fs / size);
+    // Anton's digits start 0.02 em into their box and 0.311 em below its top
+    property <length> tx: left - fs * 0.02;
+    property <length> ty: top - fs * 0.311;
+    x: 0;
+    y: 0;
+    width: 0;
+    height: 0;
+    probe := Text {
+        visible: false;
+        text: root.text;
+        font-family: T.display;
+        font-size: root.size;
+    }
+    if deep && T.glow: Rectangle {
+        for o in [[-3, 0], [3, 0], [0, -3], [0, 3]]: Text {
+            x: root.tx + o[0] * 1px;
+            y: root.ty + o[1] * 1px;
+            text: root.text;
+            font-family: T.display;
+            font-size: root.fs;
+            color: T.accent.with-alpha(0.10);
+        }
+    }
+    // depth: the same digits stacked back and down, getting darker
+    for k in root.deep ? [7, 6, 5, 4, 3, 2, 1] : [4, 3, 2, 1]: Text {
+        x: root.tx + k * (root.deep ? 0.75px : 0.7px);
+        y: root.ty + k * (root.deep ? 1px : 0.9px);
+        text: root.text;
+        font-family: T.display;
+        font-size: root.fs;
+        color: T.accent.mix(#120102, root.deep ? 0.62 - k * 0.065 : 0.58 - k * 0.09);
+    }
+    if deep: Text {
+        x: root.tx - 0.8px;
+        y: root.ty - 1px;
+        text: root.text;
+        font-family: T.display;
+        font-size: root.fs;
+        color: T.accent.mix(#ffffff, 0.35);
+    }
+    Text {
+        x: root.tx;
+        y: root.ty;
+        text: root.text;
+        font-family: T.display;
+        font-size: root.fs;
+        color: T.metal;
+    }
+}
+
+export component Link inherits Text {
+    callback clicked();
+    font-family: T.mono;
+    font-size: 12px;
+    color: ta.has-hover ? T.ink : T.muted;
+    accessible-role: button;
+    accessible-label: self.text;
+    accessible-action-default => { root.clicked(); }
+    ta := TouchArea {
+        // a little bigger than the word, so it is easy to hit
+        x: -6px;
+        y: -6px;
+        width: root.width + 12px;
+        height: root.height + 12px;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

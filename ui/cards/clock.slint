@@ -1,0 +1,133 @@
+// Clock: S time and how much of the day has gone, M adds the date and the day bar,
+// L adds the year, the week and the day of the year. Three styles, picked in Settings.
+
+import { T, Head } from "../kit.slint";
+import { Bar, Cap, RightCap, Num } from "parts.slint";
+
+export component ClockCard inherits Rectangle {
+    in property <int> size;
+    in property <string> time;
+    in property <string> sec;
+    in property <string> ampm;
+    in property <string> day;
+    in property <string> date;
+    in property <string> year;
+    in property <string> week;
+    in property <float> frac;
+    property <bool> secs: T.clock-seconds && size > 0;
+    property <string> gone: round(frac * 100) + "% gone";
+    property <string> when: date + (size == 2 ? " " + year : "") + ampm;
+    property <length> end: self.width - 22px;
+
+    // Neon
+    if T.clock-style == 0: Rectangle {
+        Head { text: "~/" + root.day; }
+        if root.size > 0: RightCap { y: 16px; right: root.end; text: root.when; color: T.accent-text; font-weight: 500; }
+        big := Num {
+            deep: true;
+            text: root.time;
+            size: root.size == 0 ? 56px : root.size == 2 ? 156px : root.secs ? 132px : 144px;
+            top: root.size == 0 ? 40px : root.size == 2 ? 44px : root.secs ? 49px : 42px;
+            room: root.width - 50px - (root.secs ? 34px : 0px);
+        }
+        if root.secs: Text {
+            x: big.ink-right + 8px;
+            y: root.size == 2 ? 48px : 52px;
+            text: root.sec;
+            font-family: T.mono;
+            font-size: 21px;
+            font-weight: 500;
+            color: T.muted;
+        }
+        if root.size == 0: Cap { x: 22px; y: 91px; text: root.gone + root.ampm; }
+        if root.size > 0: Rectangle {
+            property <length> by: root.size == 2 ? 193px : 181px;
+            bar := Bar { x: 22px; y: parent.by; width: root.width - 118px; frac: root.frac; }
+            // one notch per hour
+            for i in 25: Rectangle {
+                x: 24px + i * (bar.width - 5px) / 24;
+                y: parent.by + 8px;
+                width: 1px;
+                height: mod(i, 6) == 0 ? 5px : 2.5px;
+                background: mod(i, 6) == 0 ? T.ink.with-alpha(112 / 255) : T.ink.with-alpha(56 / 255);
+            }
+            RightCap { y: parent.by - 4px; right: root.end; text: root.gone; font-size: 10.5px; }
+        }
+        if root.size == 2: Cap { x: 22px; y: 215px; text: root.week; }
+    }
+
+    // Terminal
+    if T.clock-style == 1: Rectangle {
+        property <length> fs: root.size == 0 ? 42px : root.size == 2 ? (root.secs ? 74px : 104px) : (root.secs ? 60px : 84px);
+        property <length> mid: root.size == 0 ? 62px : root.size == 2 ? 138px : 118px;
+        Head { text: "~/clock"; }
+        if root.size > 0: Cap { x: 22px; y: 48px; text: T.prompt + " date"; }
+        tt := Text {
+            x: 22px;
+            y: parent.mid - self.height / 2;
+            text: root.time + (root.secs ? ":" + root.sec : "");
+            font-family: T.mono;
+            font-size: parent.fs;
+            font-weight: 500;
+            color: T.accent-text;
+        }
+        Rectangle {
+            x: 22px + tt.preferred-width + 8px;
+            y: parent.mid - self.height / 2;
+            width: parent.fs * 0.33;
+            height: parent.fs * 0.86;
+            border-radius: 3px;
+            background: T.metal;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: T.accent.with-alpha(0.7);
+        }
+        Cap {
+            x: 22px;
+            y: root.size == 0 ? 91px : root.size == 2 ? 215px : 177px;
+            width: root.width - 44px;
+            color: T.muted;
+            text: (root.size == 0 ? root.date + root.ampm : root.day + "  " + root.when) + (root.size == 2 ? "  ·  " + root.gone : "");
+        }
+    }
+
+    // Clean
+    if T.clock-style == 2: Rectangle {
+        property <length> fs: root.size == 0 ? 60px : root.size == 2 ? (root.secs ? 124px : 144px) : (root.secs ? 100px : 116px);
+        property <length> mid: root.size == 0 ? 52px : root.size == 2 ? 105px : 88px;
+        ct := Text {
+            x: 20px;
+            y: parent.mid - self.height / 2;
+            text: root.time;
+            font-family: T.ui;
+            font-size: parent.fs;
+            color: T.ink;
+        }
+        if root.secs: Text {
+            x: 22px + ct.preferred-width + 6px;
+            y: parent.mid - 30px;
+            text: root.sec;
+            font-family: T.mono;
+            font-size: 20px;
+            color: T.accent-text;
+        }
+        dot := Rectangle {
+            x: 23px;
+            y: root.height - 33px;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: T.accent;
+        }
+        Text {
+            x: 40px;
+            y: dot.y + 4px - self.height / 2;
+            width: root.width - 62px;
+            overflow: elide;
+            text: (root.size == 0 ? "" : root.day + "  ·  ") + root.when;
+            font-family: T.ui;
+            font-size: root.size == 0 ? 13px : 15px;
+            font-weight: 500;
+            color: T.muted;
+        }
+    }
+}

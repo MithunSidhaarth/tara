@@ -418,6 +418,7 @@ fn show_screen_time(w: &Wins, state: &Shared) {
         (screentime::pretty(now), screentime::compared(now, before), days, apps)
     };
     let ui = w.of("screen");
+    ui.set_screen_blank(days.iter().all(|d| d.frac == 0.0) && apps.is_empty());
     if ui.get_screen_total() != total.as_str() {
         ui.set_screen_total(total.into());
     }
@@ -460,14 +461,24 @@ fn read_csage(w: &Wins, state: &Shared) {
 const CSAGE_ROWS: usize = 5;
 
 /// Puts the limits on the widget. Only touches what changed.
+/// "resets 17:40", or with the day when it isn't today. Empty when it is unknown or past.
+fn resets_at(at: Option<i64>, now: i64, h12: bool) -> String {
+    use chrono::{DateTime, Local};
+    let local = |t| DateTime::from_timestamp(t, 0).map(|d| d.with_timezone(&Local));
+    let (Some(at), Some(now)) = (at.filter(|t| *t > now).and_then(local), local(now)) else { return String::new() };
+    let time = at.format(if h12 { "%-I:%M %P" } else { "%H:%M" });
+    if at.date_naive() == now.date_naive() { format!("resets {time}") } else { format!("resets {} {time}", at.format("%a")).to_lowercase() }
+}
+
 fn show_csage(w: &Wins, state: &Shared) {
     let now = config::now_secs() as i64;
     let (accounts, more) = {
         let s = state.borrow();
+        let h12 = s.cfg.clock_12h;
         let row = |l: &Option<csage::Limit>| match l {
             Some(l) => {
                 let (frac, text, left) = csage::describe(l, now);
-                CsageLimit { known: true, frac, text: text.into(), left: left.into() }
+                CsageLimit { known: true, frac, text: text.into(), left: left.into(), resets: resets_at(l.resets_at, now, h12).into() }
             }
             None => CsageLimit::default(),
         };
@@ -610,7 +621,7 @@ fn housekeeping(w: &Ui, state: &Shared) {
 }
 
 fn update_clock(ui: &AppWindow) {
-    use chrono::{Local, Timelike};
+    use chrono::{Datelike, Local, Timelike};
     let now = Local::now();
     let t = ui.global::<T>();
     let (time, ampm) = if t.get_clock_12h() {
@@ -630,6 +641,9 @@ fn update_clock(ui: &AppWindow) {
     ui.set_ampm_text(ampm.into());
     ui.set_day_text(now.format("%A").to_string().to_lowercase().into());
     ui.set_date_text(now.format("%d %b").to_string().to_lowercase().into());
+    ui.set_year_text(now.format("%Y").to_string().into());
+    let days = if now.date_naive().leap_year() { 366 } else { 365 };
+    ui.set_week_text(format!("week {}  ·  day {} of {days}", now.iso_week().week(), now.ordinal()).into());
     ui.set_day_frac((now.hour() * 60 + now.minute()) as f32 / 1440.0);
 }
 
@@ -681,10 +695,27 @@ fn month_grid(today: chrono::NaiveDate, offset: i32) -> (chrono::NaiveDate, Vec<
 }
 
 fn update_calendar(ui: &AppWindow, offset: i32) {
-    let (first, cells) = month_grid(chrono::Local::now().date_naive(), offset);
-    ui.set_cal_title(first.format("%B").to_string().to_lowercase().into());
+    use chrono::{Datelike, Duration as Days};
+    let today = chrono::Local::now().date_naive();
+    let month = |d: chrono::NaiveDate| d.format("%B").to_string().to_lowercase().into();
+    let (first, cells) = month_grid(today, offset);
+    ui.set_cal_title(month(first));
     ui.set_cal_year(first.format("%Y").to_string().into());
     ui.set_cal_days(model(cells));
+    let monday = |d: chrono::NaiveDate| d - Days::days(d.weekday().num_days_from_monday() as i64);
+    ui.set_cal_weeks(model((0..6).map(|i| (monday(first) + Days::weeks(i)).iso_week().week() as i32).collect()));
+    ui.set_cal_today(Today {
+        month: month(today),
+        year: today.format("%Y").to_string().into(),
+        week: today.iso_week().week() as i32,
+        days: model(
+            (0..7)
+                .map(|i| monday(today) + Days::days(i))
+                .map(|d| CalDay { text: d.day().to_string().into(), today: d == today, dim: d.month() != today.month() })
+                .collect(),
+        ),
+        text: today.format("%A %d %b").to_string().to_lowercase().into(),
+    });
 }
 
 // ---------------- the user's look ----------------
@@ -1106,13 +1137,12 @@ fn refresh(w: &Wins, state: &Shared) {
     let order = ordered_groups(cfg);
     let query = ui.get_query().trim().to_string();
 
-    // widgets
+    // widgets; each card shows as many as its size has room for
     let favs = favorite_indices(&s);
     w.of("favs").set_fav_count(favs.len() as i32);
-    let fav_slots = cfg.fav_cols.clamp(3, 5) as usize * 2;
-    w.of("favs").set_favorites(model(favs.iter().take(fav_slots).map(|&i| item(cfg, i, &s.apps[i])).collect()));
+    w.of("favs").set_favorites(model(favs.iter().take(15).map(|&i| item(cfg, i, &s.apps[i])).collect()));
 
-    let top: Vec<usize> = by_use(&s, |a| launches(cfg, a) > 0).into_iter().take(cfg.used_rows.clamp(3, 8) as usize).collect();
+    let top: Vec<usize> = by_use(&s, |a| launches(cfg, a) > 0).into_iter().take(8).collect();
     let most = top.iter().map(|&i| launches(cfg, &s.apps[i])).max().unwrap_or(1).max(1);
     w.of("used").set_used_rows(model(
         top.iter()

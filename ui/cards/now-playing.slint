@@ -2,7 +2,7 @@
 // S title and artist, M adds art and progress, L adds album, source and controls.
 
 import { T, Head } from "../kit.slint";
-import { Empty, Bar, Cap } from "parts.slint";
+import { Empty, Bar, Cap, RightCap } from "parts.slint";
 
 export struct NowPlaying {
     title: string,
@@ -92,8 +92,8 @@ export component NowPlayingCard inherits Rectangle {
     in property <NowPlaying> np;
     in property <image> art;
     callback control(int); // -1 back, 0 play or pause, 1 next
-    // an app that doesn't give a track length gets the small layout in any size
-    property <int> layout: np.len > 0 ? size : 0;
+    // live radio and some streams have no length, so no bar and no times
+    property <bool> timed: np.len > 0;
     property <int> tick; // seconds since Windows last told us the position
     property <int> pos: clamp(np.pos + tick, 0, np.len);
     property <NowPlaying> latest: np;
@@ -106,25 +106,26 @@ export component NowPlayingCard inherits Rectangle {
 
     Timer {
         interval: 1s;
-        running: root.shown && root.np.playing && root.layout > 0;
+        running: root.shown && root.np.playing && root.timed && root.size > 0;
         triggered => { root.tick += 1; }
     }
 
     Head { text: "~/now-playing"; }
     if np.title == "": Empty { text: size == 0 ? "Nothing playing." : "Nothing playing.\nStart music or a video\nand it shows here."; }
-    if np.title != "" && layout == 0: Rectangle {
+    if np.title != "" && size == 0: Rectangle {
         Title { x: 22px; y: 46px; width: root.width - 44px; text: np.title; }
         Cap { x: 22px; y: 66px; width: root.width - 44px; text: np.artist; }
     }
-    if np.title != "" && layout == 1: Rectangle {
+    if np.title != "" && size == 1: Rectangle {
+        property <length> ty: root.timed ? 44px : 62px;
         Art { x: 22px; y: 46px; size: 72px; art: root.art; }
-        Title { x: 108px; y: 50px; width: 170px; text: np.title; }
-        Cap { x: 108px; y: 70px; width: 170px; text: np.artist; }
-        Bar { x: 108px; y: 100px; width: 170px; frac: pos / np.len; }
-        Cap { x: 108px; y: 112px; text: clock(pos); }
-        Cap { x: 278px - self.width; y: 112px; text: clock(np.len); }
+        Title { x: 108px; y: parent.ty; width: 170px; text: np.title; }
+        Cap { x: 108px; y: parent.ty + 19px; width: 170px; text: np.artist; }
+        if root.timed: Bar { x: 108px; y: 91px; width: 170px; frac: pos / np.len; }
+        if root.timed: Cap { x: 108px; y: 103px; text: clock(pos); }
+        if root.timed: RightCap { right: 278px; y: 103px; text: clock(np.len); }
     }
-    if np.title != "" && layout == 2: Rectangle {
+    if np.title != "" && size == 2: Rectangle {
         Cap { x: 350px - self.width; y: 17px; width: min(self.preferred-width, 150px); text: np.source; }
         Art { x: 22px; y: 48px; size: 90px; art: root.art; }
         Title { x: 142px; y: 52px; width: 208px; font-size: 14px; text: np.title; }
@@ -152,8 +153,8 @@ export component NowPlayingCard inherits Rectangle {
             icon: "M 3 2 L 10 7 L 3 12 Z M 10.4 2 L 12 2 L 12 12 L 10.4 12 Z";
             clicked => { root.control(1); }
         }
-        Bar { x: 22px; y: 162px; width: 328px; frac: pos / np.len; }
-        Cap { x: 22px; y: 174px; text: clock(pos); }
-        Cap { x: 350px - self.width; y: 174px; text: clock(np.len); }
+        if root.timed: Bar { x: 22px; y: 172px; width: 328px; frac: pos / np.len; }
+        if root.timed: Cap { x: 22px; y: 184px; text: clock(pos); }
+        if root.timed: RightCap { right: 350px; y: 184px; text: clock(np.len); }
     }
 }

@@ -7,8 +7,13 @@ import {
 import { Settings } from "settings.slint";
 import { AboutSlint } from "std-widgets.slint";
 import { NowPlaying, NowPlayingCard } from "cards/now-playing.slint";
+import { ClockCard } from "cards/clock.slint";
+import { Today, CalendarCard } from "cards/calendar.slint";
+import { ScreenTimeCard } from "cards/screen-time.slint";
+import { ClaudeCard } from "cards/claude.slint";
+import { FavoritesCard, MostUsedCard } from "cards/apps.slint";
 import { SunDay, DayArcCard } from "cards/day-arc.slint";
-export { AppItem, UsedRow, Tab, GroupRow, AppRow, CalDay, ScreenDay, ScreenApp, CsageLimit, CsageAccount, LookInfo, NowPlaying, SunDay, T }
+export { AppItem, UsedRow, Tab, GroupRow, AppRow, CalDay, ScreenDay, ScreenApp, CsageLimit, CsageAccount, LookInfo, NowPlaying, Today, SunDay, T }
 
 // A bead of mercury left behind on the glass while the rest drains off.
 component Bead inherits Rectangle {
@@ -292,27 +297,42 @@ export component AppWindow inherits Window {
     in property <int> card-size: 1;
     in property <float> zoom: 1;
 
+    pure function fav-grid-cols(size: int) -> int {
+        return size == 0 ? 2 : size == 2 ? 5 : T.fav-cols;
+    }
+    pure function used-limit(size: int) -> int {
+        return size == 0 ? 3 : size == 2 ? 8 : T.used-rows;
+    }
+    // S, M or L of three sizes
+    pure function pick(size: int, s: length, m: length, l: length) -> length {
+        return size == 0 ? s : size == 2 ? l : m;
+    }
     // The size of this window's widget at zoom 1. One without S and L gives the same for all three.
     public pure function base-w(size: int) -> length {
-        if (root.mode == "clock") { return 372px; }
-        if (root.mode == "favs") { return 20px + T.fav-cols * 88px; }
-        if (root.mode == "used") { return 372px; }
+        if (root.mode == "clock") { return pick(size, 220px, 372px, 460px); }
+        if (root.mode == "favs") { return 20px + fav-grid-cols(size) * 88px; }
+        if (root.mode == "used") { return pick(size, 220px, 372px, 460px); }
         if (root.mode == "find") { return 460px; }
-        if (root.mode == "now" || root.mode == "arc") { return size == 0 ? 220px : size == 2 ? 372px : 300px; }
-        return 300px;
+        if (root.mode == "note") { return 300px; }
+        return pick(size, 220px, 300px, 372px);
     }
     public pure function base-h(size: int) -> length {
-        if (root.mode == "clock") { return 210px; }
-        if (root.mode == "favs") { return 44px + max(1, ceil(root.favorites.length / T.fav-cols)) * 104px + 8px; }
-        if (root.mode == "used") { return 44px + max(2, root.used-rows.length) * 46px + 10px; }
-        if (root.mode == "cal") { return 300px; }
-        if (root.mode == "screen") { return 354px; }
+        if (root.mode == "clock") { return pick(size, 124px, 210px, 250px); }
+        if (root.mode == "favs") {
+            // no empty rows, but always room for one
+            return 126px + (clamp(ceil(root.favorites.length / fav-grid-cols(size)), 1, size == 0 ? 1 : size == 2 ? 3 : 2) - 1) * 96px;
+        }
+        if (root.mode == "used") { return 54px + clamp(root.used-rows.length, 2, used-limit(size)) * 46px; }
+        if (root.mode == "cal") { return pick(size, 124px, 300px, 372px); }
+        if (root.mode == "screen") { return pick(size, 140px, 354px, 424px); }
         if (root.mode == "note") { return 220px; }
         if (root.mode == "csage") {
-            return root.csage-accounts.length > 0 ? 44px + root.csage-accounts.length * 68px + (root.csage-more > 0 ? 20px : 0px) + 6px : 196px;
+            return size > 0 && root.csage-accounts.length > 1
+                ? 54px + root.csage-accounts.length * 68px + (root.csage-more > 0 ? 24px : 0px)
+                : pick(size, 124px, 196px, 250px);
         }
-        if (root.mode == "now") { return size == 0 ? 100px : size == 2 ? 220px : 140px; }
-        if (root.mode == "arc") { return size == 0 ? 130px : size == 2 ? 258px : 180px; }
+        if (root.mode == "now") { return pick(size, 100px, 140px, 220px); }
+        if (root.mode == "arc") { return pick(size, 142px, 180px, 258px); }
         return 58px;
     }
 
@@ -333,6 +353,8 @@ export component AppWindow inherits Window {
     in property <string> time-text: "00:00";
     in property <string> day-text;
     in property <string> date-text;
+    in property <string> year-text;
+    in property <string> week-text;
     in property <float> day-frac;
     in property <string> hotkey-text: "alt space";
 
@@ -356,6 +378,7 @@ export component AppWindow inherits Window {
     in property <string> screen-note: "today so far";
     in property <[ScreenDay]> screen-days;
     in property <[ScreenApp]> screen-apps;
+    in property <bool> screen-blank: true;
     in property <bool> show-csage: false;
     in property <[CsageAccount]> csage-accounts;
     in property <int> csage-more;
@@ -364,6 +387,8 @@ export component AppWindow inherits Window {
     in property <string> cal-title;
     in property <string> cal-year;
     in property <[CalDay]> cal-days;
+    in property <[int]> cal-weeks;
+    in property <Today> cal-today;
     in-out property <string> note-text;
     in-out property <string> name-text;
 
@@ -544,177 +569,16 @@ export component AppWindow inherits Window {
             resize-to(w, h) => { root.resize-to(w, h); }
             resized => { root.resize-end(); }
             order: 1;
-
-            // Neon
-            if T.clock-style == 0: Rectangle {
-                Head { text: "~/" + root.day-text; }
-                Text {
-                    x: parent.width - self.width - 22px;
-                    y: 16px;
-                    text: root.date-text + root.ampm-text;
-                    font-family: T.mono;
-                    font-size: 12px;
-                    font-weight: 500;
-                    color: T.accent-text;
-                }
-                if T.glow: Rectangle {
-                    for o in [[-3, 0], [3, 0], [0, -3], [0, 3]]: Text {
-                        x: 19px + o[0] * 1px;
-                        y: (T.clock-seconds ? 8px : -3px) + o[1] * 1px;
-                        text: root.time-text;
-                        font-family: T.display;
-                        font-size: T.clock-seconds ? 132px : 144px;
-                        color: T.accent.with-alpha(0.10);
-                    }
-                }
-                // depth: the same digits stacked back and down, getting darker
-                for k in [7, 6, 5, 4, 3, 2, 1]: Text {
-                    x: 19px + k * 0.75px;
-                    y: (T.clock-seconds ? 8px : -3px) + k * 1px;
-                    text: root.time-text;
-                    font-family: T.display;
-                    font-size: T.clock-seconds ? 132px : 144px;
-                    color: T.accent.mix(#120102, 0.62 - k * 0.065);
-                }
-                Text {
-                    x: 18.2px;
-                    y: (T.clock-seconds ? 8px : -3px) - 1px;
-                    text: root.time-text;
-                    font-family: T.display;
-                    font-size: T.clock-seconds ? 132px : 144px;
-                    color: T.accent.mix(#ffffff, 0.35);
-                }
-                big := Text {
-                    x: 19px;
-                    y: T.clock-seconds ? 8px : -3px;
-                    text: root.time-text;
-                    font-family: T.display;
-                    font-size: T.clock-seconds ? 132px : 144px;
-                    color: T.metal;
-                }
-                if T.clock-seconds: Text {
-                    x: 19px + big.preferred-width + 7px;
-                    y: 52px;
-                    text: root.sec-text;
-                    font-family: T.mono;
-                    font-size: 21px;
-                    font-weight: 500;
-                    color: T.muted;
-                }
-                Rectangle {
-                    x: 22px;
-                    y: 183px;
-                    width: parent.width - 108px;
-                    height: 6px;
-                    border-radius: 3px;
-                    background: T.deep(112 / 255);
-                    border-width: 1px;
-                    border-color: T.lit(22 / 255);
-                    Rectangle {
-                        x: 0;
-                        y: 0;
-                        width: max(6px, parent.width * clamp(root.day-frac, 0, 1));
-                        height: 6px;
-                        border-radius: 3px;
-                        background: T.metal;
-                    }
-                }
-                // one notch per hour
-                for i in 25: Rectangle {
-                    x: 24px + i * (parent.width - 113px) / 24;
-                    y: 191px;
-                    width: 1px;
-                    height: mod(i, 6) == 0 ? 5px : 2.5px;
-                    background: mod(i, 6) == 0 ? T.ink.with-alpha(112 / 255) : T.ink.with-alpha(56 / 255);
-                }
-                Text {
-                    x: parent.width - self.width - 20px;
-                    y: 179px;
-                    // a little slack: at some zoom levels the glyphs come out wider than measured
-                    width: self.preferred-width + 6px;
-                    horizontal-alignment: right;
-                    text: round(root.day-frac * 100) + "% gone";
-                    font-family: T.mono;
-                    font-size: 10px;
-                    color: T.dim;
-                }
-            }
-
-            // Terminal
-            if T.clock-style == 1: Rectangle {
-                Head { text: "~/clock"; }
-                Text {
-                    x: 22px;
-                    y: 48px;
-                    text: T.prompt + " date";
-                    font-family: T.mono;
-                    font-size: 12px;
-                    color: T.dim;
-                }
-                tt := Text {
-                    x: 20px;
-                    y: T.clock-seconds ? 78px : 66px;
-                    text: root.time-text + (T.clock-seconds ? ":" + root.sec-text : "");
-                    font-family: T.mono;
-                    font-size: T.clock-seconds ? 60px : 84px;
-                    font-weight: 500;
-                    color: T.accent-text;
-                }
-                Rectangle {
-                    x: 20px + tt.preferred-width + 10px;
-                    y: T.clock-seconds ? 92px : 86px;
-                    width: T.clock-seconds ? 20px : 28px;
-                    height: T.clock-seconds ? 52px : 72px;
-                    border-radius: 3px;
-                    background: T.metal;
-                    drop-shadow-blur: 14px;
-                    drop-shadow-color: T.accent.with-alpha(0.7);
-                }
-                Text {
-                    x: 22px;
-                    y: 178px;
-                    text: root.day-text + "  " + root.date-text + root.ampm-text;
-                    font-family: T.mono;
-                    font-size: 12px;
-                    color: T.muted;
-                }
-            }
-
-            // Clean
-            if T.clock-style == 2: Rectangle {
-                ct := Text {
-                    x: 22px;
-                    y: T.clock-seconds ? 26px : 14px;
-                    text: root.time-text;
-                    font-family: T.ui;
-                    font-size: T.clock-seconds ? 100px : 116px;
-                    color: T.ink;
-                }
-                if T.clock-seconds: Text {
-                    x: 22px + ct.preferred-width + 8px;
-                    y: 58px;
-                    text: root.sec-text;
-                    font-family: T.mono;
-                    font-size: 20px;
-                    color: T.accent-text;
-                }
-                Rectangle {
-                    x: 27px;
-                    y: 167px;
-                    width: 8px;
-                    height: 8px;
-                    border-radius: 4px;
-                    background: T.accent;
-                }
-                Text {
-                    x: 46px;
-                    y: 161px;
-                    text: root.day-text + "  ·  " + root.date-text + root.ampm-text;
-                    font-family: T.ui;
-                    font-size: 15px;
-                    font-weight: 500;
-                    color: T.muted;
-                }
+            if root.mode == "clock": ClockCard {
+                size: root.card-size;
+                time: root.time-text;
+                sec: root.sec-text;
+                ampm: root.ampm-text;
+                day: root.day-text;
+                date: root.date-text;
+                year: root.year-text;
+                week: root.week-text;
+                frac: root.day-frac;
             }
         }
 
@@ -729,79 +593,14 @@ export component AppWindow inherits Window {
             resize-to(w, h) => { root.resize-to(w, h); }
             resized => { root.resize-end(); }
             order: 2;
-            Head {
-                text: "~/" + root.cal-title;
-                sup: root.cal-year;
-            }
-            TouchArea {
-                x: 16px;
-                y: 10px;
-                width: 160px;
-                height: 30px;
-                mouse-cursor: pointer;
-                clicked => { root.cal-shift(0); }
-            }
-            IconBtn {
-                x: 216px;
-                y: 10px;
-                kind: "left";
-                clicked => { root.cal-shift(-1); }
-            }
-            IconBtn {
-                x: 252px;
-                y: 10px;
-                kind: "right";
-                clicked => { root.cal-shift(1); }
-            }
-            for w[i] in ["m", "t", "w", "t", "f", "s", "s"]: Text {
-                x: 17px + i * 38px;
-                y: 50px;
-                width: 38px;
-                height: 20px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                text: w;
-                font-family: T.mono;
-                font-size: 11px;
-                color: i >= 5 ? T.accent-text.with-alpha(0.75) : T.dim;
-            }
-            for c[i] in root.cal-days: Rectangle {
-                x: 17px + mod(i, 7) * 38px;
-                y: 77px + floor(i / 7) * 35px;
-                width: 38px;
-                height: 35px;
-                if !c.today && !c.dim: Rectangle {
-                    x: 3px;
-                    y: 1.5px;
-                    width: 32px;
-                    height: 32px;
-                    border-radius: min(11px, T.radius);
-                    background: @linear-gradient(180deg, T.lit(14 / 255) 0%, T.lit(3 / 255) 100%);
-                    border-width: 1px;
-                    border-color: @linear-gradient(160deg, T.lit(32 / 255) 0%, T.lit(4 / 255) 55%, T.lit(16 / 255) 100%);
-                }
-                if c.today: Rectangle {
-                    x: 3px;
-                    y: 1.5px;
-                    width: 32px;
-                    height: 32px;
-                    border-radius: min(16px, T.radius);
-                    background: T.metal;
-                    border-width: 1px;
-                    border-color: @linear-gradient(160deg, #ffffffb0 0%, #ffffff10 50%, #ffffff55 100%);
-                    drop-shadow-blur: 11px;
-                    drop-shadow-offset-y: 2px;
-                    drop-shadow-color: T.accent.with-alpha(0.75);
-                }
-                Text {
-                    text: c.text;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    font-family: T.mono;
-                    font-size: 12.5px;
-                    font-weight: c.today ? 500 : 400;
-                    color: c.today ? T.on-accent : c.dim ? T.ink.with-alpha(48 / 255) : T.ink;
-                }
+            if root.mode == "cal": CalendarCard {
+                size: root.card-size;
+                title: root.cal-title;
+                year: root.cal-year;
+                days: root.cal-days;
+                weeks: root.cal-weeks;
+                today: root.cal-today;
+                shift(n) => { root.cal-shift(n); }
             }
         }
 
@@ -816,139 +615,15 @@ export component AppWindow inherits Window {
             resize-to(w, h) => { root.resize-to(w, h); }
             resized => { root.resize-end(); }
             order: 3;
-            Head { text: "~/screen-time"; }
-            for k in [4, 3, 2, 1]: Text {
-                x: 20px + k * 0.7px;
-                y: 34px + k * 0.9px;
-                text: root.screen-total;
-                font-family: T.display;
-                font-size: 66px;
-                color: T.accent.mix(#120102, 0.58 - k * 0.09);
-            }
-            Text {
-                x: 20px;
-                y: 34px;
-                text: root.screen-total;
-                font-family: T.display;
-                font-size: 66px;
-                color: T.metal;
-            }
-            Text {
-                x: 22px;
-                y: 120px;
-                width: 256px;
-                text: root.screen-note;
-                font-family: T.mono;
-                font-size: 11px;
-                color: T.muted;
-                overflow: elide;
-            }
-            // the last seven days, today on the right
-            for d[i] in root.screen-days: Rectangle {
-                x: 22px + i * 37px;
-                y: 144px;
-                width: 34px;
-                height: 82px;
-                track := Rectangle {
-                    x: 7px;
-                    y: 0;
-                    width: 20px;
-                    height: 62px;
-                    border-radius: 7px;
-                    background: T.deep(96 / 255);
-                    border-width: 1px;
-                    border-color: T.lit(18 / 255);
-                    Rectangle {
-                        x: 0;
-                        y: parent.height - self.height;
-                        width: parent.width;
-                        height: d.frac > 0 ? max(9px, parent.height * d.frac) : 0px;
-                        border-radius: 7px;
-                        background: d.today ? T.metal
-                            : @linear-gradient(180deg, T.accent.with-alpha(0.55) 0%, T.accent.with-alpha(0.22) 100%);
-                    }
-                }
-                Text {
-                    x: 0;
-                    y: 66px;
-                    width: parent.width;
-                    horizontal-alignment: center;
-                    text: d.label;
-                    font-family: T.mono;
-                    font-size: 10px;
-                    font-weight: d.today ? 500 : 400;
-                    color: d.today ? T.accent-text : T.dim;
-                }
-            }
-            Rectangle {
-                x: 22px;
-                y: 236px;
-                width: 256px;
-                height: 1px;
-                background: T.lit(18 / 255);
-            }
-            if root.screen-apps.length == 0: Text {
-                x: 22px;
-                y: 246px;
-                width: 256px;
-                height: 90px;
-                text: "your top apps today\nshow up here.";
-                font-family: T.mono;
-                font-size: 12px;
-                color: T.dim;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-            for r[i] in root.screen-apps: Rectangle {
-                x: 22px;
-                y: 246px + i * 34px;
-                width: 256px;
-                height: 32px;
-                Tile {
-                    x: 0;
-                    y: 3px;
-                    size: 26px;
-                    app: r.app;
-                }
-                Text {
-                    x: 36px;
-                    y: 1px;
-                    width: 156px;
-                    height: 18px;
-                    vertical-alignment: center;
-                    text: r.app.name;
-                    color: T.ink;
-                    font-family: T.ui;
-                    font-size: 12.5px;
-                    font-weight: 500;
-                    overflow: elide;
-                }
-                Text {
-                    x: parent.width - self.width;
-                    y: 1px;
-                    height: 18px;
-                    vertical-alignment: center;
-                    text: r.time;
-                    font-family: T.mono;
-                    font-size: 10.5px;
-                    color: T.muted;
-                }
-                Rectangle {
-                    x: 36px;
-                    y: 22px;
-                    width: parent.width - 36px;
-                    height: 5px;
-                    border-radius: 2.5px;
-                    background: T.deep(112 / 255);
-                    Rectangle {
-                        x: 0;
-                        y: 0;
-                        width: max(5px, parent.width * r.frac);
-                        height: 5px;
-                        border-radius: 2.5px;
-                        background: T.metal;
-                    }
-                }
+            if root.mode == "screen": ScreenTimeCard {
+                size: root.card-size;
+                total: root.screen-total;
+                note: root.screen-note;
+                days: root.screen-days;
+                apps: root.screen-apps;
+                blank: root.screen-blank;
+                clear => { root.clear-screen-time(); }
+                turn-off => { root.toggle-widget("screen"); }
             }
         }
 
@@ -963,81 +638,10 @@ export component AppWindow inherits Window {
             resize-to(w, h) => { root.resize-to(w, h); }
             resized => { root.resize-end(); }
             order: 3;
-            Head {
-                text: "~/csage";
-                sup: root.csage-accounts.length > 0 ? root.csage-accounts.length + root.csage-more : "";
-            }
-            if root.csage-accounts.length == 0: Text {
-                x: 22px;
-                y: 44px;
-                width: 256px;
-                height: 136px;
-                text: "nothing to show yet.\n\nthis card shows the limits\ncsage last saved on this pc.\ntara never runs csage itself.";
-                font-family: T.mono;
-                font-size: 11.5px;
-                color: T.muted;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                wrap: word-wrap;
-            }
-            for a[i] in root.csage-accounts: Rectangle {
-                x: 12px;
-                y: 44px + i * 68px;
-                width: 276px;
-                height: 64px;
-                border-radius: 12px;
-                background: T.deep(48 / 255);
-                border-width: 1px;
-                border-color: T.line;
-                Text {
-                    x: 12px;
-                    y: 6px;
-                    width: 252px;
-                    height: 20px;
-                    vertical-alignment: center;
-                    text: a.name;
-                    color: T.ink;
-                    font-family: T.ui;
-                    font-size: 13px;
-                    font-weight: 500;
-                    overflow: elide;
-                }
-                if a.problem == "": LimitBar {
-                    x: 12px;
-                    y: 28px;
-                    width: 252px;
-                    label: "5h";
-                    l: a.five;
-                }
-                if a.problem == "": LimitBar {
-                    x: 12px;
-                    y: 43px;
-                    width: 252px;
-                    label: "wk";
-                    l: a.week;
-                }
-                if a.problem != "": Text {
-                    x: 12px;
-                    y: 30px;
-                    width: 252px;
-                    height: 24px;
-                    vertical-alignment: center;
-                    text: a.problem;
-                    color: T.muted;
-                    font-family: T.mono;
-                    font-size: 10.5px;
-                    overflow: elide;
-                }
-            }
-            if root.csage-more > 0: Text {
-                x: 22px;
-                y: 44px + root.csage-accounts.length * 68px;
-                width: 256px;
-                horizontal-alignment: center;
-                text: "+ " + root.csage-more + " more in csage";
-                font-family: T.mono;
-                font-size: 10px;
-                color: T.muted;
+            if root.mode == "csage": ClaudeCard {
+                size: root.card-size;
+                accounts: root.csage-accounts;
+                more: root.csage-more;
             }
         }
 
@@ -1052,46 +656,15 @@ export component AppWindow inherits Window {
             resize-to(w, h) => { root.resize-to(w, h); }
             resized => { root.resize-end(); }
             order: 3;
-            Head {
-                text: "~/favorites";
-                sup: root.fav-count > 0 ? root.fav-count : "";
-            }
-            if root.fav-count > root.favorites.length: Text {
-                x: parent.width - self.width - 22px;
-                y: 16px;
-                text: "see all";
-                font-family: T.mono;
-                font-size: 11px;
-                color: more-ta.has-hover ? T.ink : T.accent-text;
-                more-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.open-drawer("fav"); }
-                }
-            }
-            if root.favorites.length == 0: Text {
-                x: 22px;
-                y: 44px;
-                width: parent.width - 44px;
-                height: 96px;
-                text: "nothing pinned yet.\nright-click any app\nand add it to favorites.";
-                font-family: T.mono;
-                font-size: 12px;
-                color: T.dim;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                wrap: word-wrap;
-            }
-            for a[i] in root.favorites: AppCell {
-                x: 10px + mod(i, T.fav-cols) * 88px;
-                y: 44px + floor(i / T.fav-cols) * 104px;
-                width: 88px;
-                height: 102px;
-                icon: 52px;
-                text-size: 11.5px;
+            if root.mode == "favs": FavoritesCard {
+                apps: root.favorites;
+                count: root.fav-count;
+                cols: root.fav-grid-cols(root.card-size);
+                rows: root.card-size == 0 ? 1 : root.card-size == 2 ? 3 : 2;
                 zoom: root.zoom;
-                app: a;
-                open => { root.launch-app(a.id); }
-                menu(x, y) => { root.open-menu(a, x, y); }
+                open(id) => { root.launch-app(id); }
+                menu(a, x, y) => { root.open-menu(a, x, y); }
+                see-all => { root.open-drawer("fav"); }
             }
         }
 
@@ -1106,95 +679,13 @@ export component AppWindow inherits Window {
             resize-to(w, h) => { root.resize-to(w, h); }
             resized => { root.resize-end(); }
             order: 4;
-            Head { text: "~/most-used"; }
-            if root.used-rows.length == 0: Text {
-                x: 22px;
-                y: 44px;
-                width: parent.width - 44px;
-                height: 92px;
-                text: "open a few apps and\nthey climb in here.";
-                font-family: T.mono;
-                font-size: 12px;
-                color: T.dim;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-            for r[i] in root.used-rows: Rectangle {
-                x: 10px;
-                y: 44px + i * 46px;
-                width: parent.width - 20px;
-                height: 44px;
-                border-radius: 12px;
-                background: row-ta.has-hover ? T.hover : transparent;
-                animate background { duration: T.quick; }
-                Text {
-                    x: 10px;
-                    y: 0;
-                    width: 24px;
-                    height: parent.height;
-                    vertical-alignment: center;
-                    text: r.rank;
-                    font-family: T.display;
-                    font-size: 19px;
-                    color: i == 0 ? T.accent-text : T.dim;
-                }
-                Tile {
-                    x: 40px;
-                    y: 6px;
-                    size: 32px;
-                    app: r.app;
-                    lit: row-ta.has-hover;
-                }
-                Text {
-                    x: 84px;
-                    y: 5px;
-                    width: parent.width - 84px - 56px;
-                    height: 19px;
-                    vertical-alignment: center;
-                    text: r.app.name;
-                    color: T.ink;
-                    font-family: T.ui;
-                    font-size: 13.5px;
-                    font-weight: 500;
-                    overflow: elide;
-                }
-                Rectangle {
-                    x: 84px;
-                    y: 28px;
-                    width: parent.width - 84px - 56px;
-                    height: 6px;
-                    border-radius: 3px;
-                    background: T.deep(112 / 255);
-                    border-width: 1px;
-                    border-color: T.lit(20 / 255);
-                    Rectangle {
-                        x: 0;
-                        y: 0;
-                        width: max(6px, parent.width * r.frac);
-                        height: 6px;
-                        border-radius: 3px;
-                        background: T.metal;
-                    }
-                }
-                Text {
-                    x: parent.width - self.width - 12px;
-                    y: 0;
-                    height: parent.height;
-                    vertical-alignment: center;
-                    text: r.count;
-                    font-family: T.mono;
-                    font-size: 11px;
-                    color: T.muted;
-                }
-                row-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.launch-app(r.app.id); }
-                    pointer-event(e) => {
-                        if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                            root.open-menu(r.app, self.absolute-position.x + self.mouse-x * root.zoom, self.absolute-position.y + self.mouse-y * root.zoom);
-                        }
-                    }
-                }
+            if root.mode == "used": MostUsedCard {
+                apps: root.used-rows;
+                rows: root.used-limit(root.card-size);
+                small: root.card-size == 0;
+                zoom: root.zoom;
+                open(id) => { root.launch-app(id); }
+                menu(a, x, y) => { root.open-menu(a, x, y); }
             }
         }
 

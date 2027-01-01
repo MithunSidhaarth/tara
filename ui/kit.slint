@@ -27,7 +27,7 @@ export struct AppRow { app: AppItem, group: string }
 export struct CalDay { text: string, today: bool, dim: bool }
 export struct ScreenDay { label: string, frac: float, today: bool }
 export struct ScreenApp { app: AppItem, time: string, frac: float }
-export struct CsageLimit { known: bool, frac: float, text: string, left: string }
+export struct CsageLimit { known: bool, frac: float, text: string, left: string, resets: string }
 export struct CsageAccount { name: string, five: CsageLimit, week: CsageLimit, problem: string }
 
 // One look in the picker, from src/look.rs.
@@ -193,6 +193,7 @@ export component AppCell inherits Rectangle {
     in property <length> icon: 60px;
     in property <length> text-size: 12.5px;
     in property <bool> selected: false;
+    in property <bool> one-line: false;
     // how much the widget holding this cell is scaled
     in property <float> zoom: 1;
     callback open();
@@ -214,9 +215,9 @@ export component AppCell inherits Rectangle {
     }
     Text {
         x: 4px;
-        y: root.icon + 16px;
+        y: root.icon + (root.one-line ? 13px : 16px);
         width: root.width - 8px;
-        height: root.text-size * 2.8;
+        height: root.text-size * (root.one-line ? 1.5 : 2.8);
         text: root.app.name;
         color: T.ink;
         font-family: T.ui;
@@ -224,7 +225,7 @@ export component AppCell inherits Rectangle {
         font-weight: 500;
         horizontal-alignment: center;
         vertical-alignment: top;
-        wrap: word-wrap;
+        wrap: root.one-line ? no-wrap : word-wrap;
         overflow: elide;
     }
     ta := TouchArea {
@@ -1056,6 +1057,8 @@ export component MenuRow inherits Rectangle {
 export component LimitBar inherits Rectangle {
     in property <string> label;
     in property <CsageLimit> l;
+    // room for the time left, when there is one
+    property <length> tail: l.left == "" ? 0px : 56px;
     height: 15px;
     Text {
         x: 0;
@@ -1071,7 +1074,7 @@ export component LimitBar inherits Rectangle {
     Rectangle {
         x: 20px;
         y: 4.5px;
-        width: root.width - 20px - 90px;
+        width: root.width - 20px - 34px - root.tail;
         height: 6px;
         border-radius: 3px;
         background: T.deep(120 / 255);
@@ -1087,7 +1090,7 @@ export component LimitBar inherits Rectangle {
         }
     }
     Text {
-        x: root.width - 88px;
+        x: root.width - 32px - root.tail;
         y: 0;
         width: 32px;
         height: parent.height;

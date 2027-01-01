@@ -1,0 +1,105 @@
+// Calendar: S this week, M the month with arrows, L adds week numbers and today's date.
+
+import { CalDay, T, Head, IconBtn } from "../kit.slint";
+import { Cap, RightCap } from "parts.slint";
+
+export struct Today { month: string, year: string, week: int, days: [CalDay], text: string }
+
+component Weekday inherits Text {
+    in property <int> i;
+    height: 18px;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    text: ["m", "t", "w", "t", "f", "s", "s"][i];
+    font-family: T.mono;
+    font-size: 11px;
+    color: i >= 5 ? T.accent-text : T.dim;
+}
+
+component DayCell inherits Rectangle {
+    in property <CalDay> c;
+    in property <bool> plate: true;
+    in property <length> text-size: 12.5px;
+    border-radius: min(c.today ? self.height / 2 : 11px, T.radius);
+    background: c.today ? T.metal
+        : c.dim || !plate ? transparent
+        : @linear-gradient(180deg, T.lit(14 / 255) 0%, T.lit(3 / 255) 100%);
+    border-width: c.today || (plate && !c.dim) ? 1px : 0px;
+    border-color: c.today ? @linear-gradient(160deg, #ffffffb0 0%, #ffffff10 50%, #ffffff55 100%)
+        : @linear-gradient(160deg, T.lit(32 / 255) 0%, T.lit(4 / 255) 55%, T.lit(16 / 255) 100%);
+    drop-shadow-blur: c.today ? 11px : 0px;
+    drop-shadow-offset-y: c.today ? 2px : 0px;
+    drop-shadow-color: c.today ? T.accent.with-alpha(0.75) : transparent;
+    Text {
+        text: c.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-family: T.mono;
+        font-size: root.text-size;
+        font-weight: c.today ? 500 : 400;
+        color: c.today ? T.on-accent : c.dim ? T.ink.with-alpha(48 / 255) : T.ink;
+    }
+}
+
+export component CalendarCard inherits Rectangle {
+    in property <int> size;
+    in property <string> title;
+    in property <string> year;
+    in property <[CalDay]> days;
+    in property <[int]> weeks;
+    in property <Today> today;
+    callback shift(int);
+
+    if size == 0: Rectangle {
+        Head { text: "~/" + today.month; sup: today.year; }
+        // "september 2027" leaves no room for the word
+        RightCap { y: 17px; right: 198px; text: (today.month.character-count > 7 ? "wk " : "week ") + today.week; }
+        for c[i] in today.days: Rectangle {
+            x: 22px + i * 25.33px;
+            y: 46px;
+            width: 24px;
+            height: 60px;
+            Weekday { x: 0; y: 0; width: 100%; i: i; }
+            DayCell { x: 0; y: 21px; width: 24px; height: 32px; c: c; plate: false; text-size: 12px; }
+        }
+    }
+    if size > 0: Rectangle {
+        property <length> left: size == 2 ? 60px : 22px;
+        property <length> cell: size == 2 ? 36px : 32px;
+        property <length> dx: (root.width - 22px - left - cell) / 6;
+        property <length> dy: size == 2 ? 40px : 35px;
+        property <length> top: size == 2 ? 90px : 75px;
+        Head { text: "~/" + root.title; sup: root.year; }
+        TouchArea {
+            x: 16px;
+            y: 10px;
+            width: 160px;
+            height: 30px;
+            mouse-cursor: pointer;
+            clicked => { root.shift(0); }
+        }
+        IconBtn { x: root.width - 88px; y: 10px; kind: "left"; clicked => { root.shift(-1); } }
+        IconBtn { x: root.width - 52px; y: 10px; kind: "right"; clicked => { root.shift(1); } }
+        for i in 7: Weekday { x: left + i * dx; y: top - 23px; width: cell; i: i; }
+        for c[i] in root.days: DayCell {
+            x: left + mod(i, 7) * dx;
+            y: top + floor(i / 7) * dy;
+            width: cell;
+            height: cell;
+            c: c;
+            text-size: root.size == 2 ? 13.5px : 12.5px;
+        }
+        if root.size == 2: Cap { x: 22px; y: top - 22px; text: "wk"; font-size: 11px; }
+        if root.size == 2: Rectangle {
+            for n[i] in root.weeks: Cap {
+                x: 22px;
+                y: top + i * dy;
+                height: cell;
+                vertical-alignment: center;
+                text: n;
+                font-size: 11px;
+            }
+        }
+        if root.size == 2: Cap { x: 22px; y: 337px; width: root.width - 44px; text: "today  ·  " + today.text; }
+    }
+}
