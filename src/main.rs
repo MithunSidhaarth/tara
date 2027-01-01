@@ -577,11 +577,16 @@ fn apply_look(ui: &AppWindow, name: &str) -> i32 {
         g.set_edge(ca(lk.edge.0, lk.edge.1));
         g.set_text(Brush::SolidColor(c(lk.text)));
         g.set_text_2(Brush::SolidColor(c(lk.text_2)));
+        // the look's accent drives both the functional accent and the focus ring
         g.set_accent(c(lk.accent));
+        g.set_focus(c(lk.accent));
+        g.set_panel_radius(lk.panel_radius);
     } else {
-        // dynamic Dawn: RC2 pure white (the gradient tokens stay unused while !fixed)
+        // dynamic Dawn: RC2 values unchanged (gradient/panel-radius stay unused while !fixed)
         g.set_text(Brush::SolidColor(Color::from_rgb_u8(255, 255, 255)));
         g.set_text_2(Brush::SolidColor(Color::from_argb_u8(0xcc, 255, 255, 255)));
+        g.set_accent(Color::from_rgb_u8(0xff, 0x3d, 0x12));
+        g.set_focus(Color::from_rgb_u8(0x59, 0xd0, 0xff));
     }
     index
 }

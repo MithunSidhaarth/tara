@@ -50,9 +50,9 @@ export global FrostMat {
 // of the clock-following wallpaper patch + phase scrim, and text re-themes from these
 // tokens (Theme.text / Theme.muted bind to them). Rust sets these from src/look.rs on a
 // look change. Values are the Dawn tokens so nothing looks wrong before Rust sets them.
-//   FOUNDATION WIRING (2027-01-01): panes + primary text theme from here; per-widget
-//   accent colours (#59d0ff focus ring, #ff3d12 timer, etc.) and per-look corner radius
-//   are NOT yet driven by the look — a flagged follow-up.
+//   WIRED (2027-01-01): panes, primary text, the functional accent (timer, pin, ruler,
+//   low-state), focus rings, and the panel corner radius all follow the look. NOT yet:
+//   per-look CELL radius (inner widget elements stay their hardcoded radii) — a follow-up.
 export global Look {
     in property <bool> fixed: false;            // false = dynamic frost (Dawn default)
     in property <color> g1: #3b3040;            // glass gradient: lightest (used when fixed)
@@ -60,11 +60,13 @@ export global Look {
     in property <color> g3: #1f1a26;            // darkest
     in property <color> rim: #ffd6c46b;         // 1.5px inside border (alpha baked)
     in property <color> edge: #ffe6dc4d;        // 1px top highlight
-    // Defaults are the RC2 dynamic-Dawn values (pure white), so the default look is
-    // pixel-identical to RC2; Rust sets the look's own tokens for Ember/Terminal.
-    in property <brush> text: #ffffff;
+    // Defaults are the RC2 dynamic-Dawn values, so the default look is pixel-identical to
+    // RC2; Rust sets the look's own tokens for Ember/Terminal.
+    in property <brush> text: #ffffff;          // pure white (Dawn dynamic)
     in property <brush> text-2: #ffffffcc;
-    in property <color> accent: #ff9e7a;
+    in property <color> accent: #ff3d12;        // functional accent: timer, pin, ruler, low-state, warm focus rings
+    in property <color> focus: #59d0ff;         // the cool focus ring (Key, slider, list rows)
+    in property <length> panel-radius: 26px;    // used only when `fixed` (Terminal 10, Ember 26)
 }
 
 export struct NpTrack {
@@ -113,7 +115,10 @@ export component FrostPane inherits Rectangle {
     in property <length> radius: 26px;
     in property <bool> hot: false;
     in property <bool> lifted: false;
-    border-radius: radius;
+    // Effective radius: a fixed look overrides the passed radius with its own panel
+    // radius (Terminal's sharp 10px); dynamic Dawn keeps the call-site radius (RC2).
+    property <length> r: Look.fixed ? Look.panel-radius : root.radius;
+    border-radius: r;
     // near-transparent fill gives Skia a surface to cast the long shadow from (same
     // trick the shell Frost used). FROST_SHADOW_2: long, x flips with the sun side.
     background: #00000001;
@@ -126,7 +131,7 @@ export component FrostPane inherits Rectangle {
     }
     // FROST_SHADOW_1: tight contact shadow, under the material.
     Rectangle {
-        border-radius: root.radius;
+        border-radius: root.r;
         background: #00000001;
         drop-shadow-blur: 4px;
         drop-shadow-offset-y: 3px;
@@ -134,7 +139,7 @@ export component FrostPane inherits Rectangle {
         drop-shadow-color: #080a1047;
         // the frosted material, clipped to the rounded pane
         Rectangle {
-            border-radius: root.radius;
+            border-radius: root.r;
             clip: true;
             // DYNAMIC (Dawn default): the clock-following wallpaper patch + phase scrim.
             if !Look.fixed: Rectangle {
@@ -171,7 +176,7 @@ export component FrostPane inherits Rectangle {
         }
         // 4 Rim — 1px inside; white .22 dynamic, the look's rim when fixed
         Rectangle {
-            border-radius: root.radius;
+            border-radius: root.r;
             border-width: 1px;
             border-color: Look.fixed ? Look.rim : #ffffff38;
         }
@@ -334,7 +339,7 @@ export component Key inherits Rectangle {
     Rectangle {
         visible: fs.has-focus;
         border-width: 2px;
-        border-color: #59d0ff;
+        border-color: Look.focus;
         border-radius: parent.border-radius + 2px;
     }
     fs := FocusScope {
@@ -391,7 +396,7 @@ export component ProgressSlider inherits FocusScope {
     }
     Rectangle { // focus ring
         visible: root.has-focus;
-        border-width: 2px; border-color: #59d0ff; border-radius: 6px;
+        border-width: 2px; border-color: Look.focus; border-radius: 6px;
     }
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -658,7 +663,7 @@ export component DayArc inherits Rectangle {
     }
     Rectangle {
         visible: fs.has-focus;
-        border-width: 2px; border-color: #ff3d12; border-radius: parent.border-radius + 3px;
+        border-width: 2px; border-color: Look.accent; border-radius: parent.border-radius + 3px;
     }
 
     content := Rectangle {
@@ -800,7 +805,7 @@ component PillBtn inherits Rectangle {
         horizontal-alignment: center; vertical-alignment: center;
         width: 100%; height: 100%;
     }
-    Rectangle { visible: fs.has-focus; border-width: 2px; border-color: #ff3d12; border-radius: parent.border-radius + 2px; }
+    Rectangle { visible: fs.has-focus; border-width: 2px; border-color: Look.accent; border-radius: parent.border-radius + 2px; }
     fs := FocusScope {
         key-pressed(e) => {
             if (e.text == " " || e.text == "\n") { root.clicked(); return EventResult.accept; }
@@ -846,7 +851,7 @@ export component FocusDial inherits Rectangle {
 
     property <color> fg: root.light ? #14161b : #ffffff;
     property <color> fg2: root.light ? #14161bcc : #ffffffcc;
-    property <color> acc: #ff3d12;
+    property <color> acc: Look.accent;
     property <color> cap: root.light ? #e4ddcc : #2a2724;
     property <color> capfg: root.light ? #14161b : #ece5d4;
 
@@ -955,7 +960,7 @@ export component FocusDial inherits Rectangle {
             Rectangle {
                 visible: fs.has-focus;
                 width: 100%; height: 100%; border-radius: root.dd / 2;
-                border-width: 2px; border-color: #ff3d12;
+                border-width: 2px; border-color: Look.accent;
             }
             fs := FocusScope {
                 key-pressed(e) => {
@@ -1363,7 +1368,7 @@ export component MonthGlance inherits Rectangle {
                     return EventResult.reject;
                 }
             }
-            Rectangle { visible: fs.has-focus; border-width: 2px; border-color: #ff3d12;
+            Rectangle { visible: fs.has-focus; border-width: 2px; border-color: Look.accent;
                 border-radius: 16px; }
             TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.next(); } }
             accessible-role: button;
@@ -1469,7 +1474,7 @@ component ClockFace inherits Rectangle {
         Rectangle { x: 32px - 1px; y: 9px; width: 2px; height: 23px; border-radius: 1px; background: root.capfg; }
     }
     // pin
-    Rectangle { x: 32px - 2.5px; y: 32px - 2.5px; width: 5px; height: 5px; border-radius: 2.5px; background: #ff3d12; }
+    Rectangle { x: 32px - 2.5px; y: 32px - 2.5px; width: 5px; height: 5px; border-radius: 2.5px; background: Look.accent; }
 }
 
 // HH:MM rolling digits (reuses the Digit roll). Hours and minutes count up, so the
@@ -1670,10 +1675,10 @@ export component Clock inherits Rectangle {
                 cur := Rectangle {
                     x: ruler.width * root.cur-frac - 1px;
                     y: 4px; width: 2px; height: parent.height - 8px;
-                    background: #ff3d12;
+                    background: Look.accent;
                     animate x { duration: root.scrubbing ? 0ms : (WidgetMotion.reduced ? 0ms : 260ms); easing: ease-out; }
                     Path { x: -4px; y: -5px; width: 10px; height: 6px;
-                        commands: "M 0 0 L 10 0 L 5 6 Z"; fill: #ff3d12; }
+                        commands: "M 0 0 L 10 0 L 5 6 Z"; fill: Look.accent; }
                 }
                 ta := TouchArea {
                     mouse-cursor: ew-resize;
@@ -1745,7 +1750,7 @@ component MatteCell inherits Rectangle {
     in property <bool> light;
     property <color> cap: root.light ? #e4ddcc : #2a2724;
     property <color> capfg: root.light ? #14161b : #ece5d4;
-    property <color> acc: #ff3d12;
+    property <color> acc: Look.accent;
     height: 24px;
     border-radius: 8px;
     background: root.cap;
@@ -1785,7 +1790,7 @@ component SysHero inherits VerticalLayout {
             font-family: "Bricolage Grotesque 96pt ExtraBold"; font-weight: 800; }
         Text { text: root.cell.unit; color: root.fg; font-size: 15px; vertical-alignment: bottom; }
     }
-    Text { text: root.cell.sub; color: root.cell.low ? #ff3d12 : root.fg2; font-size: 12px; overflow: elide; }
+    Text { text: root.cell.sub; color: root.cell.low ? Look.accent : root.fg2; font-size: 12px; overflow: elide; }
     Rectangle { vertical-stretch: 1; }
     MatteCell {
         frac: root.cell.frac; low: root.cell.low;

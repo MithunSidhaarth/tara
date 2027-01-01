@@ -19,8 +19,6 @@
 // is wired, so silence dead-code until then (removed when the Slint Look global lands).
 #![allow(dead_code)]
 
-use crate::contrast::{contrast, over, rgb};
-
 /// One look's tokens. Mirrors the Slint `Look` struct in spec §1 (kept in step when the
 /// Slint global is added). Lengths are logical px; fonts are family-name strings.
 #[derive(Clone, Debug)]
@@ -160,6 +158,7 @@ pub fn name_of(index: i32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contrast::{contrast, over, rgb};
 
     /// Contrast of opaque `fg` over glass stop `bg` (0xRRGGBB).
     fn ratio(fg: u32, bg: u32) -> f64 {
