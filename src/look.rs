@@ -147,10 +147,9 @@ pub const TERMINAL: Look = Look {
     mono_font: GEIST_MONO,
 };
 
-// Two more looks, prepared per the polish spec (§6.1 "Ten looks", values from
-// docs/upgrade/design/tara/v3/looks-data.js). DATA ONLY for now: carried in LOOKS so the
-// AA test covers them, but NOT yet in by_name/name_of or the picker — wiring waits for
-// Dev 2's app.slint base + the Manager's go. Both are dark (light:0), standard 26/12.
+// Two more looks, per the polish spec (§6.1 "Ten looks", values from
+// docs/upgrade/design/tara/v3/looks-data.js). Now selectable: wired into by_name/name_of
+// (picker slots 4 and 5) and the Theme Seg row. Both are dark (light:0), standard 26/12.
 pub const MIDNIGHT: Look = Look {
     name: "Midnight",
     g1: 0x1f2b4a,
@@ -210,28 +209,33 @@ pub const FOREST: Look = Look {
 /// The distinct token palettes this version ships, Dawn first (the default). "Dawn
 /// Fixed" is NOT a separate entry here: it is the Dawn palette rendered as a flat glass
 /// instead of the clock-following sky, so it shares DAWN's tokens and AA proof. Midnight
-/// and Forest are prepared (AA-tested) but not yet selectable — see their note above.
+/// and Forest are the two extra fixed looks (picker slots 4 and 5).
 pub const LOOKS: [&Look; 5] = [&DAWN, &EMBER, &TERMINAL, &MIDNIGHT, &FOREST];
 
 /// Map a stored look name to (picker index, the Look, is-it-a-fixed-look).
 /// Picker order: 0 Dawn (dynamic, clock-following — NOT fixed), 1 Dawn Fixed (Dawn's
-/// palette as a flat glass), 2 Ember, 3 Terminal. Ember/Terminal/Dawn-Fixed are fixed.
-/// An unknown name falls back to dynamic Dawn.
+/// palette as a flat glass), 2 Ember, 3 Terminal, 4 Midnight, 5 Forest. Every look but
+/// dynamic Dawn is fixed. An unknown name falls back to dynamic Dawn.
 pub fn by_name(name: &str) -> (i32, &'static Look, bool) {
     match name {
         "dawn-fixed" => (1, &DAWN, true),
         "ember" => (2, &EMBER, true),
         "terminal" => (3, &TERMINAL, true),
+        "midnight" => (4, &MIDNIGHT, true),
+        "forest" => (5, &FOREST, true),
         _ => (0, &DAWN, false),
     }
 }
 
-/// The stored name for a picker index (0 Dawn, 1 Dawn Fixed, 2 Ember, 3 Terminal).
+/// The stored name for a picker index (0 Dawn, 1 Dawn Fixed, 2 Ember, 3 Terminal,
+/// 4 Midnight, 5 Forest).
 pub fn name_of(index: i32) -> &'static str {
     match index {
         1 => "dawn-fixed",
         2 => "ember",
         3 => "terminal",
+        4 => "midnight",
+        5 => "forest",
         _ => "dawn",
     }
 }
@@ -291,15 +295,19 @@ mod tests {
 
     #[test]
     fn picker_index_round_trips_and_only_dynamic_dawn_is_unfixed() {
-        // name_of(i) -> by_name -> same index, for every picker slot.
-        for i in 0..4 {
+        // name_of(i) -> by_name -> same index, for every picker slot (0..=5).
+        for i in 0..6 {
             let (idx, _, _) = by_name(name_of(i));
             assert_eq!(idx, i, "index {i} did not round-trip");
         }
-        // Dawn (0) is the only dynamic look; the other three (incl. Dawn Fixed) are fixed.
+        // Dawn (0) is the only dynamic look; every other slot is a fixed look.
         assert!(!by_name("dawn").2, "dynamic Dawn must not be fixed");
         assert!(by_name("dawn-fixed").2, "Dawn Fixed must be fixed");
         assert!(by_name("ember").2 && by_name("terminal").2);
+        assert!(by_name("midnight").2 && by_name("forest").2);
+        // Midnight/Forest map to their own palettes.
+        assert_eq!(by_name("midnight").1.name, "Midnight");
+        assert_eq!(by_name("forest").1.name, "Forest");
         // Dawn Fixed shares Dawn's palette (same AA proof, no new tokens).
         assert_eq!(by_name("dawn-fixed").1.name, "Dawn");
         // An unknown name falls back to dynamic Dawn.
