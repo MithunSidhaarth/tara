@@ -741,10 +741,15 @@ export component AppWindow inherits Window {
     property <AppItem> ghost-app;
     property <length> ghost-x; property <length> ghost-y; property <length> ghost-s;
 
+    // Effective layout (polish-spec v3 §4.4): Shelves' two fixed 400px columns overlap
+    // below ~872px, so below 936px logical width Shelves falls back to the Library rule
+    // for the session (the saved `layout` is unchanged). Monolith/Ribbon pass through.
+    property <int> eff-layout: (layout == 1 && root.width < 936px) ? 0 : layout;
+
     // ---------- where the search bar sits for each layout ----------
-    property <length> sx: layout == 0 ? (root.width - 580px) / 2 : layout == 1 ? 36px : layout == 2 ? 64px : 108px;
-    property <length> sy: layout == 0 ? 52px : layout == 1 ? 36px : layout == 2 ? 64px : root.height - 36px - 214px + 20px;
-    property <length> sw: layout == 0 ? 580px : layout == 1 ? 400px : layout == 2 ? 552px : 248px;
+    property <length> sx: eff-layout == 0 ? (root.width - 580px) / 2 : eff-layout == 1 ? 36px : eff-layout == 2 ? 64px : 108px;
+    property <length> sy: eff-layout == 0 ? 52px : eff-layout == 1 ? 36px : eff-layout == 2 ? 64px : root.height - 36px - 214px + 20px;
+    property <length> sw: eff-layout == 0 ? 580px : eff-layout == 1 ? 400px : eff-layout == 2 ? 552px : 248px;
     property <length> sh: layout == 2 ? 64px : layout == 1 ? 50px : layout == 3 ? 44px : 52px;
     // Reserved region width (Rust-set = stack column + 48px gutter, 0 when no widgets
     // fit/shown). The app grid shrinks by this so a widget can never overlap the groups
@@ -818,11 +823,11 @@ export component AppWindow inherits Window {
                 root.dismiss();
                 return accept;
             }
-            if (root.layout == 0 && e.text == Key.PageDown) {
+            if (root.eff-layout == 0 && e.text == Key.PageDown) {
                 fs.lib-scroll = clamp(fs.lib-scroll + fs.lib-view - 40px, 0px, fs.lib-scroll-max);
                 return accept;
             }
-            if (root.layout == 0 && e.text == Key.PageUp) {
+            if (root.eff-layout == 0 && e.text == Key.PageUp) {
                 fs.lib-scroll = clamp(fs.lib-scroll - fs.lib-view + 40px, 0px, fs.lib-scroll-max);
                 return accept;
             }
@@ -944,7 +949,7 @@ export component AppWindow inherits Window {
         lib-clip := Rectangle {
             x: 0; y: 140px; width: root.width; height: root.height - 140px;
             clip: true;
-            visible: root.layout == 0;
+            visible: root.eff-layout == 0;
             TouchArea {
                 scroll-event(e) => {
                     fs.lib-scroll = clamp(fs.lib-scroll - e.delta-y, 0px, fs.lib-scroll-max);
@@ -956,7 +961,7 @@ export component AppWindow inherits Window {
             y: 10px - fs.lib-scroll + floor(i / fs.lib-cols) * fs.row-step;
             width: fs.tile-w;
             height: 212px;
-            shown: root.idle && root.layout == 0;
+            shown: root.idle && root.eff-layout == 0;
             order: i;
             tile := Frost {
                 x: 0; y: 0;
@@ -987,7 +992,7 @@ export component AppWindow inherits Window {
         // ---------------- Shelves ----------------
         for g[i] in root.shelf-left: Reveal {
             x: 36px; y: 104px + i * 122px; width: 400px; height: 110px;
-            shown: root.idle && root.layout == 1; order: i;
+            shown: root.idle && root.eff-layout == 1; order: i;
             Frost {
                 radius: 24px;
                 Caption { x: 18px; y: 12px; width: 240px; text: g.name; align: left; }
@@ -1006,7 +1011,7 @@ export component AppWindow inherits Window {
         }
         for g[i] in root.shelf-right: Reveal {
             x: root.width - 436px; y: 104px + i * 122px; width: 400px; height: 110px;
-            shown: root.idle && root.layout == 1; order: i + 1;
+            shown: root.idle && root.eff-layout == 1; order: i + 1;
             Frost {
                 radius: 24px;
                 Caption { x: 18px; y: 12px; width: 240px; text: g.name; align: left; }
@@ -1037,7 +1042,7 @@ export component AppWindow inherits Window {
             width: root.widget-stack-w; height: root.widget-stack-h;
             // M1 (Reviewer): below ~1264px the centred stack overlaps the two 400px
             // Shelves columns, so hide it until the window is wide enough for both.
-            shown: root.idle && root.layout == 1 && root.width >= 1264px;
+            shown: root.idle && root.eff-layout == 1 && root.width >= 1264px;
             order: 2;
             WidgetStack {
                 width: parent.width; height: parent.height;
@@ -1070,7 +1075,8 @@ export component AppWindow inherits Window {
             x: root.width - root.widget-stack-w - 24px;
             y: 150px;
             width: root.widget-stack-w; height: root.widget-stack-h;
-            shown: root.idle && root.layout == 0;
+            // (Library right rail; shown for the effective Library layout, fallback included)
+            shown: root.idle && root.eff-layout == 0;
             order: 6;
             WidgetStack {
                 width: parent.width; height: parent.height;
