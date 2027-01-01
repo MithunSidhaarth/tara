@@ -7,7 +7,8 @@ import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
 import { AboutSlint, ScrollView, Palette } from "std-widgets.slint";
 import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, CsageWidget, CsageAcct, WidgetMotion, FrostMat, FrostPane, Look } from "widgets.slint";
-export { WidgetMotion, FrostMat, Look }
+import { LookPicker, LookInfo } from "look-picker.slint";
+export { WidgetMotion, FrostMat, Look, LookInfo }
 
 // One widget in the host stack. kind = 0..8 (Rust maps the stored name), size 0/1/2.
 struct WidgetTile {
@@ -354,67 +355,6 @@ component Seg inherits Rectangle {
     }
 }
 
-// Theme-picker segment (polish-spec §6.5 + Designer fit spec): a 12px swatch dot
-// (the look's glass g2, 1px rim in the look's rim colour) then the label. Selected =
-// the Seg fill + weight 600 and a 2px accent ring on the dot. Its own component so the
-// shared Seg stays the v0.1.0 structure (the swatch layout must not widen other rows).
-// Segments stretch to equal width in their row rather than a fixed 100px, so the row
-// can't overflow if the panel's real inner width differs from the hand-computed 316.
-component LookSeg inherits Rectangle {
-    in property <string> text;
-    in property <bool> active;
-    in property <color> swatch-fill;
-    in property <brush> swatch-rim;
-    callback clicked();
-    height: 34px;
-    border-radius: 9px;
-    background: active ? @linear-gradient(180deg, Look.wash.with-alpha(85 / 255) 0%, Look.wash.with-alpha(34 / 255) 100%) : ta.has-hover ? Look.wash.with-alpha(20 / 255) : transparent;
-    animate background { duration: 160ms; }
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 6px;
-        alignment: start;
-        VerticalLayout {
-            alignment: center;
-            Rectangle {
-                width: 12px;
-                height: 12px;
-                border-radius: 6px;
-                background: root.swatch-fill;
-                border-width: 1px;
-                border-color: root.swatch-rim;
-                // selection ring: 2px accent, overlaid so it adds no layout width
-                Rectangle {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    width: 16px;
-                    height: 16px;
-                    border-radius: 8px;
-                    background: transparent;
-                    border-width: root.active ? 2px : 0px;
-                    border-color: Look.accent;
-                }
-            }
-        }
-        VerticalLayout {
-            alignment: center;
-            Text {
-                text: root.text;
-                color: Theme.text;
-                font-size: 12px;
-                font-weight: root.active ? 600 : 500;
-                vertical-alignment: center;
-                overflow: clip; // never ellipsis (Designer)
-            }
-        }
-    }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
 component Chip inherits Rectangle {
     in property <string> text;
     in property <bool> active;
@@ -724,7 +664,7 @@ export component AppWindow inherits Window {
     in property <string> status;
     in-out property <string> query;
     in-out property <int> layout: 0;
-    // Active look index, in look::PICKER order (0 = Dawn, dynamic). Drives the Theme picker's active state; Rust sets
+    // Active look index, in look::PICKER order (0 = Dawn, dynamic). Rust sets
     // the Look global + saves on a change.
     in-out property <int> look-index: 0;
     // The stock Slint parts (scrollbars, the Made with Slint badge) follow Windows' light or
@@ -739,11 +679,7 @@ export component AppWindow inherits Window {
             Palette.color-scheme = root.system-scheme;
         }
     }
-    // Theme-picker swatch colours, one per picker slot, set by Rust from look.rs (the
-    // single source): fill = that look's glass g2, rim = its rim. Picker-index order, so
-    // they cannot drift if a look's g2 changes.
-    in property <[color]> look-swatch-fills;
-    in property <[brush]> look-swatch-rims;
+    in property <[LookInfo]> looks;   // every saved look, from look.rs
     in-out property <int> welcome: 0;
     // Widget host (off by default). Several widgets stack in the reserved region,
     // top→bottom; Rust owns the list (built from config, capped to what fits) and the
@@ -1576,28 +1512,7 @@ export component AppWindow inherits Window {
                         spacing: 3px;
                         for t[i] in ["Library", "Shelves", "Monolith", "Ribbon"]: Seg { text: t; active: root.layout == i; clicked => { root.set-layout(i); } }
                     }
-                    // Theme: Dawn follows the clock; every other look is fixed. Labels are in
-                    // look::PICKER order (a test checks it). Three to a row; "High contrast" is
-                    // the widest label, so it gets the two-wide last row.
-                    Text { text: "Theme"; color: Theme.muted; font-size: 12px; }
-                    VerticalLayout {
-                        spacing: 8px;
-                        for row[r] in [
-                            ["Dawn", "Ember", "Terminal"],
-                            ["Midnight", "Paper", "Forest"],
-                            ["Harbor", "Sunset", "Graphite"],
-                            ["High contrast", "Dawn Fixed"],
-                        ]: HorizontalLayout {
-                            spacing: 8px;
-                            for label[j] in row: LookSeg {
-                                text: label;
-                                active: root.look-index == r * 3 + j;
-                                swatch-fill: root.look-swatch-fills[r * 3 + j];
-                                swatch-rim: root.look-swatch-rims[r * 3 + j];
-                                clicked => { root.set-look(r * 3 + j); }
-                            }
-                        }
-                    }
+                    LookPicker { looks: root.looks; current: root.look-index; pick(i) => { root.set-look(i); } }
                     Text { text: "Icons"; color: Theme.muted; font-size: 12px; }
                     HorizontalLayout {
                         spacing: 3px;

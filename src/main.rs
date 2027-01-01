@@ -160,23 +160,26 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_np_hide_titles(cfg.np_hide_titles);
     ui.global::<Theme>().set_cs_hide_names(cfg.csage_hide_names);
     ui.set_look_index(apply_look(&ui, &cfg.look));
-    // Theme-picker swatch colours, sourced from look.rs (single source) in picker-index
-    // order so they can't drift from the looks themselves: fill = glass g2, rim = rim.
+    // Picker previews, sourced from look.rs so they can't drift from the looks themselves.
     {
-        use slint::{Brush, Color};
-        let (mut fills, mut rims) = (Vec::new(), Vec::new());
-        for (_, lk, _) in look::PICKER {
-            fills.push(Color::from_rgb_u8((lk.g2 >> 16) as u8, (lk.g2 >> 8) as u8, lk.g2 as u8));
-            let a = (lk.rim.1 * 255.0).round().clamp(0.0, 255.0) as u8;
-            rims.push(Brush::SolidColor(Color::from_argb_u8(
-                a,
-                (lk.rim.0 >> 16) as u8,
-                (lk.rim.0 >> 8) as u8,
-                lk.rim.0 as u8,
-            )));
-        }
-        ui.set_look_swatch_fills(model(fills));
-        ui.set_look_swatch_rims(model(rims));
+        use slint::Color;
+        let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
+        let looks = look::PICKER.iter().map(|(id, lk, _)| {
+            let (name, blurb) = look::title(id);
+            LookInfo {
+                name: name.into(),
+                blurb: blurb.into(),
+                sky1: c(lk.sky[0].0),
+                sky2: c(lk.sky[1].0),
+                sky3: c(lk.sky[2].0),
+                sky_mid: lk.sky[1].1,
+                g1: c(lk.g1),
+                g2: c(lk.g2),
+                g3: c(lk.g3),
+                rim: c(lk.rim.0).with_alpha(lk.rim.1 as f32),
+            }
+        });
+        ui.set_looks(model(looks.collect()));
     }
     ui.set_np_track(np_sample_tracks()[0].clone());
     ui.set_np_pos(0);
@@ -609,6 +612,7 @@ fn apply_look(ui: &AppWindow, name: &str) -> i32 {
     g.set_acct(c(lk.accent_small));
     g.set_on_acc(c(lk.on_accent));
     g.set_sel(ca(lk.sel().0, lk.sel().1));
+    g.set_cell_sel(ca(lk.cell_sel().0, lk.cell_sel().1));
     g.set_hov(ca(lk.hov().0, lk.hov().1));
     g.set_line(ca(lk.line().0, lk.line().1));
     let light = fixed && lk.light;

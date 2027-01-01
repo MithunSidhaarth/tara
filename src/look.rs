@@ -384,7 +384,8 @@ pub const CONTRAST: Look = Look {
 
 /// Every look that can be saved, in picker order: (name saved in config.json, palette,
 /// fixed?). The first ten are the picker's cells. "dawn-fixed" (Dawn as flat glass instead
-/// of the clock-following sky) shipped in v0.1.1: it still loads, but has no cell of its own.
+/// of the clock-following sky) is not a cell: the picker shows it as Dawn with
+/// "Same colours all day" on (ui/look-picker.slint relies on it being index 10).
 /// Only Dawn is not fixed: it follows the clock. Saved names must never change, or a user's
 /// choice would fall back to Dawn.
 pub const PICKER: [(&str, &Look, bool); 11] = [
@@ -415,6 +416,11 @@ impl Look {
     /// segment, hover, and hairline.
     pub fn sel(&self) -> (u32, f64) {
         if self.light { (0xffffff, 0.75) } else { (0xffffff, 0.16) }
+    }
+    /// Selected look cell: darker than the pane, so the accent ring also shows on the frost
+    /// of dynamic Dawn over a bright wallpaper (Designer).
+    pub fn cell_sel(&self) -> (u32, f64) {
+        if self.light { self.sel() } else { (0x000000, 0.22) }
     }
     pub fn hov(&self) -> (u32, f64) {
         if self.light { (0x3c280a, 0.08) } else { (0xffffff, 0.08) }
@@ -518,12 +524,12 @@ mod tests {
             for g in [look.g1, look.g2, look.g3].map(rgb) {
                 let track = on(g, look.chip);
                 for (label, fg, bg, min) in [
-                    ("name on selected cell", look.text, on(g, look.sel()), 4.5),
+                    ("name on selected cell", look.text, on(g, look.cell_sel()), 4.5),
                     ("name on hover cell", look.text, on(g, look.hov()), 4.5),
                     ("text on selected segment", look.text, on(track, look.sel()), 4.5),
                     ("text on hover segment", look.text, on(track, look.hov()), 4.5),
                     ("helper on hover row", look.text_2, on(track, look.sel()), 4.5),
-                    ("ring on selected cell", look.accent_small, on(g, look.sel()), 3.0),
+                    ("ring on selected cell", look.accent_small, on(g, look.cell_sel()), 3.0),
                     ("bar on selected segment", look.accent_small, on(track, look.sel()), 3.0),
                     ("switch track on glass", look.accent, g, 3.0),
                 ] {
@@ -544,10 +550,11 @@ mod tests {
         for tint in [TINT_DAWN, TINT_DAY, TINT_DUSK, TINT_NIGHT] {
             let top = frost_on_white(tint, 0.10);
             let body = frost_on_white(tint, 0.045);
-            let sel = over(body, white, DAWN.sel().1);
+            let sel = over(body, rgb(DAWN.cell_sel().0), DAWN.cell_sel().1);
             for (label, c, min) in [
                 ("tab bar", contrast(rgb(DAWN.accent_small), top), 3.0),
                 ("ring", contrast(rgb(DAWN.accent_small), body), 3.0),
+                ("ring on selected cell", contrast(rgb(DAWN.accent_small), sel), 3.0),
                 ("switch track", contrast(rgb(DAWN.accent), body), 3.0),
                 ("name on selected cell", contrast(white, sel), 4.5),
             ] {
@@ -569,7 +576,7 @@ mod tests {
             ["Dawn", "Ember", "Terminal", "Midnight", "Paper",
              "Forest", "Harbor", "Sunset", "Graphite", "High contrast"]
         );
-        assert_eq!(title("dawn-fixed").0, "Dawn Fixed");
+        assert_eq!((name_of(10), title("dawn-fixed").0), ("dawn-fixed", "Dawn Fixed"));
         // Dawn is the only look that follows the clock; Paper is the only light one.
         assert_eq!(PICKER.iter().filter(|p| !p.2).count(), 1);
         assert!(PICKER.iter().all(|p| p.1.light == (p.0 == "paper")));
@@ -583,17 +590,5 @@ mod tests {
         }
         assert_eq!(name_of(-1), "dawn");
         assert_eq!(name_of(99), "dawn");
-    }
-
-    /// The picker labels live in ui/app.slint; keep them in PICKER order.
-    #[test]
-    fn picker_labels_match_the_ui() {
-        let ui = include_str!("../ui/app.slint");
-        let mut from = ui.find("for row[r] in [").expect("picker rows");
-        for (id, _, _) in PICKER {
-            let label = title(id).0;
-            let quoted = format!("\"{label}\"");
-            from += ui[from..].find(&quoted).unwrap_or_else(|| panic!("{label} out of order"));
-        }
     }
 }
