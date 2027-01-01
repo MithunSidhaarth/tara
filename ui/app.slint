@@ -5,7 +5,7 @@
 import "fonts/Geist-400.ttf";
 import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
-import { AboutSlint } from "std-widgets.slint";
+import { AboutSlint, ScrollView } from "std-widgets.slint";
 import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, WidgetMotion, FrostMat, FrostPane } from "widgets.slint";
 export { WidgetMotion, FrostMat }
 
@@ -1237,7 +1237,7 @@ export component AppWindow inherits Window {
             accessible-action-default => { root.look-open = !root.look-open; root.menu-open = false; }
         }
         Rectangle {
-            x: root.width - 396px; y: root.look-open ? 88px : 78px; width: 360px; height: 712px;
+            x: root.width - 396px; y: root.look-open ? 88px : 78px; width: 360px; height: min(712px, root.height - 104px);
             opacity: root.look-open ? 1 : 0;
             visible: self.opacity > 0.01;
             animate opacity { duration: Theme.d * 0.7; easing: ease-out-quint; }
@@ -1249,6 +1249,12 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     padding: 18px;
                     spacing: 10px;
+                    // V-2: the settings rows scroll; the Back/Quit row below stays pinned.
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            width: parent.visible-width;
+                            spacing: 10px;
                     Text { text: "Layout"; color: Theme.muted; font-size: 12px; }
                     HorizontalLayout {
                         spacing: 3px;
@@ -1336,6 +1342,8 @@ export component AppWindow inherits Window {
                     Pill { text: "Customize apps and groups"; clicked => { root.look-open = false; root.cz-open = true; } }
                     Pill { text: "Replay welcome"; clicked => { root.look-open = false; root.replay(); } }
                     Pill { text: "About & privacy"; clicked => { root.look-open = false; root.about-open = true; } }
+                        }
+                    }
                     HorizontalLayout {
                         spacing: 8px;
                         Pill { text: "Back to desktop"; clicked => { root.look-open = false; root.to-desktop(); } }
@@ -1359,7 +1367,13 @@ export component AppWindow inherits Window {
                 lifted: true;
                 TouchArea { }
                 VerticalLayout {
-                    x: 26px; y: 26px; width: parent.width - 52px; spacing: 8px;
+                    padding: 26px; spacing: 10px;
+                    // V-1: the about content scrolls; Done below stays pinned.
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            width: parent.visible-width;
+                            spacing: 8px;
                     Text { text: "About Tara"; color: Theme.text; font-size: 24px; font-weight: 600; }
                     Text { text: "Version " + root.version + " · early version for Windows"; color: Theme.muted; font-size: 14px; }
                     Text {
@@ -1378,7 +1392,8 @@ export component AppWindow inherits Window {
                         text: "Tara is released under the MIT License.\nBuilt with Slint (slint.dev), used under its royalty-free desktop licence.\nBundled fonts — Geist, Geist Mono and Bricolage Grotesque — under the SIL Open Font License 1.1.";
                         color: Theme.muted; font-size: 13px; wrap: word-wrap;
                     }
-                    Rectangle { height: 2px; }
+                        }
+                    }
                     Pill { text: "Done"; clicked => { root.about-open = false; } }
                 }
             }
