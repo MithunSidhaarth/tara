@@ -165,8 +165,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         use slint::{Brush, Color};
         let (mut fills, mut rims) = (Vec::new(), Vec::new());
-        for i in 0..6 {
-            let (_, lk, _) = look::by_name(look::name_of(i));
+        for (_, lk, _) in look::PICKER {
             fills.push(Color::from_rgb_u8((lk.g2 >> 16) as u8, (lk.g2 >> 8) as u8, lk.g2 as u8));
             let a = (lk.rim.1 * 255.0).round().clamp(0.0, 255.0) as u8;
             rims.push(Brush::SolidColor(Color::from_argb_u8(
@@ -604,6 +603,14 @@ fn apply_look(ui: &AppWindow, name: &str) -> i32 {
     g.set_paper(c(lk.paper));
     g.set_paper2(c(lk.paper2));
     g.set_ink(c(lk.ink));
+    // Settings panel: always the palette's own values, in dynamic Dawn too, because the
+    // functional accent (#ff3d12) is too dark on frost.
+    g.set_acc(c(lk.accent));
+    g.set_acct(c(lk.accent_small));
+    g.set_on_acc(c(lk.on_accent));
+    g.set_sel(ca(lk.sel().0, lk.sel().1));
+    g.set_hov(ca(lk.hov().0, lk.hov().1));
+    g.set_line(ca(lk.line().0, lk.line().1));
     let light = fixed && lk.light;
     g.set_light(light);
     g.set_wash(if light { c(lk.text) } else { c(0xffffff) });
@@ -616,6 +623,7 @@ fn apply_look(ui: &AppWindow, name: &str) -> i32 {
         g.set_edge(ca(lk.edge.0, lk.edge.1));
         g.set_text(Brush::SolidColor(c(lk.text)));
         g.set_text_2(Brush::SolidColor(c(lk.text_2)));
+        g.set_dim(Brush::SolidColor(c(lk.dim)));
         // the look's accent drives both the functional accent and the focus ring
         g.set_accent(c(lk.accent));
         g.set_focus(c(lk.accent));
@@ -626,6 +634,8 @@ fn apply_look(ui: &AppWindow, name: &str) -> i32 {
         // dynamic Dawn: RC2 values unchanged (gradient/panel-radius stay unused while !fixed)
         g.set_text(Brush::SolidColor(Color::from_rgb_u8(255, 255, 255)));
         g.set_text_2(Brush::SolidColor(Color::from_argb_u8(0xcc, 255, 255, 255)));
+        // same as text-2: the palette's dim is under 4.5:1 on frost over a white wallpaper
+        g.set_dim(Brush::SolidColor(Color::from_argb_u8(0xcc, 255, 255, 255)));
         g.set_accent(Color::from_rgb_u8(0xff, 0x3d, 0x12));
         g.set_accent_small(Color::from_rgb_u8(0xff, 0x3d, 0x12));
         g.set_focus(Color::from_rgb_u8(0x59, 0xd0, 0xff));

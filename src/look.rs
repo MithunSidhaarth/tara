@@ -1,22 +1,17 @@
-//! Fixed "looks" — Dawn (default), Ember and Terminal — the token sets behind the
-//! later-version Look picker (docs/upgrade/design/tara/v3/slint-tokens.md §1–2, the
-//! mocks Reviewer 1 passed).
+//! The looks: token sets behind the Theme picker, from the Designer's "Ten looks"
+//! (docs/upgrade/design/tara/v3/looks-data.js and slint-tokens.md in the Aki repo).
 //!
-//! FOUNDATION ONLY (CEO call, 2027-01-01): this module is the token DATA plus an AA
-//! contrast proof. It is NOT wired into the render path yet — the picker and the Slint
-//! `Look` global come next, once the data is trusted. A fixed look replaces the
-//! clock-following frosted material with a flat glass gradient (g1→g2→g3) and a fixed
-//! backdrop, so a look's worst-case contrast is a plain text colour over its lightest
-//! glass stop — exactly what the Designer's own tool (_tools/tara-looks-contrast.mjs)
-//! computes, and what the test below re-checks in Rust.
+//! A fixed look replaces the clock-following frosted material with a flat glass gradient
+//! (g1 -> g2 -> g3), so its contrast does not depend on the wallpaper and the tests below
+//! can prove it. Geometry is the same in every look: only colour, radius, font and glow
+//! change. Not drawn yet: `glow` and the per-look fonts.
 //!
 //! Every colour is 0xRRGGBB. Alpha-bearing tokens (rim, edge, bloom, track, chip) are
 //! (rgb, alpha) so the eventual Slint layer can build the brush. `inactive` is exempt
 //! from AA by design (spec line 119). Don't change a colour here without re-running the
 //! test — the Designer's numbers and these must agree.
 
-// The full token set is the deliverable; most fields have no consumer until the picker
-// is wired, so silence dead-code until then (removed when the Slint Look global lands).
+// Some tokens (glow, fonts, dim, inactive, edge) have no consumer in the UI yet.
 #![allow(dead_code)]
 
 /// One look's tokens. Mirrors the Slint `Look` struct in spec §1 (kept in step when the
@@ -24,6 +19,8 @@
 #[derive(Clone, Debug)]
 pub struct Look {
     pub name: &'static str,
+    pub blurb: &'static str,     // one line under the picker
+    pub sky: [(u32, f32); 3],    // picker preview: wallpaper gradient (colour, stop), top to bottom
     pub light: bool, // light panes with ink text (Paper); false = dark glass
     // panel glass gradient (160°): g1 at 0% (lightest), g2 at 55%, g3 at 100% (darkest)
     pub g1: u32,
@@ -70,6 +67,8 @@ pub const WARN_LIGHT: u32 = 0xb3261e;
 
 pub const DAWN: Look = Look {
     name: "Dawn",
+    blurb: "Soft morning glass. The default.",
+    sky: [(0x3d63b8, 0.0), (0x7da0d8, 0.55), (0xf1c7a6, 1.0)],
     light: false,
     g1: 0x3b3040,
     g2: 0x2b2434,
@@ -99,6 +98,8 @@ pub const DAWN: Look = Look {
 
 pub const EMBER: Look = Look {
     name: "Ember",
+    blurb: "Red glass on black.",
+    sky: [(0x000000, 0.0), (0x000000, 0.5), (0x000000, 1.0)],
     light: false,
     g1: 0x47160f,
     g2: 0x2a0c09,
@@ -128,6 +129,8 @@ pub const EMBER: Look = Look {
 
 pub const TERMINAL: Look = Look {
     name: "Terminal",
+    blurb: "Green phosphor, for people who like it.",
+    sky: [(0x000000, 0.0), (0x000000, 0.5), (0x000000, 1.0)],
     light: false,
     g1: 0x0d1c12,
     g2: 0x08130c,
@@ -161,6 +164,8 @@ pub const TERMINAL: Look = Look {
 // (picker slots 4 and 5) and the Theme Seg row. Both are dark (light:0), standard 26/12.
 pub const MIDNIGHT: Look = Look {
     name: "Midnight",
+    blurb: "Deep blue and calm. Easy at night.",
+    sky: [(0x0b1430, 0.0), (0x1c2f63, 0.60), (0x33508f, 1.0)],
     light: false,
     g1: 0x1f2b4a,
     g2: 0x151f38,
@@ -190,6 +195,8 @@ pub const MIDNIGHT: Look = Look {
 
 pub const FOREST: Look = Look {
     name: "Forest",
+    blurb: "Deep green and quiet.",
+    sky: [(0x10261a, 0.0), (0x2a5a3e, 0.60), (0x6e9a6a, 1.0)],
     light: false,
     g1: 0x1d3a29,
     g2: 0x132a1d,
@@ -217,38 +224,215 @@ pub const FOREST: Look = Look {
     mono_font: GEIST_MONO,
 };
 
-/// The distinct token palettes this version ships, Dawn first (the default). "Dawn
-/// Fixed" is NOT a separate entry here: it is the Dawn palette rendered as a flat glass
-/// instead of the clock-following sky, so it shares DAWN's tokens and AA proof. Midnight
-/// and Forest are the two extra fixed looks (picker slots 4 and 5).
-pub const LOOKS: [&Look; 5] = [&DAWN, &EMBER, &TERMINAL, &MIDNIGHT, &FOREST];
+// The last five of the Designer's ten. Values from looks-data.js, except the Month ticket
+// (paper, paper2, ink), which that file does not define: those follow the same recipe as the
+// earlier looks (a pale tint of the hue, with the darkest glass stop as ink).
+pub const HARBOR: Look = Look {
+    name: "Harbor",
+    blurb: "Sea blue with a warm gold touch.",
+    sky: [(0x0a2234, 0.0), (0x1c5a7c, 0.55), (0xe9b97a, 1.0)],
+    light: false,
+    g1: 0x163e55,
+    g2: 0x0f2c40,
+    g3: 0x091d2c,
+    rim: (0x96cdeb, 0.38),
+    edge: (0xc8e6f5, 0.26),
+    bloom: (0xffc857, 0.08),
+    text: 0xeef8ff,
+    text_2: 0xc0dcec,
+    dim: 0x9cc0d6,
+    inactive: 0x6f93aa,
+    accent: 0xffc857,
+    accent_small: 0xffd37a,
+    on_accent: 0x091d2c,
+    track: (0x000000, 0.38),
+    chip: (0x000000, 0.28),
+    paper: 0xe2eef5,
+    paper2: 0xcde0eb,
+    ink: 0x091d2c,
+    panel_radius: 26.0,
+    cell_radius: 12.0,
+    glow: true,
+    ui_font: GEIST,
+    display_font: BRICOLAGE,
+    mono_font: GEIST_MONO,
+};
 
-/// Map a stored look name to (picker index, the Look, is-it-a-fixed-look).
-/// Picker order: 0 Dawn (dynamic, clock-following — NOT fixed), 1 Dawn Fixed (Dawn's
-/// palette as a flat glass), 2 Ember, 3 Terminal, 4 Midnight, 5 Forest. Every look but
-/// dynamic Dawn is fixed. An unknown name falls back to dynamic Dawn.
-pub fn by_name(name: &str) -> (i32, &'static Look, bool) {
-    match name {
-        "dawn-fixed" => (1, &DAWN, true),
-        "ember" => (2, &EMBER, true),
-        "terminal" => (3, &TERMINAL, true),
-        "midnight" => (4, &MIDNIGHT, true),
-        "forest" => (5, &FOREST, true),
-        _ => (0, &DAWN, false),
+pub const SUNSET: Look = Look {
+    name: "Sunset",
+    blurb: "Warm amber and brown.",
+    sky: [(0x3a1f3a, 0.0), (0xb5563a, 0.55), (0xf4b070, 1.0)],
+    light: false,
+    g1: 0x4a2b1c,
+    g2: 0x331d13,
+    g3: 0x21120b,
+    rim: (0xffbe78, 0.42),
+    edge: (0xffdcb4, 0.30),
+    bloom: (0xffa63d, 0.10),
+    text: 0xfff1e4,
+    text_2: 0xecceb6,
+    dim: 0xcfae95,
+    inactive: 0xa08068,
+    accent: 0xffa63d,
+    accent_small: 0xffb862,
+    on_accent: 0x21120b,
+    track: (0x000000, 0.38),
+    chip: (0x000000, 0.28),
+    paper: 0xf6e7d8,
+    paper2: 0xead3bd,
+    ink: 0x21120b,
+    panel_radius: 26.0,
+    cell_radius: 12.0,
+    glow: true,
+    ui_font: GEIST,
+    display_font: BRICOLAGE,
+    mono_font: GEIST_MONO,
+};
+
+pub const GRAPHITE: Look = Look {
+    name: "Graphite",
+    blurb: "Neutral grey. Goes with anything.",
+    sky: [(0x2a2c30, 0.0), (0x4a4d54, 0.60), (0x7a7e86, 1.0)],
+    light: false,
+    g1: 0x34363b,
+    g2: 0x26282c,
+    g3: 0x1a1b1e,
+    rim: (0xffffff, 0.26),
+    edge: (0xffffff, 0.22),
+    bloom: (0xffffff, 0.05),
+    text: 0xf4f5f7,
+    text_2: 0xcfd2d8,
+    dim: 0xaeb2ba,
+    inactive: 0x82868e,
+    accent: 0xf2f3f5,
+    accent_small: 0xffffff,
+    on_accent: 0x1a1b1e,
+    track: (0x000000, 0.40),
+    chip: (0x000000, 0.28),
+    paper: 0xe8e9ec,
+    paper2: 0xd5d7dc,
+    ink: 0x1a1b1e,
+    panel_radius: 18.0,
+    cell_radius: 10.0,
+    glow: false,
+    ui_font: GEIST,
+    display_font: BRICOLAGE,
+    mono_font: GEIST_MONO,
+};
+
+pub const PAPER: Look = Look {
+    name: "Paper",
+    blurb: "Clean and bright, like a notebook.",
+    sky: [(0x9fb2c8, 0.0), (0xc9d2d8, 0.55), (0xe8dcc6, 1.0)],
+    light: true,
+    g1: 0xfbf7ee,
+    g2: 0xf4ecdc,
+    g3: 0xebe1ca,
+    rim: (0x463214, 0.28),
+    edge: (0xffffff, 0.90),
+    bloom: (0x000000, 0.10),
+    text: 0x1d1a14,
+    text_2: 0x453e33,
+    dim: 0x5f5748,
+    inactive: 0x8a8170,
+    accent: 0xc2410c,
+    accent_small: 0x9a3208,
+    on_accent: 0xfff8f0,
+    track: (0x3c280a, 0.16),
+    chip: (0x3c280a, 0.07),
+    paper: 0xfffdf7,
+    paper2: 0xe2d6bc,
+    ink: 0x1d1a14,
+    panel_radius: 22.0,
+    cell_radius: 12.0,
+    glow: false,
+    ui_font: GEIST,
+    display_font: BRICOLAGE,
+    mono_font: GEIST_MONO,
+};
+
+pub const CONTRAST: Look = Look {
+    name: "High contrast",
+    blurb: "Black and white with bright yellow. Easy to read.",
+    sky: [(0x1a1a1a, 0.0), (0x2a2a2a, 0.5), (0x3a3a3a, 1.0)],
+    light: false,
+    g1: 0x000000,
+    g2: 0x000000,
+    g3: 0x000000,
+    rim: (0xffffff, 0.95),
+    edge: (0xffffff, 0.00),
+    bloom: (0x000000, 0.00),
+    text: 0xffffff,
+    text_2: 0xffffff,
+    dim: 0xe6e6e6,
+    inactive: 0xa8a8a8,
+    accent: 0xffe600,
+    accent_small: 0xffe600,
+    on_accent: 0x000000,
+    track: (0xffffff, 0.28),
+    chip: (0xffffff, 0.10),
+    paper: 0xffffff,
+    paper2: 0xd0d0d0,
+    ink: 0x000000,
+    panel_radius: 14.0,
+    cell_radius: 8.0,
+    glow: false,
+    ui_font: GEIST,
+    display_font: BRICOLAGE,
+    mono_font: GEIST_MONO,
+};
+
+/// Every look that can be saved, in picker order: (name saved in config.json, palette,
+/// fixed?). The first ten are the picker's cells. "dawn-fixed" (Dawn as flat glass instead
+/// of the clock-following sky) shipped in v0.1.1: it still loads, but has no cell of its own.
+/// Only Dawn is not fixed: it follows the clock. Saved names must never change, or a user's
+/// choice would fall back to Dawn.
+pub const PICKER: [(&str, &Look, bool); 11] = [
+    ("dawn", &DAWN, false),
+    ("ember", &EMBER, true),
+    ("terminal", &TERMINAL, true),
+    ("midnight", &MIDNIGHT, true),
+    ("paper", &PAPER, true),
+    ("forest", &FOREST, true),
+    ("harbor", &HARBOR, true),
+    ("sunset", &SUNSET, true),
+    ("graphite", &GRAPHITE, true),
+    ("contrast", &CONTRAST, true),
+    ("dawn-fixed", &DAWN, true),
+];
+
+/// Title and one-line blurb shown in the picker for a saved name.
+pub fn title(name: &str) -> (&'static str, &'static str) {
+    if name == "dawn-fixed" {
+        return ("Dawn Fixed", "The Dawn colours, the same all day.");
+    }
+    let lk = by_name(name).1;
+    (lk.name, lk.blurb)
+}
+
+impl Look {
+    /// Settings panel fills (v6 spec section 9), drawn over the glass: selected cell or
+    /// segment, hover, and hairline.
+    pub fn sel(&self) -> (u32, f64) {
+        if self.light { (0xffffff, 0.75) } else { (0xffffff, 0.16) }
+    }
+    pub fn hov(&self) -> (u32, f64) {
+        if self.light { (0x3c280a, 0.08) } else { (0xffffff, 0.08) }
+    }
+    pub fn line(&self) -> (u32, f64) {
+        if self.light { (0x3c280a, 0.22) } else { (0xffffff, 0.16) }
     }
 }
 
-/// The stored name for a picker index (0 Dawn, 1 Dawn Fixed, 2 Ember, 3 Terminal,
-/// 4 Midnight, 5 Forest).
+/// Saved name -> (picker index, the look, fixed?). An unknown name is dynamic Dawn.
+pub fn by_name(name: &str) -> (i32, &'static Look, bool) {
+    let i = PICKER.iter().position(|p| p.0 == name).unwrap_or(0);
+    (i as i32, PICKER[i].1, PICKER[i].2)
+}
+
+/// Picker index -> the name to save. Out of range is dynamic Dawn.
 pub fn name_of(index: i32) -> &'static str {
-    match index {
-        1 => "dawn-fixed",
-        2 => "ember",
-        3 => "terminal",
-        4 => "midnight",
-        5 => "forest",
-        _ => "dawn",
-    }
+    usize::try_from(index).ok().and_then(|i| PICKER.get(i)).map_or("dawn", |p| p.0)
 }
 
 #[cfg(test)]
@@ -267,62 +451,149 @@ mod tests {
         contrast(rgb(fg), cell)
     }
 
-    /// Every look (all dark, light text) keeps its text pairs at AA and graphics at 3:1,
-    /// taken at the worst point — light text's lowest contrast is over the LIGHTEST glass
-    /// stop (g1); the chip fill only darkens, so it can't make a passing pair fail. The
-    /// `inactive` colour is exempt by design and not checked.
+    /// Text pairs reach 4.5:1 and graphics 3:1 on every glass stop, bare and with the chip
+    /// fill. All three stops are checked because the worst one differs: the lightest for
+    /// light text, the darkest for Paper's ink. `inactive` is exempt by design.
     #[test]
     fn every_look_meets_aa() {
-        for look in LOOKS {
-            // body text, over bare glass (headers/captions sit on the pane)
-            for (label, fg) in [("text", look.text), ("text-2", look.text_2), ("dim", look.dim)] {
-                let c = ratio(fg, look.g1);
-                assert!(c >= 4.5, "{} {label} {c:.2} < 4.5:1 over g1", look.name);
-                // and in a cell (chip over glass) — must also hold
-                let cc = ratio_chip(fg, look.g1, look.chip);
-                assert!(cc >= 4.5, "{} {label} {cc:.2} < 4.5:1 in a cell", look.name);
+        for (_, look, _) in PICKER {
+            for g in [look.g1, look.g2, look.g3] {
+                for (label, fg, min) in [
+                    ("text", look.text, 4.5),
+                    ("text-2", look.text_2, 4.5),
+                    ("dim", look.dim, 4.5),
+                    ("accent-small", look.accent_small, 4.5),
+                    ("accent", look.accent, 3.0),
+                ] {
+                    let c = ratio(fg, g).min(ratio_chip(fg, g, look.chip));
+                    assert!(c >= min, "{} {label} {c:.2} < {min}:1 on {g:06x}", look.name);
+                }
             }
-            // small accent text: AA
-            let cs = ratio(look.accent_small, look.g1);
-            assert!(cs >= 4.5, "{} accent-small {cs:.2} < 4.5:1 over g1", look.name);
-            // accent graphics / big numerals: 3:1
-            let ca = ratio(look.accent, look.g1);
-            assert!(ca >= 3.0, "{} accent graphic {ca:.2} < 3:1 over g1", look.name);
-            // text on an accent fill (the "today" pill, key caps): AA
             let co = ratio(look.on_accent, look.accent);
-            assert!(co >= 4.5, "{} on-accent {co:.2} < 4.5:1 on the accent fill", look.name);
-            // Month ticket: ink on paper (Dawn bone-on-ink; Terminal's inverted phosphor): AA
+            assert!(co >= 4.5, "{} on-accent {co:.2} < 4.5:1", look.name);
             let cp = ratio(look.ink, look.paper);
             assert!(cp >= 4.5, "{} ink-on-paper {cp:.2} < 4.5:1", look.name);
         }
     }
 
+    /// What the UI really draws on panes: Theme.text/muted also sit on the hover and
+    /// selected washes (white, or ink on a light look), and the widgets use
+    /// their own ink or white at .80 (src/contrast.rs).
     #[test]
-    fn dawn_is_the_default_and_first() {
-        assert_eq!(LOOKS[0].name, "Dawn");
-        // Dawn, Ember, Terminal shipped + Midnight, Forest prepared (data only).
-        assert_eq!(LOOKS.len(), 5);
+    fn text_survives_washes_and_widget_ink() {
+        for (_, look, _) in PICKER {
+            let wash = if look.light { look.text } else { 0xffffff };
+            for g in [look.g1, look.g2, look.g3] {
+                // Selected segment (Seg, LookSeg): the wash fades .33 -> .13 down the button and
+                // the label is centred, so its letters start 30% down, where the wash is .27.
+                let sel = over(rgb(g), rgb(wash), (85.0 - 0.3 * 51.0) / 255.0);
+                let c = contrast(rgb(look.text), sel);
+                assert!(c >= 4.5, "{} text {c:.2} on the selected wash", look.name);
+                // input and row fills, .08: muted text too
+                let row = over(rgb(g), rgb(wash), 0x14 as f64 / 255.0);
+                let c = contrast(rgb(look.text_2), row);
+                assert!(c >= 4.5, "{} text-2 {c:.2} on the row wash", look.name);
+            }
+            let c = if look.light {
+                crate::contrast::fg2_contrast_light(look.g3)
+            } else {
+                crate::contrast::fg2_contrast_dark(look.g1)
+            };
+            assert!(c >= 4.5, "{} widget muted text {c:.2}", look.name);
+        }
+    }
+
+    /// Low-state red is visible on the bar it fills (caps from ui/widgets.slint).
+    #[test]
+    fn low_red_shows_on_the_bar() {
+        assert!(ratio(WARN_DARK, 0x2a2724) >= 3.0);
+        assert!(ratio(WARN_LIGHT, 0xd7cdba) >= 3.0);
+    }
+
+    /// The settings panel's fills and accents on glass (v6 spec section 8).
+    #[test]
+    fn settings_panel_tokens_meet_aa() {
+        for (_, look, _) in PICKER {
+            let on = |bg, t: (u32, f64)| over(bg, rgb(t.0), t.1);
+            for g in [look.g1, look.g2, look.g3].map(rgb) {
+                let track = on(g, look.chip);
+                for (label, fg, bg, min) in [
+                    ("name on selected cell", look.text, on(g, look.sel()), 4.5),
+                    ("name on hover cell", look.text, on(g, look.hov()), 4.5),
+                    ("text on selected segment", look.text, on(track, look.sel()), 4.5),
+                    ("text on hover segment", look.text, on(track, look.hov()), 4.5),
+                    ("helper on hover row", look.text_2, on(track, look.sel()), 4.5),
+                    ("ring on selected cell", look.accent_small, on(g, look.sel()), 3.0),
+                    ("bar on selected segment", look.accent_small, on(track, look.sel()), 3.0),
+                    ("switch track on glass", look.accent, g, 3.0),
+                ] {
+                    let c = contrast(rgb(fg), bg);
+                    assert!(c >= min, "{} {label} {c:.2} < {min}:1", look.name);
+                }
+            }
+        }
+    }
+
+    /// Dynamic Dawn's pane is see-through frost, not flat glass, so check it over the worst
+    /// wallpaper (white). Text there is white. The picker starts about 150px down a panel
+    /// at most 704px tall, where the top light has faded from .10 to .045.
+    #[test]
+    fn settings_panel_reads_on_dynamic_dawn() {
+        use crate::contrast::{frost_on_white, TINT_DAWN, TINT_DAY, TINT_DUSK, TINT_NIGHT};
+        let white = rgb(0xffffff);
+        for tint in [TINT_DAWN, TINT_DAY, TINT_DUSK, TINT_NIGHT] {
+            let top = frost_on_white(tint, 0.10);
+            let body = frost_on_white(tint, 0.045);
+            let sel = over(body, white, DAWN.sel().1);
+            for (label, c, min) in [
+                ("tab bar", contrast(rgb(DAWN.accent_small), top), 3.0),
+                ("ring", contrast(rgb(DAWN.accent_small), body), 3.0),
+                ("switch track", contrast(rgb(DAWN.accent), body), 3.0),
+                ("name on selected cell", contrast(white, sel), 4.5),
+            ] {
+                assert!(c >= min, "{label} {c:.2} < {min}:1 over tint {tint:06x}");
+            }
+        }
     }
 
     #[test]
-    fn picker_index_round_trips_and_only_dynamic_dawn_is_unfixed() {
-        // name_of(i) -> by_name -> same index, for every picker slot (0..=5).
-        for i in 0..6 {
-            let (idx, _, _) = by_name(name_of(i));
-            assert_eq!(idx, i, "index {i} did not round-trip");
+    fn picker_has_the_ten_looks_and_names_round_trip() {
+        for (i, p) in PICKER.iter().enumerate() {
+            assert_eq!(name_of(i as i32), p.0);
+            let (idx, lk, fixed) = by_name(p.0);
+            assert_eq!((idx, lk.name, fixed), (i as i32, p.1.name, p.2));
         }
-        // Dawn (0) is the only dynamic look; every other slot is a fixed look.
-        assert!(!by_name("dawn").2, "dynamic Dawn must not be fixed");
-        assert!(by_name("dawn-fixed").2, "Dawn Fixed must be fixed");
-        assert!(by_name("ember").2 && by_name("terminal").2);
-        assert!(by_name("midnight").2 && by_name("forest").2);
-        // Midnight/Forest map to their own palettes.
-        assert_eq!(by_name("midnight").1.name, "Midnight");
-        assert_eq!(by_name("forest").1.name, "Forest");
-        // Dawn Fixed shares Dawn's palette (same AA proof, no new tokens).
-        assert_eq!(by_name("dawn-fixed").1.name, "Dawn");
-        // An unknown name falls back to dynamic Dawn.
-        let (idx, lk, fixed) = by_name("nope");
-        assert_eq!((idx, lk.name, fixed), (0, "Dawn", false));
+        let cells: Vec<_> = PICKER[..10].iter().map(|p| title(p.0).0).collect();
+        assert_eq!(
+            cells,
+            ["Dawn", "Ember", "Terminal", "Midnight", "Paper",
+             "Forest", "Harbor", "Sunset", "Graphite", "High contrast"]
+        );
+        assert_eq!(title("dawn-fixed").0, "Dawn Fixed");
+        // Dawn is the only look that follows the clock; Paper is the only light one.
+        assert_eq!(PICKER.iter().filter(|p| !p.2).count(), 1);
+        assert!(PICKER.iter().all(|p| p.1.light == (p.0 == "paper")));
+    }
+
+    #[test]
+    fn unknown_names_and_indexes_are_dynamic_dawn() {
+        for bad in ["nope", "", "Paper"] {
+            let (i, lk, fixed) = by_name(bad);
+            assert_eq!((i, lk.name, fixed), (0, "Dawn", false));
+        }
+        assert_eq!(name_of(-1), "dawn");
+        assert_eq!(name_of(99), "dawn");
+    }
+
+    /// The picker labels live in ui/app.slint; keep them in PICKER order.
+    #[test]
+    fn picker_labels_match_the_ui() {
+        let ui = include_str!("../ui/app.slint");
+        let mut from = ui.find("for row[r] in [").expect("picker rows");
+        for (id, _, _) in PICKER {
+            let label = title(id).0;
+            let quoted = format!("\"{label}\"");
+            from += ui[from..].find(&quoted).unwrap_or_else(|| panic!("{label} out of order"));
+        }
     }
 }

@@ -99,8 +99,8 @@ pub struct Config {
     pub clock_offset: i32,
     /// Clock face: false = digital rolling digits, true = 64px analog face.
     pub clock_analog: bool,
-    /// The active fixed look: "dawn" (the dynamic, clock-following default), "ember" or
-    /// "terminal". Unknown values fall back to Dawn. Later versions add more looks.
+    /// The saved look name, one of look::PICKER. "dawn" (the default) follows the clock.
+    /// An unknown value falls back to Dawn.
     pub look: String,
     /// Claude-usage (csage) widget: the user's own label for each account, keyed by
     /// slot number (e.g. "1" -> "College"). Their words, stored locally — never an
@@ -296,6 +296,19 @@ mod tests {
         // idempotent: migrating again must not duplicate the entry
         cfg.migrate_widgets();
         assert_eq!(cfg.widgets_list.len(), 1);
+    }
+
+    #[test]
+    fn old_and_odd_look_settings_load() {
+        // Before looks existed, from v0.1.1, and from some later version we don't know.
+        for (json, index) in [
+            (r#"{"layout":1}"#, 0),
+            (r#"{"look":"ember"}"#, 1),
+            (r#"{"look":"from-the-future"}"#, 0),
+        ] {
+            let cfg: Config = serde_json::from_str(json).unwrap();
+            assert_eq!(crate::look::by_name(&cfg.look).0, index, "{json}");
+        }
     }
 
     #[test]

@@ -5,7 +5,7 @@
 import "fonts/Geist-400.ttf";
 import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
-import { AboutSlint, ScrollView } from "std-widgets.slint";
+import { AboutSlint, ScrollView, Palette } from "std-widgets.slint";
 import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, CsageWidget, CsageAcct, WidgetMotion, FrostMat, FrostPane, Look } from "widgets.slint";
 export { WidgetMotion, FrostMat, Look }
 
@@ -724,10 +724,21 @@ export component AppWindow inherits Window {
     in property <string> status;
     in-out property <string> query;
     in-out property <int> layout: 0;
-    // Active look index (0 Dawn dynamic, 1 Dawn Fixed, 2 Ember, 3 Terminal, 4 Midnight,
-    // 5 Forest — matches look::name_of). Drives the Theme picker's active state; Rust sets
+    // Active look index, in look::PICKER order (0 = Dawn, dynamic). Drives the Theme picker's active state; Rust sets
     // the Look global + saves on a change.
     in-out property <int> look-index: 0;
+    // The stock Slint parts (scrollbars, the Made with Slint badge) follow Windows' light or
+    // dark setting. On a light look they must be light; leaving it puts the old value back.
+    property <bool> light-look: Look.light;
+    property <ColorScheme> system-scheme;
+    changed light-look => {
+        if (root.light-look) {
+            root.system-scheme = Palette.color-scheme;
+            Palette.color-scheme = ColorScheme.light;
+        } else {
+            Palette.color-scheme = root.system-scheme;
+        }
+    }
     // Theme-picker swatch colours, one per picker slot, set by Rust from look.rs (the
     // single source): fill = that look's glass g2, rim = its rim. Picker-index order, so
     // they cannot drift if a look's g2 changes.
@@ -1565,33 +1576,25 @@ export component AppWindow inherits Window {
                         spacing: 3px;
                         for t[i] in ["Library", "Shelves", "Monolith", "Ribbon"]: Seg { text: t; active: root.layout == i; clicked => { root.set-layout(i); } }
                     }
-                    // Theme: Dawn is the dynamic, clock-following default. "Dawn Fixed"
-                    // is the same palette frozen as a flat glass; Ember/Terminal/Midnight/
-                    // Forest are fixed looks (glass + text re-theme). Index matches
-                    // look::name_of. Two rows of 3 LookSeg (Designer fit spec): the six
-                    // labels + swatch dots don't fit one 360px row, so row 1 is Dawn /
-                    // Dawn Fixed / Ember and row 2 is Terminal / Midnight / Forest.
+                    // Theme: Dawn follows the clock; every other look is fixed. Labels are in
+                    // look::PICKER order (a test checks it). Three to a row; "High contrast" is
+                    // the widest label, so it gets the two-wide last row.
                     Text { text: "Theme"; color: Theme.muted; font-size: 12px; }
                     VerticalLayout {
                         spacing: 8px;
-                        HorizontalLayout {
+                        for row[r] in [
+                            ["Dawn", "Ember", "Terminal"],
+                            ["Midnight", "Paper", "Forest"],
+                            ["Harbor", "Sunset", "Graphite"],
+                            ["High contrast", "Dawn Fixed"],
+                        ]: HorizontalLayout {
                             spacing: 8px;
-                            for label[i] in ["Dawn", "Dawn Fixed", "Ember"]: LookSeg {
+                            for label[j] in row: LookSeg {
                                 text: label;
-                                active: root.look-index == i;
-                                swatch-fill: root.look-swatch-fills[i];
-                                swatch-rim: root.look-swatch-rims[i];
-                                clicked => { root.set-look(i); }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            for label[j] in ["Terminal", "Midnight", "Forest"]: LookSeg {
-                                text: label;
-                                active: root.look-index == j + 3;
-                                swatch-fill: root.look-swatch-fills[j + 3];
-                                swatch-rim: root.look-swatch-rims[j + 3];
-                                clicked => { root.set-look(j + 3); }
+                                active: root.look-index == r * 3 + j;
+                                swatch-fill: root.look-swatch-fills[r * 3 + j];
+                                swatch-rim: root.look-swatch-rims[r * 3 + j];
+                                clicked => { root.set-look(r * 3 + j); }
                             }
                         }
                     }

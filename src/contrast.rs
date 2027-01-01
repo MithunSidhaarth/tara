@@ -133,6 +133,14 @@ pub fn fg2_contrast_frost(tint: u32) -> f64 {
     worst
 }
 
+/// The frosted pane over a white wallpaper (the brightest case) with the top light at `light`.
+#[cfg(test)]
+pub(crate) fn frost_on_white(tint: u32, light: f64) -> (f64, f64, f64) {
+    const WHITE: (f64, f64, f64) = (255.0, 255.0, 255.0);
+    let v = 255.0 * FROST_PATCH_MULT;
+    over(over((v, v, v), rgb(tint), FROST_SCRIM_ALPHA), WHITE, light)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
