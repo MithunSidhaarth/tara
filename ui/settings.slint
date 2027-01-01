@@ -1,0 +1,576 @@
+// The drawer's Settings page. Design: docs/upgrade/design/tara/v7-december/settings.md in the Aki repo.
+// It writes the user's choices straight into T, then prefs-changed lets Rust save them.
+
+import { T, LookInfo, Reveal, Ring, Seg, Btn, Slider, Section, LookPicker, Row, ToggleRow } from "kit.slint";
+import { CityPicker } from "cards/day-arc.slint";
+
+// Small grey text under a heading.
+component Help inherits Text {
+    color: T.muted;
+    font-family: T.mono;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+// Underlined text that does something.
+component Link inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    width: t.preferred-width;
+    height: 18px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    t := Text {
+        text: root.text;
+        color: T.ink;
+        font-family: T.mono;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        y: 16px;
+        height: 1px;
+        background: T.ink.with-alpha(ta.has-hover ? 0.9 : 0.5);
+    }
+    fs := FocusScope {
+        focus-on-click: false;
+        focus-gained => { Reveal.at(self.absolute-position.y, self.height); }
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Ring { on: fs.has-focus; round: 4px; }
+}
+
+// Opens and closes the block under it.
+component Disclosure inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> open;
+    height: 34px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    accessible-action-default => { root.open = !root.open; }
+    accessible-action-expand => { root.open = !root.open; }
+    Path {
+        x: 0;
+        y: 11px;
+        width: 12px;
+        height: 12px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: T.glyph(root.open ? "down" : "right");
+        stroke: T.muted;
+        stroke-width: 1.5px;
+    }
+    Text {
+        x: 20px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.text;
+        color: T.ink;
+        font-family: T.mono;
+        font-size: 12px;
+        font-weight: 500;
+    }
+    fs := FocusScope {
+        focus-on-click: false;
+        focus-gained => { Reveal.at(self.absolute-position.y, self.height); }
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.open = !root.open; return accept; }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open = !root.open; }
+    }
+    Ring { on: fs.has-focus; round: 8px; gap: 0px; }
+}
+
+// Nine ready accents. Arrow keys move and pick.
+component Swatches inherits Rectangle {
+    callback picked(color);
+    property <[{c: color, name: string}]> colors: [
+        { c: #ff3524, name: "Red" },
+        { c: #ff7a1a, name: "Orange" },
+        { c: #ffc21a, name: "Yellow" },
+        { c: #29e07a, name: "Green" },
+        { c: #22d3ee, name: "Cyan" },
+        { c: #4d8dff, name: "Blue" },
+        { c: #a06bff, name: "Purple" },
+        { c: #ff4fa3, name: "Pink" },
+        { c: #f3e9e0, name: "Cream" },
+    ];
+    // where the keyboard is; the accent may be none of the nine
+    property <int> at: 0;
+    function go(i: int) {
+        root.at = clamp(i, 0, root.colors.length - 1);
+        root.picked(root.colors[root.at].c);
+    }
+    height: 34px;
+    accessible-role: radio-group;
+    accessible-label: "Accent";
+    accessible-delegate-focus: root.at;
+    fs := FocusScope {
+        focus-on-click: false;
+        width: root.colors.length * 34px;
+        x: 0;
+        focus-gained => { Reveal.at(self.absolute-position.y, self.height); }
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow || e.text == Key.DownArrow) { root.go(root.at + 1); return accept; }
+            if (e.text == Key.LeftArrow || e.text == Key.UpArrow) { root.go(root.at - 1); return accept; }
+            if (e.text == Key.Home) { root.go(0); return accept; }
+            if (e.text == Key.End) { root.go(root.colors.length - 1); return accept; }
+            if (e.text == " " || e.text == Key.Return) { root.go(root.at); return accept; }
+            reject
+        }
+        for s[i] in root.colors: Rectangle {
+            x: i * 34px;
+            y: 4px;
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            border-width: 2px;
+            border-color: T.accent == s.c ? T.ink : T.ink.with-alpha(0.16);
+            accessible-role: radio-button;
+            accessible-label: s.name;
+            accessible-checkable: true;
+            accessible-checked: T.accent == s.c;
+            accessible-action-default => { root.go(i); }
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 8px;
+                background: s.c;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.go(i); }
+            }
+            Ring { on: fs.has-focus && i == root.at; round: 13px; gap: 1px; }
+        }
+    }
+}
+
+// The name in the prompt.
+component Field inherits Rectangle {
+    in property <string> label;
+    in property <string> placeholder;
+    in-out property <string> text <=> edit.text;
+    callback edited(string);
+    width: 160px;
+    height: 34px;
+    border-radius: 10px;
+    background: T.well;
+    border-width: 1px;
+    border-color: T.ink.with-alpha(0.22);
+    edit := TextInput {
+        x: 12px;
+        y: 0;
+        width: parent.width - 24px;
+        height: parent.height;
+        vertical-alignment: center;
+        color: T.ink;
+        font-family: T.mono;
+        font-size: 13px;
+        single-line: true;
+        selection-background-color: T.accent.with-alpha(0.35);
+        selection-foreground-color: T.ink;
+        text-cursor-width: 2px;
+        accessible-role: text-input;
+        accessible-label: root.label;
+        accessible-placeholder-text: root.placeholder;
+        edited => { root.edited(self.text); }
+        changed has-focus => {
+            if (self.has-focus) { Reveal.at(self.absolute-position.y, self.height); }
+        }
+    }
+    if edit.text == "": Text {
+        x: 12px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.placeholder;
+        color: T.dim;
+        font-family: T.mono;
+        font-size: 13px;
+    }
+    Ring { on: edit.has-focus; round: 10px; }
+}
+
+// Deleting needs a second press within a few seconds.
+component DeleteBtn inherits Btn {
+    in property <string> ask;
+    in property <string> confirm;
+    callback confirmed();
+    property <bool> asked;
+    text: root.asked ? root.confirm : root.ask;
+    clicked => {
+        if (root.asked) { root.confirmed(); }
+        root.asked = !root.asked;
+    }
+    Timer {
+        interval: 5s;
+        running: root.asked;
+        triggered => { root.asked = false; }
+    }
+}
+
+export component Settings inherits Rectangle {
+    in property <[LookInfo]> looks;
+    in property <int> look-index;
+    in property <string> version;
+    in property <bool> startup;
+    in property <bool> show-clock;
+    in property <bool> show-cal;
+    in property <bool> show-screen;
+    in property <bool> show-favs;
+    in property <bool> show-used;
+    in property <bool> show-now;
+    in property <bool> show-arc;
+    in property <bool> show-note;
+    in property <bool> show-csage;
+    in property <[string]> cities;
+    in property <int> city-index;
+    in-out property <string> name-text;
+
+    callback set-look(int);
+    callback set-icons(int);
+    callback set-motion(int);
+    callback set-city(int);
+    callback toggle-widget(string);
+    callback toggle-startup();
+    callback clear-screen-time();
+    callback reset-widgets();
+    callback name-edited(string);
+    callback prefs-changed(); // save it
+    callback prefs-live();    // a slider is moving: show it, don't save yet
+    callback replay();
+    callback quit();
+
+    property <LookInfo> look: root.looks[root.look-index];
+    // icons are not part of a look, so they don't count
+    property <bool> custom: T.accent != T.look-accent || abs(T.glass - look.glass) > 0.005
+        || abs(T.corners - look.corners) > 0.5 || T.glow != look.glow;
+
+    clip: true;
+
+    // Tab can land on a control that is scrolled out of view
+    property <int> reveals: Reveal.count;
+    changed reveals => {
+        if (Reveal.top - 16px < root.absolute-position.y) {
+            area.content-y = min(0px, area.content-y + root.absolute-position.y - Reveal.top + 16px);
+        } else if (Reveal.top + Reveal.tall + 16px > root.absolute-position.y + root.height) {
+            area.content-y -= Reveal.top + Reveal.tall + 16px - root.absolute-position.y - root.height;
+        }
+    }
+
+    area := Flickable {
+        content-height: col.preferred-height + 28px;
+        col := VerticalLayout {
+            x: 24px;
+            y: 0;
+            width: min(520px, root.width - 48px);
+            height: self.preferred-height;
+            alignment: start;
+
+            Section { text: "// look"; gap: 4px; }
+            Help { text: "Pick how Tara looks. Colors, glass and corners change together."; }
+            Rectangle { height: 14px; }
+            picker := LookPicker {
+                looks: root.looks;
+                current: root.look-index;
+                picked(i) => { root.set-look(i); }
+            }
+            Rectangle { height: 12px; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Help {
+                    text: "Now using " + root.look.name + ".";
+                    color: T.ink;
+                    accessible-role: text;
+                    accessible-label: self.text + " " + root.look.blurb + (root.custom ? " Custom." : "");
+                    accessible-live-region: polite;
+                    wrap: no-wrap;
+                }
+                if root.custom: Rectangle {
+                    width: 52px;
+                    height: 18px;
+                    border-radius: 9px;
+                    background: T.accent.with-alpha(0.18);
+                    Text {
+                        text: "custom";
+                        color: T.ink;
+                        font-family: T.mono;
+                        font-size: 10.5px;
+                        font-weight: 500;
+                    }
+                }
+                if root.custom: back := Link {
+                    text: "Back to " + root.look.name;
+                    clicked => {
+                        // this link goes away now, so the keyboard needs somewhere to be
+                        picker.focus();
+                        root.set-look(root.look-index);
+                    }
+                }
+            }
+            Help { text: root.look.blurb; }
+            Rectangle { height: 6px; }
+
+            tune := Disclosure { text: "Fine tune colors"; }
+            if tune.open: HorizontalLayout {
+                Rectangle {
+                    width: 1px;
+                    background: T.line;
+                }
+                VerticalLayout {
+                    padding-left: 14px;
+                    Row {
+                        text: "Accent";
+                        Swatches {
+                            width: 306px;
+                            picked(c) => {
+                                T.accent = c;
+                                root.prefs-changed();
+                            }
+                        }
+                    }
+                    Row {
+                        text: "Any color";
+                        Slider {
+                            label: "Any color";
+                            value: T.accent.to-hsv().hue / 360;
+                            value-text: round(T.accent.to-hsv().hue) + " degrees";
+                            step: 0.02;
+                            fill: false;
+                            track: @linear-gradient(90deg, #ff2424 0%, #ffff24 17%, #24ff24 33%, #24ffff 50%, #2424ff 67%, #ff24ff 83%, #ff2424 100%);
+                            moved-to(v) => { T.accent = hsv(min(v, 0.999) * 360, 0.86, 1); root.prefs-live(); }
+                            released => { root.prefs-changed(); }
+                        }
+                    }
+                    Row {
+                        text: "Glass";
+                        note: round(T.glass * 100) + "%";
+                        Slider {
+                            label: "Glass";
+                            value: (T.glass - 0.3) / 0.7;
+                            value-text: round(T.glass * 100) + " percent";
+                            moved-to(v) => { T.glass = 0.3 + v * 0.7; root.prefs-live(); }
+                            released => { root.prefs-changed(); }
+                        }
+                    }
+                    Row {
+                        text: "Corners";
+                        note: T.corners + " px";
+                        Slider {
+                            label: "Corners";
+                            value: T.corners / 32;
+                            value-text: T.corners + " pixels";
+                            step: 1 / 32;
+                            moved-to(v) => { T.corners = round(v * 32); root.prefs-live(); }
+                            released => { root.prefs-changed(); }
+                        }
+                    }
+                    ToggleRow {
+                        text: "Glow";
+                        on: T.glow;
+                        flip => { T.glow = !T.glow; root.prefs-changed(); }
+                    }
+                    Row {
+                        text: "Icons";
+                        Seg {
+                            label: "Icons";
+                            options: ["Glass", "Neon", "Bare"];
+                            value: T.icon-style;
+                            picked(i) => { root.set-icons(i); }
+                        }
+                    }
+                }
+            }
+
+            Section { text: "// widgets"; gap: 26px; }
+            Help { text: "Drag a widget to move it. Drag its bottom-right corner to resize it."; }
+            Rectangle { height: 8px; }
+            ToggleRow { text: "Clock"; on: root.show-clock; flip => { root.toggle-widget("clock"); } }
+            ToggleRow { text: "Calendar"; on: root.show-cal; flip => { root.toggle-widget("cal"); } }
+            ToggleRow {
+                text: "Screen time";
+                note: "Off until you turn it on. Keeps app names and minutes on this PC for 60 days.";
+                on: root.show-screen;
+                flip => { root.toggle-widget("screen"); }
+            }
+            Row {
+                text: "Saved screen time";
+                DeleteBtn {
+                    ask: "Clear screen time";
+                    confirm: "Press again to delete it all";
+                    confirmed => { root.clear-screen-time(); }
+                }
+            }
+            ToggleRow { text: "Favorites"; on: root.show-favs; flip => { root.toggle-widget("favs"); } }
+            ToggleRow { text: "Most used"; on: root.show-used; flip => { root.toggle-widget("used"); } }
+            ToggleRow { text: "Now playing"; on: root.show-now; flip => { root.toggle-widget("now"); } }
+            ToggleRow {
+                text: "Day arc";
+                note: root.city-index < 0 ? "Needs your city." : "For " + root.cities[root.city-index] + ".";
+                on: root.show-arc;
+                flip => { root.toggle-widget("arc"); }
+            }
+            if root.show-arc: VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                CityPicker {
+                    cities: root.cities;
+                    index: root.city-index;
+                    picked(i) => { root.set-city(i); }
+                }
+            }
+            ToggleRow {
+                text: "Claude usage";
+                note: "Read only.";
+                on: root.show-csage;
+                flip => { root.toggle-widget("csage"); }
+            }
+            ToggleRow { text: "Sticky note"; on: root.show-note; flip => { root.toggle-widget("note"); } }
+            ToggleRow {
+                text: "Lock positions and sizes";
+                on: T.locked;
+                flip => { T.locked = !T.locked; root.prefs-changed(); }
+            }
+            Rectangle { height: 12px; }
+            HorizontalLayout {
+                alignment: start;
+                Btn {
+                    text: "Put widgets back how they started";
+                    clicked => { root.reset-widgets(); }
+                }
+            }
+
+            Section { text: "// clock"; gap: 26px; }
+            Row {
+                text: "Style";
+                Seg {
+                    label: "Clock style";
+                    options: ["Neon", "Terminal", "Clean"];
+                    value: T.clock-style;
+                    picked(i) => { T.clock-style = i; root.prefs-changed(); }
+                }
+            }
+            Row {
+                text: "Hours";
+                Seg {
+                    label: "Hours";
+                    options: ["24 hour", "12 hour"];
+                    value: T.clock-12h ? 1 : 0;
+                    picked(i) => { T.clock-12h = i == 1; root.prefs-changed(); }
+                }
+            }
+            ToggleRow {
+                text: "Show seconds";
+                on: T.clock-seconds;
+                flip => { T.clock-seconds = !T.clock-seconds; root.prefs-changed(); }
+            }
+
+            Section { text: "// apps"; gap: 26px; }
+            Row {
+                text: "Favorites per row";
+                Seg {
+                    label: "Favorites per row";
+                    options: ["3", "4", "5"];
+                    value: T.fav-cols - 3;
+                    picked(i) => { T.fav-cols = i + 3; root.prefs-changed(); }
+                }
+            }
+            Row {
+                text: "Apps in most used";
+                Seg {
+                    label: "Apps in most used";
+                    options: ["3", "5", "8"];
+                    value: T.used-rows == 3 ? 0 : T.used-rows == 8 ? 2 : 1;
+                    picked(i) => { T.used-rows = i == 0 ? 3 : i == 2 ? 8 : 5; root.prefs-changed(); }
+                }
+            }
+            Row {
+                text: "Icon size in the drawer";
+                Seg {
+                    label: "Icon size in the drawer";
+                    options: ["Small", "Medium", "Large"];
+                    value: T.icon-size;
+                    picked(i) => { T.icon-size = i; root.prefs-changed(); }
+                }
+            }
+
+            Section { text: "// you"; gap: 26px; }
+            Row {
+                text: "Name in the prompt";
+                note: "Shows in the search bar.";
+                Field {
+                    label: "Name in the prompt";
+                    placeholder: "tara";
+                    text <=> root.name-text;
+                    edited(s) => { root.name-edited(s); }
+                }
+            }
+            Rectangle { height: 8px; }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: T.prompt;
+                    color: T.accent-text;
+                    font-family: T.mono;
+                    font-size: 13px;
+                    font-weight: 500;
+                    overflow: elide;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: "open anything";
+                    color: T.muted;
+                    font-family: T.mono;
+                    font-size: 13px;
+                }
+            }
+
+            Section { text: "// system"; gap: 26px; }
+            ToggleRow {
+                text: "Start with Windows";
+                on: root.startup;
+                flip => { root.toggle-startup(); }
+            }
+            Row {
+                text: "Motion";
+                Seg {
+                    label: "Motion";
+                    options: ["Fluid", "Calm", "Off"];
+                    value: T.motion;
+                    picked(i) => { root.set-motion(i); }
+                }
+            }
+            Row {
+                text: "Intro";
+                Btn { text: "Replay intro"; clicked => { root.replay(); } }
+            }
+            Row {
+                text: "Tara";
+                Btn { text: "Quit Tara"; clicked => { root.quit(); } }
+            }
+            Rectangle { height: 26px; }
+            Text {
+                text: "Tara " + root.version + " · Windows · pre-release, unsigned.\nTara has no networking code of its own.";
+                color: T.dim;
+                font-family: T.mono;
+                font-size: 11.5px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

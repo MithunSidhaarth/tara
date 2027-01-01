@@ -711,6 +711,10 @@ fn look_info(l: &look::Look) -> LookInfo {
         g2: hex(l.g2),
         g3: hex(l.g3),
         rim: hex(l.rim.0).with_alpha(l.rim.1),
+        accent: hex(l.accent),
+        glass: l.glass,
+        corners: l.corners,
+        glow: l.glow,
     }
 }
 

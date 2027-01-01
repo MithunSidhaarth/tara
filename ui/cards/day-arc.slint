@@ -1,7 +1,7 @@
 // Day arc: the sun's way across the sky in the user's city (src/sun.rs works it out).
 // S arc and times, M adds labels, L adds the city and the daylight left.
 
-import { T, Head, Btn, Label } from "../kit.slint";
+import { T, Head, Btn, Label, Reveal, Ring } from "../kit.slint";
 import { Empty, Bar, Cap } from "parts.slint";
 
 export struct SunDay {
@@ -118,13 +118,42 @@ export component CityPicker inherits VerticalLayout {
     in property <int> index: -1;
     callback picked(int);
     property <bool> open;
+    function pick(i: int) {
+        root.open = false;
+        root.picked(i);
+    }
     spacing: 8px;
-    Btn {
+    opener := Btn {
         text: root.index < 0 ? "choose your city" : "city: " + root.cities[root.index];
         clicked => { root.open = !root.open; }
     }
-    if root.open: Rectangle {
+    if root.open: list := FocusScope {
+        // where the keyboard is; Enter picks
+        property <int> at: max(0, root.index);
+        function go(i: int) {
+            self.at = clamp(i, 0, root.cities.length - 1);
+            // the city, not the list: that is taller than the page
+            Reveal.at(self.absolute-position.y + floor(self.at / 3) * 34px, 30px);
+        }
         height: ceil(root.cities.length / 3) * 34px;
+        focus-on-click: false;
+        focus-gained => { self.go(self.at); }
+        accessible-role: radio-group;
+        accessible-label: "City";
+        accessible-delegate-focus: self.at;
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow) { self.go(self.at + 1); return accept; }
+            if (e.text == Key.LeftArrow) { self.go(self.at - 1); return accept; }
+            if (e.text == Key.DownArrow) { self.go(self.at + 3); return accept; }
+            if (e.text == Key.UpArrow) { self.go(self.at - 3); return accept; }
+            if (e.text == " " || e.text == Key.Return) {
+                // the list goes away now, so the keyboard goes back to the button
+                opener.focus();
+                root.pick(self.at);
+                return accept;
+            }
+            reject
+        }
         for c[i] in root.cities: Rectangle {
             x: mod(i, 3) * parent.width / 3;
             y: floor(i / 3) * 34px;
@@ -132,8 +161,11 @@ export component CityPicker inherits VerticalLayout {
             height: 30px;
             border-radius: 9px;
             background: i == root.index ? T.accent : ta.has-hover ? T.hover : T.well;
-            accessible-role: button;
+            accessible-role: radio-button;
             accessible-label: c;
+            accessible-checkable: true;
+            accessible-checked: i == root.index;
+            accessible-action-default => { root.pick(i); }
             Text {
                 text: c;
                 color: i == root.index ? T.on-accent : T.ink;
@@ -142,11 +174,9 @@ export component CityPicker inherits VerticalLayout {
             }
             ta := TouchArea {
                 mouse-cursor: pointer;
-                clicked => {
-                    root.open = false;
-                    root.picked(i);
-                }
+                clicked => { root.pick(i); }
             }
+            Ring { on: list.has-focus && i == list.at; round: 9px; gap: 0px; }
         }
     }
     Label { text: "worked out on this pc, in your pc's time. nothing is looked up."; }
