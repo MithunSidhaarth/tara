@@ -67,6 +67,7 @@ export global Look {
     in property <color> accent: #ff3d12;        // functional accent: timer, pin, ruler, low-state, warm focus rings
     in property <color> focus: #59d0ff;         // the cool focus ring (Key, slider, list rows)
     in property <length> panel-radius: 26px;    // used only when `fixed` (Terminal 10, Ember 26)
+    in property <length> cell-radius: 12px;     // used only when `fixed` — inner cells (buttons, bars): Terminal 3, Ember 12
 }
 
 export struct NpTrack {
@@ -315,7 +316,7 @@ export component Key inherits Rectangle {
     callback clicked();
     width: primary ? 52px : 38px;
     height: primary ? 38px : 34px;
-    border-radius: primary ? 19px : 12px;
+    border-radius: Look.fixed ? Look.cell-radius : (primary ? 19px : 12px);
     background: primary ? root.fg : (ta.has-hover ? #ffffff1f : #00000000);
     accessible-role: button;
     accessible-label: root.label;
@@ -794,7 +795,7 @@ component PillBtn inherits Rectangle {
     callback clicked();
     height: 24px;
     width: txt.preferred-width + 20px;
-    border-radius: 12px;
+    border-radius: Look.fixed ? Look.cell-radius : 12px;
     background: root.solid ? root.fg : (ta.has-hover ? root.fg.with-alpha(0.18) : root.fg.with-alpha(0.12));
     accessible-role: button;
     accessible-label: root.text;
@@ -1752,7 +1753,7 @@ component MatteCell inherits Rectangle {
     property <color> capfg: root.light ? #14161b : #ece5d4;
     property <color> acc: Look.accent;
     height: 24px;
-    border-radius: 8px;
+    border-radius: Look.fixed ? Look.cell-radius : 8px;
     background: root.cap;
     // nub
     if root.battery: Rectangle {

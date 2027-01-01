@@ -581,6 +581,7 @@ fn apply_look(ui: &AppWindow, name: &str) -> i32 {
         g.set_accent(c(lk.accent));
         g.set_focus(c(lk.accent));
         g.set_panel_radius(lk.panel_radius);
+        g.set_cell_radius(lk.cell_radius);
     } else {
         // dynamic Dawn: RC2 values unchanged (gradient/panel-radius stay unused while !fixed)
         g.set_text(Brush::SolidColor(Color::from_rgb_u8(255, 255, 255)));
