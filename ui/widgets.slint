@@ -965,7 +965,7 @@ export component FocusDial inherits Rectangle {
             // hub: S shows the number; M/L show the play/pause knob
             if root.size == 0: VerticalLayout {
                 x: 0; y: 0; width: 100%; height: 100%; alignment: center;
-                Text { text: root.hub-n; color: root.fg; font-weight: 800; font-size: 30px; horizontal-alignment: center; }
+                Text { text: root.hub-n; color: root.fg; font-family: "Geist Mono"; font-weight: 700; font-size: 30px; horizontal-alignment: center; }
                 Text { text: (root.running && root.remaining < 60) ? "sec" : "min"; color: root.fg2; font-size: 10px; horizontal-alignment: center; }
             }
             if root.size != 0: Rectangle {
