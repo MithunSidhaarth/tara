@@ -1,10 +1,10 @@
 //! How long the user has been at the computer, per day and per app.
-//! Tara counts it itself and keeps it in %APPDATA%\Tara\screentime.json. It never leaves the PC.
+//! Only counted while the Screen time widget is on. Tara counts it itself and keeps it in %APPDATA%\Tara\screentime.json. It never leaves the PC.
 
+use crate::storage;
 use chrono::{Duration as Days, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
 
 const KEEP_DAYS: i64 = 60;
 
@@ -28,33 +28,22 @@ fn key(day: NaiveDate) -> String {
     day.format("%Y-%m-%d").to_string()
 }
 
-fn path() -> PathBuf {
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("Tara").join("screentime.json")
-}
-
 impl Log {
     pub fn load() -> Self {
-        std::fs::read_to_string(path())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        storage::read(&storage::file("screentime.json"))
     }
 
+    /// With nothing counted there is nothing to write, so a PC where this is off gets no file.
     pub fn save(&self) {
-        let p = path();
-        if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        if !self.days.is_empty() {
+            storage::write(&storage::file("screentime.json"), self);
         }
-        if let Ok(s) = serde_json::to_string(self) {
-            let tmp = p.with_extension("json.tmp");
-            if std::fs::write(&tmp, s).is_ok() {
-                let _ = std::fs::rename(&tmp, &p);
-            }
-        }
+    }
+
+    /// Forgets every day, on disk too.
+    pub fn clear(&mut self) {
+        self.days.clear();
+        storage::remove(&storage::file("screentime.json"));
     }
 
     pub fn add(&mut self, day: NaiveDate, secs: u64, app: Option<&str>) {

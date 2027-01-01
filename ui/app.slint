@@ -4,7 +4,9 @@
 import {
     AppItem, UsedRow, Tab, GroupRow, AppRow, CalDay, ScreenDay, ScreenApp, CsageLimit, CsageAccount, LookInfo, T, Tile, AppCell, Rim, Card, Head, IconBtn, TabRow, Seg, Btn, Slider, Section, Label, LookPicker, ToggleRow, MenuRow, LimitBar
 } from "kit.slint";
-export { AppItem, UsedRow, Tab, GroupRow, AppRow, CalDay, ScreenDay, ScreenApp, CsageLimit, CsageAccount, LookInfo, T }
+import { NowPlaying, NowPlayingCard } from "cards/now-playing.slint";
+import { SunDay, DayArcCard, CityPicker } from "cards/day-arc.slint";
+export { AppItem, UsedRow, Tab, GroupRow, AppRow, CalDay, ScreenDay, ScreenApp, CsageLimit, CsageAccount, LookInfo, NowPlaying, SunDay, T }
 
 // A bead of mercury left behind on the glass while the rest drains off.
 component Bead inherits Rectangle {
@@ -284,7 +286,33 @@ export component AppWindow inherits Window {
     // Which window this is: "overlay" (drawer, menu, intro) or the id of the one widget it shows.
     in property <string> mode: "overlay";
     in property <bool> arrived: true;
-    in property <float> max-zoom: 1.6;
+    // This window's widget: 0 S, 1 M, 2 L, and how much it is scaled on top of that.
+    in property <int> card-size: 1;
+    in property <float> zoom: 1;
+
+    // The size of this window's widget at zoom 1. One without S and L gives the same for all three.
+    public pure function base-w(size: int) -> length {
+        if (root.mode == "clock") { return 372px; }
+        if (root.mode == "favs") { return 20px + T.fav-cols * 88px; }
+        if (root.mode == "used") { return 372px; }
+        if (root.mode == "find") { return 460px; }
+        if (root.mode == "now" || root.mode == "arc") { return size == 0 ? 220px : size == 2 ? 372px : 300px; }
+        return 300px;
+    }
+    public pure function base-h(size: int) -> length {
+        if (root.mode == "clock") { return 210px; }
+        if (root.mode == "favs") { return 44px + max(1, ceil(root.favorites.length / T.fav-cols)) * 104px + 8px; }
+        if (root.mode == "used") { return 44px + max(2, root.used-rows.length) * 46px + 10px; }
+        if (root.mode == "cal") { return 300px; }
+        if (root.mode == "screen") { return 354px; }
+        if (root.mode == "note") { return 220px; }
+        if (root.mode == "csage") {
+            return root.csage-kind == 1 ? 214px + root.csage-accounts.length * 68px + (root.csage-more > 0 ? 20px : 0px) + 6px : 196px;
+        }
+        if (root.mode == "now") { return size == 0 ? 100px : size == 2 ? 220px : 140px; }
+        if (root.mode == "arc") { return size == 0 ? 130px : size == 2 ? 258px : 180px; }
+        return 58px;
+    }
 
     // ---------- data from Rust ----------
     in property <[AppItem]> favorites;
@@ -310,23 +338,22 @@ export component AppWindow inherits Window {
     in property <bool> show-favs: true;
     in property <bool> show-used: true;
 
-    in-out property <float> clock-zoom: 1;
-    in-out property <float> favs-zoom: 1;
-    in-out property <float> used-zoom: 1;
-    in-out property <float> find-zoom: 1;
-    in-out property <float> cal-zoom: 1;
-    in-out property <float> note-zoom: 1;
     in property <bool> show-cal: true;
     in property <bool> show-note: false;
-    in-out property <float> screen-zoom: 1;
+    in property <bool> show-now: false;
+    in property <NowPlaying> now-playing;
+    in property <image> now-art;
+    callback media-control(int);
+    in property <bool> show-arc: false;
+    in property <SunDay> sun;
+    in property <[string]> cities;
+    in property <int> city-index: -1;
+    callback set-city(int);
     in property <bool> show-screen: true;
     in property <string> screen-total: "0m";
     in property <string> screen-note: "today so far";
     in property <[ScreenDay]> screen-days;
     in property <[ScreenApp]> screen-apps;
-    out property <length> screen-w: screen.width;
-    out property <length> screen-h: screen.height;
-    in-out property <float> csage-zoom: 1;
     in property <bool> show-csage: false;
     // 0 reading, 1 has accounts, 2 csage isn't installed, 3 no accounts, 4 couldn't read
     in property <int> csage-kind: 0;
@@ -340,8 +367,6 @@ export component AppWindow inherits Window {
     // the account the user clicked and hasn't confirmed yet
     in-out property <int> csage-asking: -1;
     callback csage-switch(int);
-    out property <length> csage-w: csagec.width;
-    out property <length> csage-h: csagec.height;
     in property <string> sec-text;
     in property <string> ampm-text;
     in property <string> cal-title;
@@ -349,18 +374,6 @@ export component AppWindow inherits Window {
     in property <[CalDay]> cal-days;
     in-out property <string> note-text;
     in-out property <string> name-text;
-    out property <length> cal-w: cal.width;
-    out property <length> cal-h: cal.height;
-    out property <length> note-w: note.width;
-    out property <length> note-h: note.height;
-    out property <length> clock-w: clock.width;
-    out property <length> clock-h: clock.height;
-    out property <length> favs-w: favs.width;
-    out property <length> favs-h: favs.height;
-    out property <length> used-w: used.width;
-    out property <length> used-h: used.height;
-    out property <length> find-w: find.width;
-    out property <length> find-h: find.height;
 
     in-out property <bool> drawer-open: false;
     in-out property <bool> menu-open: false;
@@ -390,8 +403,7 @@ export component AppWindow inherits Window {
     callback drag-begin();
     callback drag-move(length, length);
     callback drag-end();
-    callback resize-begin();
-    callback resize-step();
+    callback resize-to(length, length);
     callback resize-end();
     callback menu-requested(int, length, length);
     callback prefs-live();
@@ -414,6 +426,9 @@ export component AppWindow inherits Window {
     callback set-motion(int);
     callback toggle-widget(string);
     callback reset-widgets();
+    callback clear-screen-time();
+    in property <bool> startup;
+    callback toggle-startup();
     callback prefs-changed();
     callback cal-shift(int);
     callback note-edited(string);
@@ -526,16 +541,14 @@ export component AppWindow inherits Window {
 
         // ================= widgets =================
         clock := Card {
-            base-w: 372px;
-            base-h: 210px;
-            zoom <=> root.clock-zoom;
-            max-zoom: root.max-zoom;
+            base-w: root.base-w(root.card-size);
+            base-h: root.base-h(root.card-size);
+            zoom: root.zoom;
             shown: root.mode == "clock" && root.arrived;
             drag-begin => { root.drag-begin(); }
             drag-move(x, y) => { root.drag-move(x, y); }
             drag-end => { root.drag-end(); }
-            resize-begin => { root.resize-begin(); }
-            resize-step => { root.resize-step(); }
+            resize-to(w, h) => { root.resize-to(w, h); }
             resized => { root.resize-end(); }
             order: 1;
 
@@ -713,16 +726,14 @@ export component AppWindow inherits Window {
         }
 
         cal := Card {
-            base-w: 300px;
-            base-h: 300px;
-            zoom <=> root.cal-zoom;
-            max-zoom: root.max-zoom;
+            base-w: root.base-w(root.card-size);
+            base-h: root.base-h(root.card-size);
+            zoom: root.zoom;
             shown: root.mode == "cal" && root.arrived;
             drag-begin => { root.drag-begin(); }
             drag-move(x, y) => { root.drag-move(x, y); }
             drag-end => { root.drag-end(); }
-            resize-begin => { root.resize-begin(); }
-            resize-step => { root.resize-step(); }
+            resize-to(w, h) => { root.resize-to(w, h); }
             resized => { root.resize-end(); }
             order: 2;
             Head {
@@ -802,16 +813,14 @@ export component AppWindow inherits Window {
         }
 
         screen := Card {
-            base-w: 300px;
-            base-h: 354px;
-            zoom <=> root.screen-zoom;
-            max-zoom: root.max-zoom;
+            base-w: root.base-w(root.card-size);
+            base-h: root.base-h(root.card-size);
+            zoom: root.zoom;
             shown: root.mode == "screen" && root.arrived;
             drag-begin => { root.drag-begin(); }
             drag-move(x, y) => { root.drag-move(x, y); }
             drag-end => { root.drag-end(); }
-            resize-begin => { root.resize-begin(); }
-            resize-step => { root.resize-step(); }
+            resize-to(w, h) => { root.resize-to(w, h); }
             resized => { root.resize-end(); }
             order: 3;
             Head { text: "~/screen-time"; }
@@ -951,16 +960,14 @@ export component AppWindow inherits Window {
         }
 
         csagec := Card {
-            base-w: 300px;
-            base-h: root.csage-kind == 1 ? 214px + root.csage-accounts.length * 68px + (root.csage-more > 0 ? 20px : 0px) + 6px : 196px;
-            zoom <=> root.csage-zoom;
-            max-zoom: root.max-zoom;
+            base-w: root.base-w(root.card-size);
+            base-h: root.base-h(root.card-size);
+            zoom: root.zoom;
             shown: root.mode == "csage" && root.arrived;
             drag-begin => { root.drag-begin(); }
             drag-move(x, y) => { root.drag-move(x, y); }
             drag-end => { root.drag-end(); }
-            resize-begin => { root.resize-begin(); }
-            resize-step => { root.resize-step(); }
+            resize-to(w, h) => { root.resize-to(w, h); }
             resized => { root.resize-end(); }
             order: 3;
             Head {
@@ -1227,16 +1234,14 @@ export component AppWindow inherits Window {
         }
 
         favs := Card {
-            base-w: 20px + T.fav-cols * 88px;
-            base-h: 44px + max(1, ceil(root.favorites.length / T.fav-cols)) * 104px + 8px;
-            zoom <=> root.favs-zoom;
-            max-zoom: root.max-zoom;
+            base-w: root.base-w(root.card-size);
+            base-h: root.base-h(root.card-size);
+            zoom: root.zoom;
             shown: root.mode == "favs" && root.arrived;
             drag-begin => { root.drag-begin(); }
             drag-move(x, y) => { root.drag-move(x, y); }
             drag-end => { root.drag-end(); }
-            resize-begin => { root.resize-begin(); }
-            resize-step => { root.resize-step(); }
+            resize-to(w, h) => { root.resize-to(w, h); }
             resized => { root.resize-end(); }
             order: 3;
             Head {
@@ -1275,7 +1280,7 @@ export component AppWindow inherits Window {
                 height: 102px;
                 icon: 52px;
                 text-size: 11.5px;
-                zoom: root.favs-zoom;
+                zoom: root.zoom;
                 app: a;
                 open => { root.launch-app(a.id); }
                 menu(x, y) => { root.open-menu(a, x, y); }
@@ -1283,16 +1288,14 @@ export component AppWindow inherits Window {
         }
 
         used := Card {
-            base-w: 372px;
-            base-h: 44px + max(2, root.used-rows.length) * 46px + 10px;
-            zoom <=> root.used-zoom;
-            max-zoom: root.max-zoom;
+            base-w: root.base-w(root.card-size);
+            base-h: root.base-h(root.card-size);
+            zoom: root.zoom;
             shown: root.mode == "used" && root.arrived;
             drag-begin => { root.drag-begin(); }
             drag-move(x, y) => { root.drag-move(x, y); }
             drag-end => { root.drag-end(); }
-            resize-begin => { root.resize-begin(); }
-            resize-step => { root.resize-step(); }
+            resize-to(w, h) => { root.resize-to(w, h); }
             resized => { root.resize-end(); }
             order: 4;
             Head { text: "~/most-used"; }
@@ -1380,24 +1383,59 @@ export component AppWindow inherits Window {
                     clicked => { root.launch-app(r.app.id); }
                     pointer-event(e) => {
                         if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                            root.open-menu(r.app, self.absolute-position.x + self.mouse-x * root.used-zoom, self.absolute-position.y + self.mouse-y * root.used-zoom);
+                            root.open-menu(r.app, self.absolute-position.x + self.mouse-x * root.zoom, self.absolute-position.y + self.mouse-y * root.zoom);
                         }
                     }
                 }
             }
         }
 
+        nowc := Card {
+            base-w: root.base-w(root.card-size);
+            base-h: root.base-h(root.card-size);
+            zoom: root.zoom;
+            shown: root.mode == "now" && root.arrived;
+            drag-begin => { root.drag-begin(); }
+            drag-move(x, y) => { root.drag-move(x, y); }
+            drag-end => { root.drag-end(); }
+            resize-to(w, h) => { root.resize-to(w, h); }
+            resized => { root.resize-end(); }
+            order: 5;
+            if root.mode == "now": NowPlayingCard {
+                size: root.card-size;
+                shown: root.mode == "now" && root.show-now;
+                np: root.now-playing;
+                art: root.now-art;
+                control(i) => { root.media-control(i); }
+            }
+        }
+
+        arcc := Card {
+            base-w: root.base-w(root.card-size);
+            base-h: root.base-h(root.card-size);
+            zoom: root.zoom;
+            shown: root.mode == "arc" && root.arrived;
+            drag-begin => { root.drag-begin(); }
+            drag-move(x, y) => { root.drag-move(x, y); }
+            drag-end => { root.drag-end(); }
+            resize-to(w, h) => { root.resize-to(w, h); }
+            resized => { root.resize-end(); }
+            order: 5;
+            if root.mode == "arc": DayArcCard {
+                size: root.card-size;
+                sun: root.sun;
+            }
+        }
+
         note := Card {
-            base-w: 300px;
-            base-h: 220px;
-            zoom <=> root.note-zoom;
-            max-zoom: root.max-zoom;
+            base-w: root.base-w(root.card-size);
+            base-h: root.base-h(root.card-size);
+            zoom: root.zoom;
             shown: root.mode == "note" && root.arrived;
             drag-begin => { root.drag-begin(); }
             drag-move(x, y) => { root.drag-move(x, y); }
             drag-end => { root.drag-end(); }
-            resize-begin => { root.resize-begin(); }
-            resize-step => { root.resize-step(); }
+            resize-to(w, h) => { root.resize-to(w, h); }
             resized => { root.resize-end(); }
             order: 5;
             Head { text: "~/note"; }
@@ -1443,16 +1481,14 @@ export component AppWindow inherits Window {
         }
 
         find := Card {
-            base-w: 460px;
-            base-h: 58px;
-            zoom <=> root.find-zoom;
-            max-zoom: root.max-zoom;
+            base-w: root.base-w(root.card-size);
+            base-h: root.base-h(root.card-size);
+            zoom: root.zoom;
             shown: root.mode == "find" && root.arrived;
             drag-begin => { root.drag-begin(); }
             drag-move(x, y) => { root.drag-move(x, y); }
             drag-end => { root.drag-end(); }
-            resize-begin => { root.resize-begin(); }
-            resize-step => { root.resize-step(); }
+            resize-to(w, h) => { root.resize-to(w, h); }
             resized => { root.resize-end(); }
             order: 6;
             tapped => { root.open-drawer(""); }
@@ -2030,6 +2066,15 @@ export component AppWindow inherits Window {
                                 on: root.show-screen;
                                 flip => { root.toggle-widget("screen"); }
                             }
+                            Label { text: "while on, keeps app names and minutes here for 60 days."; }
+                            Btn {
+                                property <bool> asked;
+                                text: self.asked ? "press again to delete all screen time" : "clear screen time";
+                                clicked => {
+                                    if (self.asked) { root.clear-screen-time(); }
+                                    self.asked = !self.asked;
+                                }
+                            }
                             ToggleRow {
                                 text: "Favorites";
                                 on: root.show-favs;
@@ -2039,6 +2084,21 @@ export component AppWindow inherits Window {
                                 text: "Most used";
                                 on: root.show-used;
                                 flip => { root.toggle-widget("used"); }
+                            }
+                            ToggleRow {
+                                text: "Now playing";
+                                on: root.show-now;
+                                flip => { root.toggle-widget("now"); }
+                            }
+                            ToggleRow {
+                                text: "Day arc";
+                                on: root.show-arc;
+                                flip => { root.toggle-widget("arc"); }
+                            }
+                            if root.show-arc: CityPicker {
+                                cities: root.cities;
+                                index: root.city-index;
+                                picked(i) => { root.set-city(i); }
                             }
                             ToggleRow {
                                 text: "Sticky note";
@@ -2155,6 +2215,11 @@ export component AppWindow inherits Window {
                             }
 
                             Section { text: "// system"; }
+                            ToggleRow {
+                                text: "Start with Windows";
+                                on: root.startup;
+                                flip => { root.toggle-startup(); }
+                            }
                             Label { text: "motion"; }
                             Seg {
                                 options: ["Fluid", "Calm", "Off"];

@@ -7,9 +7,12 @@ mod csage;
 mod icons;
 mod layout;
 mod look;
+mod media;
 mod platform;
 mod screentime;
 mod search;
+mod storage;
+mod sun;
 
 use config::Config;
 use layout::Rect;
@@ -186,6 +189,7 @@ fn main() -> Result<(), slint::PlatformError> {
         apply_prefs(ui, &cfg);
     }
     w.overlay.set_looks(model(look::LOOKS.iter().map(|(_, l)| look_info(l)).collect()));
+    w.overlay.set_cities(model(sun::CITIES.iter().map(|c| c.0.into()).collect()));
     w.overlay.set_look_index(look::index_of(&cfg.look) as i32);
     w.overlay.set_name_text(cfg.prompt_name.clone().into());
     w.of("note").set_note_text(cfg.note.clone().into());
@@ -213,6 +217,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }));
     track_screen_time(&w, &state);
     track_csage(&w, &state);
+    w.overlay.set_startup(platform::starts_with_windows());
 
     // App list, icons and Windows' own usage history, off the UI thread.
     {
@@ -342,6 +347,7 @@ fn adopt_windows(w: &Wins) {
 // ---------------- screen time ----------------
 
 /// Every few seconds: if the user is at the computer, add the time to today.
+/// Nothing is looked at or recorded while the Screen time widget is off.
 fn track_screen_time(w: &Ui, state: &Shared) {
     show_screen_time(w, state);
     let weak = Rc::downgrade(w);
@@ -354,6 +360,9 @@ fn track_screen_time(w: &Ui, state: &Shared) {
         let now = Instant::now();
         // capped, because after sleep or hibernate the gap can be hours
         let secs = now.duration_since(last.replace(now)).as_secs_f32().round().min(6.0) as u64;
+        if !visible(&state.borrow().cfg, "screen") {
+            return;
+        }
         if let platform::Activity::Active(app) = platform::activity() {
             let mut s = state.borrow_mut();
             s.screen.add(chrono::Local::now().date_naive(), secs, app.as_deref());
@@ -731,6 +740,7 @@ fn housekeeping(w: &Ui, state: &Shared) {
         let offset = state.borrow().cal_offset;
         update_calendar(w.of("cal"), offset);
     }
+    update_sun(w, state);
     let area = platform::work_area();
     if state.borrow().area != area {
         state.borrow_mut().area = area;
@@ -764,6 +774,37 @@ fn update_clock(ui: &AppWindow) {
     ui.set_day_text(now.format("%A").to_string().to_lowercase().into());
     ui.set_date_text(now.format("%d %b").to_string().to_lowercase().into());
     ui.set_day_frac((now.hour() * 60 + now.minute()) as f32 / 1440.0);
+}
+
+/// The Day arc card. Cheap, and the window only redraws when something it shows has changed.
+fn update_sun(w: &Wins, state: &Shared) {
+    let (city, h12, on) = {
+        let cfg = &state.borrow().cfg;
+        (cfg.city.clone(), cfg.clock_12h, visible(cfg, "arc"))
+    };
+    let found = sun::CITIES.iter().position(|c| c.0 == city);
+    w.overlay.set_city_index(found.map_or(-1, |i| i as i32));
+    if !on {
+        return;
+    }
+    w.of("arc").set_sun(match found {
+        None => SunDay::default(),
+        Some(i) => {
+            let (name, lat, lon) = sun::CITIES[i];
+            // whole minutes, so the card is redrawn once a minute and not twice a second
+            let now = chrono::Local::now();
+            let d = sun::day(now - chrono::Duration::seconds(now.timestamp().rem_euclid(60)), lat, lon);
+            let clock = |t: chrono::DateTime<chrono::Local>| t.format(if h12 { "%-I:%M" } else { "%H:%M" }).to_string().into();
+            SunDay {
+                city: name.to_lowercase().into(),
+                rise: clock(d.rise),
+                set: clock(d.set),
+                left: d.left.into(),
+                frac: d.frac,
+                up: d.up,
+            }
+        }
+    });
 }
 
 /// The 42 cells (six weeks, Monday first) of the month `offset` months from `today`.
@@ -896,12 +937,13 @@ fn save_soon(state: &Shared) {
 // ---------------- widgets on the desktop ----------------
 
 /// In the order they claim their spot.
-const WIDGETS: [&str; 8] = ["find", "clock", "favs", "used", "cal", "screen", "note", "csage"];
+const WIDGETS: [&str; 10] = ["find", "clock", "favs", "used", "cal", "screen", "note", "csage", "now", "arc"];
 
 fn visible(cfg: &Config, id: &str) -> bool {
     match id {
         "find" => true,
         "csage" => cfg.csage,
+        "now" | "arc" => cfg.widgets_on.iter().any(|w| w == id),
         _ => !cfg.widgets_off.iter().any(|w| w == id),
     }
 }
@@ -920,6 +962,12 @@ fn show_widgets(w: &Wins, state: &Shared) {
     ui.set_show_used(visible(&cfg, "used"));
     ui.set_show_screen(visible(&cfg, "screen"));
     ui.set_show_csage(visible(&cfg, "csage"));
+    ui.set_show_arc(visible(&cfg, "arc"));
+    let now = visible(&cfg, "now");
+    ui.set_show_now(now);
+    w.of("now").set_show_now(now);
+    media::set_on(w.of("now").as_weak(), now);
+    update_sun(w, state);
 }
 
 /// The work area in logical pixels.
@@ -929,18 +977,11 @@ fn screen(w: &Wins, state: &Shared) -> (f32, f32) {
     (width as f32 / s, height as f32 / s)
 }
 
+/// A widget's size on screen, in logical pixels.
 fn size_of(w: &Wins, id: &str) -> (f32, f32) {
     let ui = w.of(id);
-    match id {
-        "clock" => (ui.get_clock_w(), ui.get_clock_h()),
-        "favs" => (ui.get_favs_w(), ui.get_favs_h()),
-        "used" => (ui.get_used_w(), ui.get_used_h()),
-        "cal" => (ui.get_cal_w(), ui.get_cal_h()),
-        "screen" => (ui.get_screen_w(), ui.get_screen_h()),
-        "note" => (ui.get_note_w(), ui.get_note_h()),
-        "csage" => (ui.get_csage_w(), ui.get_csage_h()),
-        _ => (ui.get_find_w(), ui.get_find_h()),
-    }
+    let (size, zoom) = (ui.get_card_size(), ui.get_zoom());
+    (ui.invoke_base_w(size) * zoom, ui.invoke_base_h(size) * zoom)
 }
 
 fn rect_of(w: &Wins, id: &str) -> Rect {
@@ -968,35 +1009,6 @@ fn move_to(w: &Wins, state: &Shared, id: &'static str, r: Rect) {
     put_window(w, state, id);
 }
 
-fn zoom_of(w: &Wins, id: &str) -> f32 {
-    let ui = w.of(id);
-    match id {
-        "clock" => ui.get_clock_zoom(),
-        "favs" => ui.get_favs_zoom(),
-        "used" => ui.get_used_zoom(),
-        "cal" => ui.get_cal_zoom(),
-        "screen" => ui.get_screen_zoom(),
-        "note" => ui.get_note_zoom(),
-        "csage" => ui.get_csage_zoom(),
-        _ => ui.get_find_zoom(),
-    }
-}
-
-fn set_zoom(w: &Wins, id: &str, z: f32) {
-    let z = z.clamp(0.7, 1.6);
-    let ui = w.of(id);
-    match id {
-        "clock" => ui.set_clock_zoom(z),
-        "favs" => ui.set_favs_zoom(z),
-        "used" => ui.set_used_zoom(z),
-        "cal" => ui.set_cal_zoom(z),
-        "screen" => ui.set_screen_zoom(z),
-        "note" => ui.set_note_zoom(z),
-        "csage" => ui.set_csage_zoom(z),
-        _ => ui.set_find_zoom(z),
-    }
-}
-
 /// Puts every visible widget where the user left it, or in its starting spot.
 fn place_widgets(w: &Wins, state: &Shared) {
     let (sw, sh) = screen(w, state);
@@ -1005,7 +1017,9 @@ fn place_widgets(w: &Wins, state: &Shared) {
     }
     let cfg = state.borrow().cfg.clone();
     for id in WIDGETS {
-        set_zoom(w, id, cfg.widget_zoom.get(id).copied().unwrap_or(1.0));
+        let ui = w.of(id);
+        ui.set_card_size(cfg.card_sizes.get(id).copied().unwrap_or(1).clamp(0, 2));
+        ui.set_zoom(cfg.widget_zoom.get(id).copied().unwrap_or(1.0).clamp(layout::ZOOM.0, layout::ZOOM.1));
     }
     let m = 28.0;
     let mut taken: Vec<Rect> = Vec::new();
@@ -1037,6 +1051,7 @@ fn place_widgets(w: &Wins, state: &Shared) {
                         }
                     }
                     "note" => (m + clock.w + 16.0, m),
+                    "now" | "arc" => (m + clock.w + 16.0, m + clock.h + 16.0),
                     "csage" => {
                         let favs_left = if visible(&cfg, "favs") { sw - m - favs.w - 16.0 } else { sw - m };
                         (favs_left - r.w, m)
@@ -1095,12 +1110,16 @@ fn drag_end(w: &Wins, state: &Shared, id: &'static str) {
     s.cfg.save();
 }
 
-fn resize_begin(w: &Wins, state: &Shared, id: &str) {
+/// The user is pulling a widget's corner and wants it `width` by `height`.
+fn resize_to(w: &Wins, state: &Shared, id: &str, width: f32, height: f32) {
     let (sw, sh) = screen(w, state);
     let r = rect_of(w, id);
-    let z = zoom_of(w, id);
-    let most = 1.6f32.min((sw - r.x) / (r.w / z)).min((sh - r.y) / (r.h / z));
-    w.of(id).set_max_zoom(most.max(0.7));
+    let ui = w.of(id);
+    let sizes = [0, 1, 2].map(|i| (ui.invoke_base_w(i), ui.invoke_base_h(i)));
+    let (size, zoom) = layout::pick_size(sizes, (width, height), (sw - r.x, sh - r.y));
+    ui.set_card_size(size as i32);
+    ui.set_zoom(zoom);
+    put_window(w, state, id);
 }
 
 /// The widget being resized keeps its place. Any widget it grew into steps aside.
@@ -1121,8 +1140,9 @@ fn resize_end(w: &Wins, state: &Shared, id: &'static str) {
         placed.push((o, r));
         taken.push(r);
     }
-    let zoom = zoom_of(w, id);
+    let (size, zoom) = (w.of(id).get_card_size(), w.of(id).get_zoom());
     let mut s = state.borrow_mut();
+    s.cfg.card_sizes.insert(id.to_string(), size);
     s.cfg.widget_zoom.insert(id.to_string(), zoom);
     for (o, r) in placed {
         s.cfg.widget_pos.insert(o.to_string(), (r.x / sw, r.y / sh));
@@ -1495,11 +1515,17 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
     on!(on_drag_end, |w, st| {
         drag_end(&w, st, id);
     });
-    on!(on_resize_begin, |w, st| {
-        resize_begin(&w, st, id);
+    on!(on_resize_to, |w, st, width: f32, height: f32| {
+        resize_to(&w, st, id, width, height);
     });
-    on!(on_resize_step, |w, st| {
-        put_window(&w, st, id);
+    on!(on_media_control, |w, _st, what: i32| {
+        media::control(what);
+    });
+    on!(on_set_city, |w, st, i: i32| {
+        let Some((name, ..)) = sun::CITIES.get(i as usize) else { return };
+        st.borrow_mut().cfg.city = name.to_string();
+        st.borrow().cfg.save();
+        update_sun(&w, st);
     });
     on!(on_resize_end, |w, st| {
         resize_end(&w, st, id);
@@ -1705,7 +1731,7 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
         for (_, ui) in w.all() {
             apply_prefs(ui, &cfg);
         }
-        w.overlay.set_look_index(i);
+    w.overlay.set_look_index(i);
     });
     on!(on_set_icons, |w, st, v: i32| {
         for (_, ui) in w.all() {
@@ -1727,6 +1753,12 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
             if widget == "csage" {
                 s.cfg.csage = !s.cfg.csage;
                 s.csage.stale = true;
+            } else if matches!(widget.as_str(), "now" | "arc") {
+                let on = &mut s.cfg.widgets_on;
+                match on.iter().position(|o| o == widget.as_str()) {
+                    Some(p) => drop(on.remove(p)),
+                    None => on.push(widget.to_string()),
+                }
             } else if let Some(p) = s.cfg.widgets_off.iter().position(|o| o == widget.as_str()) {
                 s.cfg.widgets_off.remove(p);
             } else {
@@ -1736,11 +1768,21 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
         save_and_refresh(&w, st);
         show_widgets(&w, st);
     });
+    on!(on_toggle_startup, |w, _st| {
+        platform::set_starts_with_windows(!platform::starts_with_windows());
+        // what Windows says now, so the switch never claims something that didn't work
+        w.overlay.set_startup(platform::starts_with_windows());
+    });
+    on!(on_clear_screen_time, |w, st| {
+        st.borrow_mut().screen.clear();
+        show_screen_time(&w, st);
+    });
     on!(on_reset_widgets, |w, st| {
         {
             let mut s = st.borrow_mut();
             s.cfg.widget_pos.clear();
             s.cfg.widget_zoom.clear();
+            s.cfg.card_sizes.clear();
         }
         save_and_refresh(&w, st);
     });
@@ -1806,6 +1848,14 @@ mod tests {
     fn prompt_falls_back_to_tara() {
         assert_eq!(prompt_of("  ").as_str(), "tara@os ~ %");
         assert_eq!(prompt_of("kc").as_str(), "kc@os ~ %");
+    }
+
+    #[test]
+    fn screen_time_is_off_until_switched_on() {
+        assert!(!visible(&Config::default(), "screen"));
+        // someone who already had the widget keeps it
+        let had: Config = serde_json::from_str(r#"{"widgets_off":["note"]}"#).unwrap();
+        assert!(visible(&had, "screen"));
     }
 
     #[test]

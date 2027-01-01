@@ -23,7 +23,10 @@ use windows::Win32::UI::Shell::{
     SHQueryUserNotificationState, QUNS_ACCEPTS_NOTIFICATIONS, QUNS_BUSY, QUNS_NOT_PRESENT, QUNS_PRESENTATION_MODE,
     QUNS_RUNNING_D3D_FULL_SCREEN,
 };
-use windows::Win32::System::Registry::{RegCloseKey, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ};
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegDeleteKeyValueW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+    REG_SZ, RRF_RT_REG_SZ,
+};
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
     DIB_RGB_COLORS, HBITMAP, HGDIOBJ,
@@ -280,6 +283,32 @@ pub fn launch(id: &str) {
             PCWSTR::null(),
             SW_SHOWNORMAL,
         );
+    }
+}
+
+/// The installer and the uninstaller use this same entry, so there is only ever one.
+const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+
+/// Whether Windows starts Tara when the user signs in.
+pub fn starts_with_windows() -> bool {
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Tara"), RRF_RT_REG_SZ, None, None, None) == ERROR_SUCCESS }
+}
+
+/// Switches that on or off for this user only. A copy running on test settings leaves it alone.
+pub fn set_starts_with_windows(on: bool) {
+    if std::env::var_os("TARA_CONFIG_DIR").is_some() {
+        return;
+    }
+    unsafe {
+        if !on {
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Tara"));
+            return;
+        }
+        let Ok(exe) = std::env::current_exe() else { return };
+        // quoted, because the path can have spaces in it
+        let value = HSTRING::from(format!("\"{}\"", exe.display()));
+        let bytes = (value.len() as u32 + 1) * 2;
+        let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Tara"), REG_SZ.0, Some(value.as_ptr() as *const c_void), bytes);
     }
 }
 

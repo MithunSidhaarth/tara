@@ -53,6 +53,33 @@ pub fn nearest_free(want: Rect, taken: &[Rect], screen_w: f32, screen_h: f32) ->
     best.map(|(_, r)| r).unwrap_or(start)
 }
 
+/// The smallest and largest a widget can be scaled.
+pub const ZOOM: (f32, f32) = (0.7, 1.6);
+
+/// Which of a widget's sizes (S, M, L, each given at zoom 1) and what zoom come closest to
+/// the `want` the user pulled the corner to, without growing past `room`.
+pub fn pick_size(sizes: [(f32, f32); 3], want: (f32, f32), room: (f32, f32)) -> (usize, f32) {
+    let mut best = (f32::MAX, 1, ZOOM.0);
+    // M first, so a widget with one size stays M
+    for i in [1, 0, 2] {
+        let (w, h) = sizes[i];
+        let most = ZOOM.1.min(room.0 / w).min(room.1 / h);
+        if most < ZOOM.0 {
+            continue; // doesn't fit even at its smallest
+        }
+        let mut z = ((want.0 * w + want.1 * h) / (w * w + h * h)).clamp(ZOOM.0, most);
+        if (z - 1.0).abs() < 0.08 && most >= 1.0 {
+            z = 1.0;
+        }
+        // how far its corner lands from the pointer, and a little for being scaled at all
+        let miss = (w * z - want.0).hypot(h * z - want.1) / want.0.hypot(want.1).max(1.0) + 0.25 * z.ln().abs();
+        if miss < best.0 {
+            best = (miss, i, z);
+        }
+    }
+    (best.1, best.2)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -80,6 +107,23 @@ mod tests {
             assert!(taken.iter().all(|t| !overlaps(&p, t)), "{p:?} overlaps");
             assert!(p.x >= 0.0 && p.y >= 0.0 && p.x + p.w <= 1536.0 && p.y + p.h <= 816.0);
         }
+    }
+
+    #[test]
+    fn resizing_picks_the_size_that_fits_the_drag() {
+        let arc = [(220.0, 130.0), (300.0, 180.0), (372.0, 258.0)];
+        let big = (2000.0, 1000.0);
+        for (i, want) in arc.iter().enumerate() {
+            assert_eq!(pick_size(arc, *want, big), (i, 1.0));
+        }
+        assert_eq!(pick_size(arc, (10.0, 10.0), big).0, 0);
+        assert_eq!(pick_size(arc, (900.0, 900.0), big), (2, 1.6));
+        // no room for L at the edge of the screen
+        let (i, z) = pick_size(arc, (900.0, 900.0), (240.0, 1000.0));
+        assert!(arc[i].0 * z <= 240.1, "{i} {z}");
+        // a widget with one size only scales
+        let (i, z) = pick_size([(460.0, 58.0); 3], (600.0, 70.0), big);
+        assert!(i == 1 && z > 1.2 && z < 1.4, "{i} {z}");
     }
 
     #[test]

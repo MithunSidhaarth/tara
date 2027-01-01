@@ -1,9 +1,9 @@
 //! Settings that persist between runs, stored as JSON in
 //! %APPDATA%\Tara\config.json (or ~/.config/Tara/config.json elsewhere).
 
+use crate::storage;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -37,6 +37,11 @@ pub struct Config {
     pub note: String,
     /// Widget id -> how much the user scaled it.
     pub widget_zoom: HashMap<String, f32>,
+    /// Widget id -> 0 S, 1 M, 2 L. Missing is M, the size every widget had before.
+    /// (Not "widget_size": v0.1.1 saved a number under that name.)
+    pub card_sizes: HashMap<String, i32>,
+    /// The Day arc's city, a name from sun::CITIES. Empty until the user picks one.
+    pub city: String,
     /// Play the intro when Tara starts.
     pub welcome: bool,
     /// App name -> group the user moved it to.
@@ -57,8 +62,13 @@ pub struct Config {
     pub widget_pos: HashMap<String, (f32, f32)>,
     /// Widgets the user switched off.
     pub widgets_off: Vec<String>,
+    /// Widgets that start off and the user switched on.
+    pub widgets_on: Vec<String>,
     /// The Claude Code usage widget. It needs csage, so it is off until switched on.
     pub csage: bool,
+    /// Settings of another Tara version. Not used here, only carried along on save.
+    #[serde(flatten)]
+    pub other: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Default for Config {
@@ -81,6 +91,8 @@ impl Default for Config {
             prompt_name: String::new(),
             note: String::new(),
             widget_zoom: HashMap::new(),
+            card_sizes: HashMap::new(),
+            city: String::new(),
             welcome: true,
             overrides: HashMap::new(),
             hidden: Vec::new(),
@@ -90,26 +102,18 @@ impl Default for Config {
             renames: HashMap::new(),
             group_order: Vec::new(),
             widget_pos: HashMap::new(),
-            widgets_off: vec!["note".into()],
+            // screen time records app names, so the user switches it on
+            widgets_off: vec!["note".into(), "screen".into()],
+            widgets_on: Vec::new(),
             csage: false,
+            other: Default::default(),
         }
     }
 }
 
-fn path() -> PathBuf {
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("Tara").join("config.json")
-}
-
 impl Config {
     pub fn load() -> Self {
-        std::fs::read_to_string(path())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        storage::read(&storage::file("config.json"))
     }
 
     /// Switches to a look and takes its accent, glass, corners and glow. All four are the
@@ -124,17 +128,7 @@ impl Config {
     }
 
     pub fn save(&self) {
-        let p = path();
-        if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        // Write beside the file, then swap, so a crash can't leave half a config.
-        if let Ok(s) = serde_json::to_string_pretty(self) {
-            let tmp = p.with_extension("json.tmp");
-            if std::fs::write(&tmp, s).is_ok() {
-                let _ = std::fs::rename(&tmp, &p);
-            }
-        }
+        storage::write(&storage::file("config.json"), self);
     }
 
     pub fn record_launch(&mut self, name: &str) {

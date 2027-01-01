@@ -299,8 +299,7 @@ export component Rim inherits Rectangle {
 
 // A pane of liquid glass. Drag it by any empty part; drag its bottom-right corner to resize it.
 export component Card inherits Rectangle {
-    in-out property <float> zoom: 1;
-    in property <float> max-zoom: 1.6;
+    in property <float> zoom: 1;
     in property <length> base-w;
     in property <length> base-h;
     in property <bool> shown: true;
@@ -311,11 +310,13 @@ export component Card inherits Rectangle {
     callback drag-begin();
     callback drag-move(length, length);
     callback drag-end();
-    callback resize-begin();
-    callback resize-step();
+    // the grip only says what size it was pulled to; src/layout.rs picks S, M or L and the zoom
+    callback resize-to(length, length);
     callback resized();
-    property <float> start-zoom;
+    property <length> start-w;
+    property <length> start-h;
     property <length> start-x;
+    property <length> start-y;
     property <bool> hot: drag.has-hover || dragging || resizing || grip.has-hover;
     // the card fills its own window, less the room for its shadow
     x: T.pad;
@@ -406,13 +407,13 @@ export component Card inherits Rectangle {
             if (self.pressed) {
                 if (!root.resizing) {
                     root.resizing = true;
-                    root.start-zoom = root.zoom;
+                    root.start-w = root.width;
+                    root.start-h = root.height;
                     root.start-x = self.absolute-position.x + self.pressed-x;
-                    root.resize-begin();
+                    root.start-y = self.absolute-position.y + self.pressed-y;
                 }
-                root.zoom = clamp(root.start-zoom + (self.absolute-position.x + self.mouse-x - root.start-x) / root.base-w,
-                    0.7, max(0.7, root.max-zoom));
-                root.resize-step();
+                root.resize-to(root.start-w + self.absolute-position.x + self.mouse-x - root.start-x,
+                    root.start-h + self.absolute-position.y + self.mouse-y - root.start-y);
             }
         }
         pointer-event(e) => {
