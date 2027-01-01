@@ -1,0 +1,153 @@
+// Day arc: the sun's way across the sky in the user's city (src/sun.rs works it out).
+// S arc and times, M adds labels, L adds the city and the daylight left.
+
+import { T, Head, Btn, Label } from "../kit.slint";
+import { Empty, Bar, Cap } from "parts.slint";
+
+export struct SunDay {
+    city: string, // empty until the user picks one
+    rise: string,
+    set: string,
+    left: string,
+    frac: float, // how much of the daylight has gone, 0 to 1
+    up: bool,
+}
+
+component Arc inherits Rectangle {
+    in property <length> r;
+    in property <float> frac;
+    in property <bool> up;
+    property <length> sun-x: r - r * cos(180deg * clamp(frac, 0, 1));
+    property <length> sun-y: r - r * sin(180deg * clamp(frac, 0, 1));
+    width: 2 * r;
+    height: r;
+    for i in 41: Rectangle {
+        x: root.r - root.r * cos(4.5deg * i) - 1px;
+        y: root.r - root.r * sin(4.5deg * i) - 1px;
+        width: 2px;
+        height: 2px;
+        border-radius: 1px;
+        background: T.lit(56 / 255);
+    }
+    Rectangle {
+        x: -12px;
+        y: root.r;
+        width: root.width + 24px;
+        height: 1px;
+        background: T.lit(56 / 255);
+    }
+    if up: Path {
+        x: 0;
+        y: 0;
+        width: 2 * root.r;
+        height: root.r;
+        viewbox-width: 2 * root.r / 1px;
+        viewbox-height: root.r / 1px;
+        stroke: T.accent;
+        stroke-width: 3px;
+        MoveTo { x: 0; y: root.r / 1px; }
+        ArcTo {
+            x: root.sun-x / 1px;
+            y: root.sun-y / 1px;
+            radius-x: root.r / 1px;
+            radius-y: root.r / 1px;
+            sweep: true;
+        }
+    }
+    if up: Rectangle {
+        x: root.sun-x - 10px;
+        y: root.sun-y - 10px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: T.accent.with-alpha(0.3);
+        Rectangle {
+            width: 11px;
+            height: 11px;
+            border-radius: 5.5px;
+            background: T.metal;
+        }
+    }
+}
+
+component Big inherits Text {
+    font-family: T.mono;
+    font-size: 14px;
+    font-weight: 500;
+    color: T.ink;
+}
+
+export component DayArcCard inherits Rectangle {
+    in property <int> size;
+    in property <SunDay> sun;
+    Head { text: "~/day-arc"; }
+    if sun.city == "": Empty { text: size == 0 ? "Set your city\nin Settings." : "Set your city in Settings\nto see sunrise and sunset."; }
+    if sun.city != "" && size == 0: Rectangle {
+        Arc { x: 42px; y: 34px; r: 68px; frac: sun.frac; up: sun.up; }
+        Cap { x: 30px; y: 108px; text: sun.rise; }
+        Cap { x: 194px - self.width; y: 108px; text: sun.set; }
+    }
+    if sun.city != "" && size == 1: Rectangle {
+        Arc { x: 52px; y: 43px; r: 98px; frac: sun.frac; up: sun.up; }
+        Cap { x: 24px; y: 152px; text: "sunrise " + sun.rise; }
+        Cap { x: 276px - self.width; y: 152px; text: "sunset " + sun.set; }
+    }
+    if sun.city != "" && size == 2: Rectangle {
+        Text {
+            x: 350px - self.width;
+            y: 16px;
+            text: sun.city;
+            font-family: T.mono;
+            font-size: 12px;
+            font-weight: 500;
+            color: T.accent-text;
+        }
+        Arc { x: 60px; y: 43px; r: 126px; frac: sun.frac; up: sun.up; }
+        Cap { x: 24px; y: 178px; text: "sunrise"; }
+        Big { x: 24px; y: 194px; text: sun.rise; }
+        Cap { x: 348px - self.width; y: 178px; text: "sunset"; }
+        Big { x: 348px - self.width; y: 194px; text: sun.set; }
+        Cap { x: 82px; y: 196px; width: 208px; horizontal-alignment: center; color: T.muted; text: sun.left; }
+        Bar { x: 22px; y: 232px; width: 328px; frac: sun.frac; }
+    }
+}
+
+// Settings: one button that opens the bundled list.
+export component CityPicker inherits VerticalLayout {
+    in property <[string]> cities;
+    in property <int> index: -1;
+    callback picked(int);
+    property <bool> open;
+    spacing: 8px;
+    Btn {
+        text: root.index < 0 ? "choose your city" : "city: " + root.cities[root.index];
+        clicked => { root.open = !root.open; }
+    }
+    if root.open: Rectangle {
+        height: ceil(root.cities.length / 3) * 34px;
+        for c[i] in root.cities: Rectangle {
+            x: mod(i, 3) * parent.width / 3;
+            y: floor(i / 3) * 34px;
+            width: parent.width / 3 - 4px;
+            height: 30px;
+            border-radius: 9px;
+            background: i == root.index ? T.accent : ta.has-hover ? T.hover : T.well;
+            accessible-role: button;
+            accessible-label: c;
+            Text {
+                text: c;
+                color: i == root.index ? T.on-accent : T.ink;
+                font-family: T.mono;
+                font-size: 11.5px;
+            }
+            ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.open = false;
+                    root.picked(i);
+                }
+            }
+        }
+    }
+    Label { text: "worked out on this pc, in your pc's time. nothing is looked up."; }
+}

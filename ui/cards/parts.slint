@@ -1,0 +1,45 @@
+// Small pieces the widget cards share.
+
+import { T } from "../kit.slint";
+
+// The quiet message in the middle of a card with nothing to show.
+export component Empty inherits Rectangle {
+    in property <string> text;
+    Text {
+        x: 22px;
+        y: 44px;
+        width: root.width - 44px;
+        height: root.height - 58px;
+        text: root.text;
+        font-family: T.mono;
+        font-size: 12px;
+        color: T.dim;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+export component Cap inherits Text {
+    font-family: T.mono;
+    font-size: 12px;
+    color: T.dim;
+    overflow: elide;
+}
+
+export component Bar inherits Rectangle {
+    in property <float> frac;
+    height: 6px;
+    border-radius: 3px;
+    background: T.deep(112 / 255);
+    border-width: 1px;
+    border-color: T.lit(20 / 255);
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.frac > 0 ? max(6px, root.width * min(1, root.frac)) : 0px;
+        height: 6px;
+        border-radius: 3px;
+        background: T.metal;
+    }
+}

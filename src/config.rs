@@ -37,6 +37,11 @@ pub struct Config {
     pub note: String,
     /// Widget id -> how much the user scaled it.
     pub widget_zoom: HashMap<String, f32>,
+    /// Widget id -> 0 S, 1 M, 2 L. Missing is M, the size every widget had before.
+    /// (Not "widget_size": v0.1.1 saved a number under that name.)
+    pub card_sizes: HashMap<String, i32>,
+    /// The Day arc's city, a name from sun::CITIES. Empty until the user picks one.
+    pub city: String,
     /// Play the intro when Tara starts.
     pub welcome: bool,
     /// App name -> group the user moved it to.
@@ -57,6 +62,8 @@ pub struct Config {
     pub widget_pos: HashMap<String, (f32, f32)>,
     /// Widgets the user switched off.
     pub widgets_off: Vec<String>,
+    /// Widgets that start off and the user switched on.
+    pub widgets_on: Vec<String>,
     /// The Claude Code usage widget. It needs csage, so it is off until switched on.
     pub csage: bool,
     /// Settings of another Tara version. Not used here, only carried along on save.
@@ -84,6 +91,8 @@ impl Default for Config {
             prompt_name: String::new(),
             note: String::new(),
             widget_zoom: HashMap::new(),
+            card_sizes: HashMap::new(),
+            city: String::new(),
             welcome: true,
             overrides: HashMap::new(),
             hidden: Vec::new(),
@@ -95,6 +104,7 @@ impl Default for Config {
             widget_pos: HashMap::new(),
             // screen time records app names, so the user switches it on
             widgets_off: vec!["note".into(), "screen".into()],
+            widgets_on: Vec::new(),
             csage: false,
             other: Default::default(),
         }
