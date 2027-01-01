@@ -134,7 +134,7 @@ pub const LOOKS: [(&str, Look); 10] = [
             muted: 0xc4,
             dim: 0xb7,
             accent: 0xff9e7a,
-            accent_text: 0xffb396,
+            accent_text: 0xffb99e,
             on_accent: 0x0a0405,
             glass: 0.86,
             corners: 26.0,
@@ -186,7 +186,7 @@ pub const LOOKS: [(&str, Look); 10] = [
             muted: 0xc4,
             dim: 0xae,
             accent: 0x6ea8ff,
-            accent_text: 0x8fbcff,
+            accent_text: 0x97c1ff,
             on_accent: 0x0a0405,
             glass: 0.86,
             corners: 26.0,
@@ -212,7 +212,7 @@ pub const LOOKS: [(&str, Look); 10] = [
             muted: 0xc4,
             dim: 0xaf,
             accent: 0xa8370a,
-            accent_text: 0x9a3208,
+            accent_text: 0x953008,
             on_accent: 0xfff8f0,
             glass: 0.93,
             corners: 22.0,
@@ -418,14 +418,10 @@ mod tests {
     /// KNOWN lists what misses and how far, so it stays visible and can't get worse.
     #[test]
     fn every_look_reads_on_its_glass() {
-        const KNOWN: [(&str, &str, f64); 5] = [
+        const KNOWN: [(&str, &str, f64); 2] = [
             // Ember's red is the approved December colour; 2.97 only over a white wallpaper
             ("ember", "accent", 2.95),
             ("ember", "accent text", 2.95),
-            // just short, again only over a white wallpaper (Paper: on a selected row)
-            ("dawn", "accent text", 4.3),
-            ("midnight", "accent text", 4.3),
-            ("paper", "accent text", 4.3),
         ];
         let mut bad = Vec::new();
         for (id, l) in &LOOKS {
