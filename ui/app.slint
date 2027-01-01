@@ -1275,7 +1275,7 @@ export component AppWindow inherits Window {
                         }
                     }
                     for g[i] in root.groups: Rectangle {
-                        x: 0px; y: 0px - fs.mono-cat-scroll + i * 44px; width: 180px; height: 40px;
+                        x: 0px; y: 0px - min(fs.mono-cat-scroll, fs.mono-cat-scroll-max) + i * 44px; width: 180px; height: 40px;
                         border-radius: 12px;
                         background: i == root.mono-cat ? #ffffff2a : cat-ta.has-hover ? #ffffff12 : transparent;
                         animate background { duration: 160ms; }
@@ -1308,7 +1308,7 @@ export component AppWindow inherits Window {
                         // +6 inset: the centred label box is 10px wider than the 100px tile
                         // (AppIcon label x:-22, width size+44), so it would graze the clip
                         // edges; the inset keeps every label fully inside the clip.
-                        x: 6px + mod(j, 3) * 112px; y: 0px - fs.mono-app-scroll + floor(j / 3) * 116px; width: 100px; height: 104px;
+                        x: 6px + mod(j, 3) * 112px; y: 0px - min(fs.mono-app-scroll, fs.mono-app-scroll-max) + floor(j / 3) * 116px; width: 100px; height: 104px;
                         shown: root.ready && root.layout == 2 && root.query == "" && root.mono-in; order: j + 1;
                         AppIcon {
                             app: a; size: 66px; label: true; x: 17px;
