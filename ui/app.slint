@@ -386,11 +386,16 @@ component Bullet inherits HorizontalLayout {
 component ArrowBtn inherits Rectangle {
     in property <string> glyph;
     in property <bool> dimmed;
+    in property <string> label;   // screen-reader text, e.g. "Move up"
     callback clicked();
     width: 32px; height: 32px;
     border-radius: 8px;
     background: ta.has-hover && !root.dimmed ? #ffffff1a : transparent;
     animate background { duration: 120ms; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: !root.dimmed;
+    accessible-action-default => { if (!root.dimmed) { root.clicked(); } }
     Text {
         text: root.glyph; font-size: 16px; color: Theme.text;
         opacity: root.dimmed ? 0.3 : 1.0;
@@ -750,7 +755,7 @@ export component AppWindow inherits Window {
     property <length> sx: eff-layout == 0 ? (root.width - 580px) / 2 : eff-layout == 1 ? 36px : eff-layout == 2 ? 64px : 108px;
     property <length> sy: eff-layout == 0 ? 52px : eff-layout == 1 ? 36px : eff-layout == 2 ? 64px : root.height - 36px - 214px + 20px;
     property <length> sw: eff-layout == 0 ? 580px : eff-layout == 1 ? 400px : eff-layout == 2 ? 552px : 248px;
-    property <length> sh: layout == 2 ? 64px : layout == 1 ? 50px : layout == 3 ? 44px : 52px;
+    property <length> sh: eff-layout == 2 ? 64px : eff-layout == 1 ? 50px : eff-layout == 3 ? 44px : 52px;
     // Reserved region width (Rust-set = stack column + 48px gutter, 0 when no widgets
     // fit/shown). The app grid shrinks by this so a widget can never overlap the groups
     // (caveat 2); zero when off, so a clean install's layout is unchanged.
@@ -1402,8 +1407,8 @@ export component AppWindow inherits Window {
                                 }
                                 // Reorder this widget in the on-screen stack (saved order);
                                 // arrows dim at the ends of the list (32px hit area).
-                                ArrowBtn { glyph: "↑"; dimmed: root.widget-kind-pos[k] <= 0; clicked => { root.move-widget(k, -1); } }
-                                ArrowBtn { glyph: "↓"; dimmed: root.widget-kind-pos[k] >= root.widget-on-count - 1; clicked => { root.move-widget(k, 1); } }
+                                ArrowBtn { glyph: "↑"; label: "Move up"; dimmed: root.widget-kind-pos[k] <= 0; clicked => { root.move-widget(k, -1); } }
+                                ArrowBtn { glyph: "↓"; label: "Move down"; dimmed: root.widget-kind-pos[k] < 0 || root.widget-kind-pos[k] >= root.widget-on-count - 1; clicked => { root.move-widget(k, 1); } }
                             }
                         }
                     }
