@@ -303,17 +303,17 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = state.clone();
         let t = slint::Timer::default();
         t.start(slint::TimerMode::Repeated, Duration::from_secs(60), move || {
+            let Some(ui) = weak.upgrade() else { return };
+            // Clock minute roll: 60 s cadence (may lag the true :00 by <60 s; the reveal
+            // edge corrects it). Runs even when not in front: in desktop mode Tara is
+            // still visible behind other windows, and a frozen clock shows the wrong time.
+            clock_update(&ui, &state);
             // Don't recompute the sky while the drawer is behind other windows /
             // hidden; the reveal edge below refreshes it when it next comes front.
             if !IN_FRONT.load(Ordering::SeqCst) {
                 return;
             }
-            if let Some(ui) = weak.upgrade() {
-                update_sky(&ui, &state);
-                // Clock minute roll: 60 s cadence (may lag the true :00 by <60 s;
-                // the reveal edge corrects it). HH:MM only, so no seconds needed.
-                clock_update(&ui, &state);
-            }
+            update_sky(&ui, &state);
         });
         std::mem::forget(t);
     }
@@ -869,7 +869,7 @@ fn widgets_rebuild(ui: &AppWindow, state: &Rc<RefCell<State>>) {
 
 /// Recompute the Clock widget: local time always, plus a manually-set second zone
 /// (fixed UTC offset — no tz database, no DST shifts). Called at startup, on reveal,
-/// each minute while in front, and after an edit. Pure offset math lives in `clock`.
+/// each minute, and after an edit. Pure offset math lives in `clock`.
 fn clock_update(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     use chrono::{Duration, Local, Offset, Timelike};
     let (zone, name, offset, analog, scrub) = {
