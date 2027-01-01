@@ -94,9 +94,11 @@ What it reads and stores, all locally:
   Tara's own tally of launches you make from Tara. This is used only to rank and
   filter apps.
 - **Your settings**, in `%APPDATA%\Tara\config.json`: layout, icon style, motion,
-  the groups you moved apps to, the apps you hid, your per-app launch counts and
-  last-opened times, and whether Start-with-Windows is on. Nothing in this file leaves
-  your PC.
+  the groups you moved apps to, the apps you hid, the ones you starred, your per-app
+  launch counts and last-opened times, any countdown or clock names you type, and
+  whether Start-with-Windows is on. Nothing in this file leaves your PC. When
+  Start-with-Windows is on, Tara also writes a Run entry under `HKEY_CURRENT_USER` so
+  Windows launches it at sign-in; turning it off (or uninstalling) removes that entry.
 - **What's playing** (only when the Now playing widget is on). Tara reads the song
   title and artist your media apps report to Windows, to show them. That text is kept
   in memory only, not saved or sent anywhere, and you can hide it ("Hide titles").
@@ -107,10 +109,9 @@ What it reads and stores, all locally:
 
 The one time Tara reaches outside itself is when you press **Enter** on a search that
 matches **no installed app**. Tara then asks Windows to open your **default browser**
-— either on the address you typed, or on a web
-search for your text (**DuckDuckGo** by default; a Firefox-family browser runs it
-through its own search engine). Your browser does the networking; Tara only hands it
-the text. Tara itself still opens no network connections.
+— either on the address you typed, or on a **DuckDuckGo** search for your text. Your
+browser does the networking; Tara only hands it the text. Tara itself still opens no
+network connections.
 
 ## Settings file
 
@@ -118,7 +119,8 @@ Everything you change is saved to `%APPDATA%\Tara\config.json`:
 
 - layout, icon style and motion;
 - whether the welcome plays at start-up (`"welcome": false` to skip it);
-- the groups you moved apps to, and the apps you hid;
+- the groups you moved apps to, the apps you hid, and the ones you starred;
+- any countdown or clock names you type into those widgets;
 - how often you open each app;
 - `"startup"`: whether Tara launches when Windows starts (off by default).
 
