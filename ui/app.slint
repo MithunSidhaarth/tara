@@ -943,6 +943,11 @@ export component AppWindow inherits Window {
                 root.dismiss();
                 return accept;
             }
+            // During a search every layout grid is hidden (shown gated on query==""),
+            // so Page keys must not scroll an off-screen grid or swallow the key.
+            if (root.query != "" && (e.text == Key.PageDown || e.text == Key.PageUp)) {
+                return reject;
+            }
             if (root.eff-layout == 0 && e.text == Key.PageDown) {
                 fs.lib-scroll = clamp(fs.lib-scroll + fs.lib-view - 40px, 0px, fs.lib-scroll-max);
                 return accept;
