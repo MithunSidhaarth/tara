@@ -1484,13 +1484,20 @@ export component AppWindow inherits Window {
         }
 
         // ---------------- Alt+Space discoverability hint ----------------
-        // A small line under the search bar on the first few launches (Rust gates it on a
-        // saved count), so a new user learns how to re-summon Tara after it drops behind
-        // their windows. No TouchArea — purely informational; fades with the motion setting.
+        // A small line on the first few launches (Rust gates it on a saved count), so a new
+        // user learns how to re-summon Tara after it drops behind their windows. No
+        // TouchArea — purely informational; fades with the motion setting. Placed per layout
+        // in each one's clear zone (Dev 3 geometry check): Library just below its centred
+        // search bar (≈8px above the tile row); Shelves/Ribbon top-centre (their content is
+        // to the side / at the bottom); Monolith centred in the empty band right of its
+        // 600px panel. The inner layout centres the pill within whatever region is set here.
         Rectangle {
-            // +4 (not +14): sits just under the search bar so the pill clears the tile row
-            // top by ~8px — the gap is only ~46px, too tight for 8px on both sides.
-            x: root.sx; y: root.sy + root.sh + 4px; width: root.sw; height: 34px;
+            x: root.eff-layout == 2 ? 640px : 0px;
+            width: root.eff-layout == 2 ? (root.width - 640px) : root.width;
+            y: root.eff-layout == 0 ? (root.sy + root.sh + 4px)
+             : root.eff-layout == 2 ? 64px
+             : 44px;
+            height: 34px;
             opacity: root.show-altspace-hint ? 1 : 0;
             animate opacity { duration: Theme.d; easing: ease-out-quint; }
             HorizontalLayout {
