@@ -132,10 +132,65 @@ pub const TERMINAL: Look = Look {
     mono_font: GEIST_MONO,
 };
 
+// Two more looks, prepared per the polish spec (§6.1 "Ten looks", values from
+// docs/upgrade/design/tara/v3/looks-data.js). DATA ONLY for now: carried in LOOKS so the
+// AA test covers them, but NOT yet in by_name/name_of or the picker — wiring waits for
+// Dev 2's app.slint base + the Manager's go. Both are dark (light:0), standard 26/12.
+pub const MIDNIGHT: Look = Look {
+    name: "Midnight",
+    g1: 0x1f2b4a,
+    g2: 0x151f38,
+    g3: 0x0d1428,
+    rim: (0x8cb4ff, 0.40),
+    edge: (0xbed7ff, 0.28),
+    bloom: (0x6ea8ff, 0.10),
+    text: 0xeef3ff,
+    text_2: 0xc3d0ee,
+    dim: 0xa3b4d8,
+    inactive: 0x7385ad,
+    accent: 0x6ea8ff,
+    accent_small: 0x8fbcff,
+    on_accent: 0x0d1428,
+    track: (0x000000, 0.38),
+    chip: (0x000000, 0.28),
+    panel_radius: 26.0,
+    cell_radius: 12.0,
+    glow: true,
+    ui_font: GEIST,
+    display_font: BRICOLAGE,
+    mono_font: GEIST_MONO,
+};
+
+pub const FOREST: Look = Look {
+    name: "Forest",
+    g1: 0x1d3a29,
+    g2: 0x132a1d,
+    g3: 0x0b1b12,
+    rim: (0x78dca0, 0.38),
+    edge: (0xbef5d2, 0.26),
+    bloom: (0x5fd38d, 0.09),
+    text: 0xecfbf1,
+    text_2: 0xbfe0cb,
+    dim: 0x9cc5ab,
+    inactive: 0x6e957d,
+    accent: 0x5fd38d,
+    accent_small: 0x7be0a3,
+    on_accent: 0x0b1b12,
+    track: (0x000000, 0.38),
+    chip: (0x000000, 0.28),
+    panel_radius: 26.0,
+    cell_radius: 12.0,
+    glow: true,
+    ui_font: GEIST,
+    display_font: BRICOLAGE,
+    mono_font: GEIST_MONO,
+};
+
 /// The distinct token palettes this version ships, Dawn first (the default). "Dawn
 /// Fixed" is NOT a separate entry here: it is the Dawn palette rendered as a flat glass
-/// instead of the clock-following sky, so it shares DAWN's tokens and AA proof.
-pub const LOOKS: [&Look; 3] = [&DAWN, &EMBER, &TERMINAL];
+/// instead of the clock-following sky, so it shares DAWN's tokens and AA proof. Midnight
+/// and Forest are prepared (AA-tested) but not yet selectable — see their note above.
+pub const LOOKS: [&Look; 5] = [&DAWN, &EMBER, &TERMINAL, &MIDNIGHT, &FOREST];
 
 /// Map a stored look name to (picker index, the Look, is-it-a-fixed-look).
 /// Picker order: 0 Dawn (dynamic, clock-following — NOT fixed), 1 Dawn Fixed (Dawn's
@@ -206,7 +261,8 @@ mod tests {
     #[test]
     fn dawn_is_the_default_and_first() {
         assert_eq!(LOOKS[0].name, "Dawn");
-        assert_eq!(LOOKS.len(), 3);
+        // Dawn, Ember, Terminal shipped + Midnight, Forest prepared (data only).
+        assert_eq!(LOOKS.len(), 5);
     }
 
     #[test]
