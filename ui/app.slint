@@ -1853,10 +1853,14 @@ export component AppWindow inherits Window {
                 font-size: root.layout == 2 ? 30px : 16px;
                 font-weight: root.layout == 2 ? 300 : 400;
                 single-line: true;
-                edited => { root.query = self.text; root.query-edited(self.text); }
+                edited => {
+                    // A lone space matches nothing and would blank the whole screen.
+                    if (self.text == " ") { self.text = ""; }
+                    root.query = self.text; root.query-edited(self.text);
+                }
                 accepted => {
                     if (root.results.length > 0) {
-                        root.start-launch(root.results[0], root.width / 2 - 32px, 220px, 64px);
+                        root.start-launch(root.results[0], root.width / 2 - 32px, root.classic ? root.cdy + 172px : 220px, 64px);
                         root.clear-search();
                     } else if (root.query != "") {
                         // No app matched: a URL or unrecognised text goes to the browser.
@@ -1878,7 +1882,7 @@ export component AppWindow inherits Window {
         // ---------------- Results ----------------
         property <length> res-w: 660px;
         property <length> res-x: root.layout == 2 ? 700px : (root.width - res-w) / 2;
-        property <length> res-y: root.layout == 3 ? root.height - 36px - 214px - 24px - (64px + ceil(root.results.length / 4) * 124px) : root.layout == 2 ? 64px : 136px;
+        property <length> res-y: root.layout == 3 ? root.height - 36px - 214px - 24px - (64px + ceil(root.results.length / 4) * 124px) : root.layout == 2 ? 64px : root.classic ? root.cdy + 88px : 136px;
         Reveal {
             x: parent.res-x; y: parent.res-y; width: parent.res-w; height: 64px + ceil(root.results.length / 4) * 124px;
             shown: root.ready && root.query != "";
