@@ -1593,6 +1593,16 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         }
         widgets_rebuild(&ui, &st);
     });
+    on!(on_move_widget, |ui, st, kind: i32, delta: i32| {
+        let name = config::widget_kind_name(kind);
+        {
+            let mut s = st.borrow_mut();
+            if s.cfg.move_widget(&name, delta) {
+                s.cfg.save();
+            }
+        }
+        widgets_rebuild(&ui, &st);
+    });
     on!(on_np_set_hide_titles, |ui, st, v: bool| {
         st.borrow_mut().cfg.np_hide_titles = v;
         ui.set_np_hide_titles(v);

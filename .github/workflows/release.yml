@@ -85,11 +85,18 @@ jobs:
           Copy-Item target\release\tara.exe dist\tara.exe
           if (Test-Path target\installer\TaraSetup.exe) { Copy-Item target\installer\TaraSetup.exe dist\TaraSetup.exe }
           Push-Location dist
-          $lines = Get-ChildItem -File -Exclude SHA256SUMS.txt | ForEach-Object {
+          # -Exclude needs -Path/-Recurse to work; without it the old filter matched
+          # nothing and SHA256SUMS.txt came out empty. Filter by name instead.
+          $lines = @(Get-ChildItem -File | Where-Object Name -ne 'SHA256SUMS.txt' | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
-          }
+          })
           ($lines -join "`n") | Out-File -Encoding ascii -NoNewline SHA256SUMS.txt
           Get-Content SHA256SUMS.txt
+          # Fail loudly rather than ship an empty/short checksum file.
+          if ($lines.Count -lt 2) {
+            Write-Error "SHA256SUMS.txt has $($lines.Count) entr$(if ($lines.Count -eq 1) {'y'} else {'ies'}); expected at least 2 (tara.exe + TaraSetup.exe)."
+            exit 1
+          }
           Pop-Location
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
