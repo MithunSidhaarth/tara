@@ -1741,7 +1741,9 @@ export component AppWindow inherits Window {
             // Liquid reveal (e4aa480): clipped to a 1px point at the panel centre until the
             // drop has spread to the drawer's shape (op >= 0.46), then full while the Mercury
             // overlay drains off it. Reduced motion (Theme.motion==2) shows it full at once.
-            property <bool> held: root.classic && root.op < 0.46 && Theme.motion != 2;
+            // Only while summoned: in desktop mode Tara stays visible behind other windows with
+            // front == false (op 0), and the drawer must stay whole there.
+            property <bool> held: root.classic && Theme.front && root.op < 0.46 && Theme.motion != 2;
             visible: root.classic;
             x: held ? root.cdx + root.cdw / 2 : 0px;
             y: held ? root.cdy + root.cdh / 2 : 0px;
@@ -1945,6 +1947,7 @@ export component AppWindow inherits Window {
             width: root.eff-layout == 2 ? (root.width - 640px) : root.width;
             y: root.eff-layout == 0 ? (root.sy + root.sh + 4px)
              : root.eff-layout == 2 ? 64px
+             : root.classic ? max(0px, root.cdy - 42px)   // in the sky above the panel
              : 44px;
             height: 34px;
             opacity: root.show-altspace-hint ? 1 : 0;
@@ -2375,9 +2378,11 @@ export component AppWindow inherits Window {
         // and drains off to reveal it. Mounted only while op is mid-flight (0<op<1), so it
         // costs nothing at rest. Sits above the drawer, below the first-run welcome.
         if root.op > 0.0 && root.op < 1.0: Mercury {
-            x: 0; y: 0;
-            width: root.width;
-            height: root.height;
+            // Classic: the liquid takes the drawer's shape. Other layouts fill the window.
+            x: root.classic ? root.cdx : 0px;
+            y: root.classic ? root.cdy : 0px;
+            width: root.classic ? root.cdw : root.width;
+            height: root.classic ? root.cdh : root.height;
             t: root.op;
         }
 
