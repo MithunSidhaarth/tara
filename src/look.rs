@@ -1,8 +1,10 @@
 //! The ten looks, from the Designer's sheet (docs/upgrade/design/tara/v3/looks-data.js in
-//! the Aki repo). A look is colour only: shapes, sizes and fonts are the same in all of them.
+//! the Aki repo). Fonts and sizes are the same in all of them. How they map onto
+//! this app: v7-december/looks-on-T.md, same place.
 //!
-//! Ember is the 17 December design and stays exactly as it was: its glass is mixed from the
-//! accent in ui/app.slint (`T.tinted`), and g1..g3 here are only what that mix gives.
+//! The glass in ui/app.slint is mixed from the accent and the look's anchors, so the user's
+//! own accent tints every look. Ember is the 17 December design and must stay exactly so,
+//! apart from `dim`, which was 0x88 and too faint to read.
 //!
 //! Colours are 0xRRGGBB. Don't change one without running the contrast tests below.
 
@@ -14,23 +16,77 @@ pub struct Look {
     pub light: bool,
     /// Picker preview: the wallpaper behind the glass, (colour, stop), top to bottom.
     pub sky: [(u32, f32); 3],
-    // the glass, top to bottom
+    // picker preview: the glass, and its edge
     pub g1: u32,
     pub g2: u32,
     pub g3: u32,
     pub rim: (u32, f32),
+    /// What the glass is made of before the accent is mixed in.
+    pub base: u32,
     pub text: u32,
-    pub muted: u32,
-    pub dim: u32,
+    /// Opacity of `text` for quieter and for tiny text, 0..0xff.
+    pub muted: u8,
+    pub dim: u8,
     pub accent: u32,
     /// The accent as small text on the glass.
     pub accent_text: u32,
     /// Text on an accent fill.
     pub on_accent: u32,
+    // Picking the look sets these three; the user can then change them in Settings.
+    pub glass: f32,
+    pub corners: f32,
+    pub glow: bool,
     // the Month ticket: card, the pad edge behind it, and the text on it
     pub paper: u32,
     pub paper2: u32,
     pub ink: u32,
+}
+
+/// What `T` mixes a little accent into, for each kind of surface.
+pub struct Anchors {
+    /// Widget glass, top to bottom.
+    pub body: [u32; 3],
+    pub card: u32,
+    pub panel: u32,
+    pub menu: u32,
+    /// Selected row.
+    pub sel: u32,
+}
+
+impl Look {
+    pub fn anchors(&self) -> Anchors {
+        // December's own numbers. Scaling the base would land 1/255 off in places.
+        if self.name == "Ember" {
+            return Anchors {
+                body: [0x1a1012, 0x0a0506, 0x030102],
+                card: 0x070506,
+                panel: 0x070304,
+                menu: 0x070304,
+                sel: 0x0b0405,
+            };
+        }
+        if self.light {
+            return Anchors {
+                body: [self.base, 0xf8f1e2, 0xefe5d0],
+                card: 0xfffdf8,
+                panel: 0xf8f1e2,
+                menu: 0xfffdf8,
+                sel: 0xefe2c8,
+            };
+        }
+        let scaled = |k: f32| {
+            [16, 8, 0].iter().fold(0, |v, shift| {
+                v | (((self.base >> shift & 255) as f32 * k).round() as u32) << shift
+            })
+        };
+        Anchors {
+            body: [self.base, scaled(0.4), scaled(0.12)],
+            card: scaled(0.27),
+            panel: scaled(0.2),
+            menu: scaled(0.22),
+            sel: scaled(0.42),
+        }
+    }
 }
 
 /// (name saved in config.json, look), in picker order. Saved names must never change.
@@ -47,12 +103,16 @@ pub const LOOKS: [(&str, Look); 10] = [
             g2: 0x170808,
             g3: 0x0b0303,
             rim: (0xff3524, 0.55),
+            base: 0x1a1012,
             text: 0xf3e9e0,
-            muted: 0xbfb5ae,
-            dim: 0x8a8079,
+            muted: 0xc4,
+            dim: 0xa8,
             accent: 0xff3524,
             accent_text: 0xff3524,
             on_accent: 0x0a0405,
+            glass: 0.86,
+            corners: 20.0,
+            glow: true,
             paper: 0xf3ddd2,
             paper2: 0xe6c6b8,
             ink: 0x2a0c09,
@@ -69,12 +129,16 @@ pub const LOOKS: [(&str, Look); 10] = [
             g2: 0x2b2434,
             g3: 0x1f1a26,
             rim: (0xffd6c4, 0.42),
+            base: 0x2b2434,
             text: 0xfff4ee,
-            muted: 0xe9d6d2,
-            dim: 0xcdb7b6,
+            muted: 0xc4,
+            dim: 0xb7,
             accent: 0xff9e7a,
             accent_text: 0xffb396,
-            on_accent: 0x1f1218,
+            on_accent: 0x0a0405,
+            glass: 0.86,
+            corners: 26.0,
+            glow: true,
             paper: 0xece5d4,
             paper2: 0xd6cdb8,
             ink: 0x14161b,
@@ -91,12 +155,16 @@ pub const LOOKS: [(&str, Look); 10] = [
             g2: 0x08130c,
             g3: 0x050b07,
             rim: (0x7dff9a, 0.45),
+            base: 0x0d1c12,
             text: 0xc8f5cf,
-            muted: 0x8fcf9d,
-            dim: 0x7bb88a,
+            muted: 0xc8,
+            dim: 0xc8,
             accent: 0x7dff9a,
             accent_text: 0x7dff9a,
-            on_accent: 0x050b07,
+            on_accent: 0x0a0405,
+            glass: 0.86,
+            corners: 10.0,
+            glow: true,
             paper: 0x0d1c12,
             paper2: 0x081409,
             ink: 0x7dff9a,
@@ -113,12 +181,16 @@ pub const LOOKS: [(&str, Look); 10] = [
             g2: 0x151f38,
             g3: 0x0d1428,
             rim: (0x8cb4ff, 0.40),
+            base: 0x151f38,
             text: 0xeef3ff,
-            muted: 0xc3d0ee,
-            dim: 0xa3b4d8,
+            muted: 0xc4,
+            dim: 0xae,
             accent: 0x6ea8ff,
             accent_text: 0x8fbcff,
-            on_accent: 0x0d1428,
+            on_accent: 0x0a0405,
+            glass: 0.86,
+            corners: 26.0,
+            glow: true,
             paper: 0xe3eaf6,
             paper2: 0xcfdaee,
             ink: 0x0d1428,
@@ -135,12 +207,16 @@ pub const LOOKS: [(&str, Look); 10] = [
             g2: 0xf4ecdc,
             g3: 0xebe1ca,
             rim: (0x463214, 0.28),
+            base: 0xfdfaf2,
             text: 0x1d1a14,
-            muted: 0x453e33,
-            dim: 0x5f5748,
-            accent: 0xc2410c,
+            muted: 0xc4,
+            dim: 0xaf,
+            accent: 0xa8370a,
             accent_text: 0x9a3208,
             on_accent: 0xfff8f0,
+            glass: 0.93,
+            corners: 22.0,
+            glow: false,
             paper: 0xfffdf7,
             paper2: 0xe2d6bc,
             ink: 0x1d1a14,
@@ -157,12 +233,16 @@ pub const LOOKS: [(&str, Look); 10] = [
             g2: 0x132a1d,
             g3: 0x0b1b12,
             rim: (0x78dca0, 0.38),
+            base: 0x132a1d,
             text: 0xecfbf1,
-            muted: 0xbfe0cb,
-            dim: 0x9cc5ab,
+            muted: 0xc4,
+            dim: 0xb5,
             accent: 0x5fd38d,
             accent_text: 0x7be0a3,
-            on_accent: 0x0b1b12,
+            on_accent: 0x0a0405,
+            glass: 0.86,
+            corners: 26.0,
+            glow: true,
             paper: 0xe4f0e8,
             paper2: 0xd2e6d9,
             ink: 0x0b1b12,
@@ -179,12 +259,16 @@ pub const LOOKS: [(&str, Look); 10] = [
             g2: 0x0f2c40,
             g3: 0x091d2c,
             rim: (0x96cdeb, 0.38),
+            base: 0x0f2c40,
             text: 0xeef8ff,
-            muted: 0xc0dcec,
-            dim: 0x9cc0d6,
+            muted: 0xc4,
+            dim: 0xbe,
             accent: 0xffc857,
             accent_text: 0xffd37a,
-            on_accent: 0x091d2c,
+            on_accent: 0x0a0405,
+            glass: 0.86,
+            corners: 26.0,
+            glow: true,
             paper: 0xe2eef5,
             paper2: 0xcde0eb,
             ink: 0x091d2c,
@@ -201,12 +285,16 @@ pub const LOOKS: [(&str, Look); 10] = [
             g2: 0x331d13,
             g3: 0x21120b,
             rim: (0xffbe78, 0.42),
+            base: 0x331d13,
             text: 0xfff1e4,
-            muted: 0xecceb6,
-            dim: 0xcfae95,
+            muted: 0xc4,
+            dim: 0xb5,
             accent: 0xffa63d,
             accent_text: 0xffb862,
-            on_accent: 0x21120b,
+            on_accent: 0x0a0405,
+            glass: 0.86,
+            corners: 26.0,
+            glow: true,
             paper: 0xf6e7d8,
             paper2: 0xead3bd,
             ink: 0x21120b,
@@ -223,12 +311,16 @@ pub const LOOKS: [(&str, Look); 10] = [
             g2: 0x26282c,
             g3: 0x1a1b1e,
             rim: (0xffffff, 0.26),
+            base: 0x26282c,
             text: 0xf4f5f7,
-            muted: 0xcfd2d8,
-            dim: 0xaeb2ba,
+            muted: 0xca,
+            dim: 0xca,
             accent: 0xf2f3f5,
             accent_text: 0xffffff,
-            on_accent: 0x1a1b1e,
+            on_accent: 0x0a0405,
+            glass: 0.86,
+            corners: 18.0,
+            glow: false,
             paper: 0xe8e9ec,
             paper2: 0xd5d7dc,
             ink: 0x1a1b1e,
@@ -245,12 +337,16 @@ pub const LOOKS: [(&str, Look); 10] = [
             g2: 0x000000,
             g3: 0x000000,
             rim: (0xffffff, 0.95),
+            base: 0x000000,
             text: 0xffffff,
-            muted: 0xffffff,
-            dim: 0xe6e6e6,
+            muted: 0xc4,
+            dim: 0x88,
             accent: 0xffe600,
             accent_text: 0xffe600,
-            on_accent: 0x000000,
+            on_accent: 0x0a0405,
+            glass: 1.0,
+            corners: 14.0,
+            glow: false,
             paper: 0xffffff,
             paper2: 0xd0d0d0,
             ink: 0x000000,
@@ -297,54 +393,63 @@ mod tests {
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
-    /// Text reaches 4.5:1 and graphics 3:1 on every part of the glass, at the default 86%
-    /// glass over the worst wallpaper there is (white behind dark glass, black behind light).
-    ///
-    /// KNOWN lists what misses, so it stays visible. Ember is kept as the CEO approved it;
-    /// Paper's accent is only for graphics (small text uses `accent_text`).
+    /// Every surface `T` makes for a look at its own accent and glass, over `wall`.
+    /// The shares of accent and the opacities are the ones in ui/app.slint.
+    fn surfaces(l: &Look, wall: Rgb) -> Vec<Rgb> {
+        let a = l.anchors();
+        let glass = l.glass as f64;
+        let mix = |anchor: u32, share: f64, alpha: f64| {
+            over(wall, over(rgb(anchor), rgb(l.accent), share), alpha)
+        };
+        let panel = mix(a.panel, 0.03, 0.95);
+        let sel = over(panel, over(rgb(a.sel), rgb(l.accent), 0.22), 0.88);
+        vec![
+            mix(a.body[0], 0.13, glass),
+            mix(a.body[1], 0.055, glass),
+            mix(a.body[2], 0.03, (glass + 0.04).min(1.0)),
+            mix(a.card, 0.045, glass),
+            panel,
+            mix(a.menu, 0.04, 0.975),
+            sel,
+        ]
+    }
+
+    /// Text reaches 4.5:1 and graphics 3:1 on every surface, over black and white wallpaper.
+    /// KNOWN lists what misses and how far, so it stays visible and can't get worse.
     #[test]
     fn every_look_reads_on_its_glass() {
-        const KNOWN: [(&str, &str); 4] =
-            [("ember", "dim"), ("ember", "accent"), ("ember", "accent text"), ("paper", "accent")];
+        const KNOWN: [(&str, &str, f64); 5] = [
+            // Ember's red is the approved December colour; 2.97 only over a white wallpaper
+            ("ember", "accent", 2.95),
+            ("ember", "accent text", 2.95),
+            // just short, again only over a white wallpaper (Paper: on a selected row)
+            ("dawn", "accent text", 4.3),
+            ("midnight", "accent text", 4.3),
+            ("paper", "accent text", 4.3),
+        ];
         let mut bad = Vec::new();
         for (id, l) in &LOOKS {
-            let wall = rgb(if l.light { 0x000000 } else { 0xffffff });
-            for g in [l.g1, l.g2, l.g3] {
-                let glass = over(wall, rgb(g), 0.86);
-                for (what, c, min) in [
-                    ("text", l.text, 4.5),
-                    ("muted", l.muted, 4.5),
-                    ("dim", l.dim, 3.0),
-                    ("accent text", l.accent_text, 3.0),
-                    ("accent", l.accent, 3.0),
-                ] {
-                    // a known miss may not get worse
-                    let known = KNOWN.contains(&(*id, what));
-                    let min = if known { 2.75 } else { min };
-                    let r = contrast(rgb(c), glass);
-                    if r < min {
-                        bad.push(format!("{id} {what} {r:.2} < {min} on {g:06x} over the wallpaper"));
-                    }
-                    let solid = contrast(rgb(c), rgb(g));
-                    let min = if what == "accent" { 3.0 } else if known { 4.2 } else { 4.5 };
-                    if solid < min {
-                        bad.push(format!("{id} {what} {solid:.2} < {min} on solid {g:06x}"));
-                    }
+            let mut check = |what: &str, r: f64, min: f64| {
+                let min = KNOWN.iter().find(|k| (k.0, k.1) == (*id, what)).map_or(min, |k| k.2);
+                if r < min {
+                    bad.push(format!("{id} {what} {r:.2} < {min}"));
                 }
-            }
-            // the selected row: T.sel over the drawer, in ui/app.slint
-            let base = if l.light { l.g1 } else { l.g3 };
-            let sel = over(rgb(l.g2), over(rgb(base), rgb(l.accent), 0.22), 0.88);
-            for (what, a, b) in [
-                ("on accent", l.on_accent, rgb(l.accent)),
-                ("ticket", l.ink, rgb(l.paper)),
-                ("selected row", l.text, sel),
-            ] {
-                let r = contrast(rgb(a), b);
-                if r < 4.5 {
-                    bad.push(format!("{id} {what} {r:.2} < 4.5"));
-                }
-            }
+            };
+            let all: Vec<Rgb> =
+                [0x000000, 0xffffff].into_iter().flat_map(|w| surfaces(l, rgb(w))).collect();
+            // colour at an opacity, at its worst over all the surfaces
+            let worst = |c: u32, alpha: u8| {
+                all.iter()
+                    .map(|&s| contrast(over(s, rgb(c), alpha as f64 / 255.0), s))
+                    .fold(f64::INFINITY, f64::min)
+            };
+            check("text", worst(l.text, 0xff), 4.5);
+            check("muted", worst(l.text, l.muted), 4.5);
+            check("dim", worst(l.text, l.dim), 4.5);
+            check("accent text", worst(l.accent_text, 0xff), 4.5);
+            check("accent", worst(l.accent, 0xff), 3.0);
+            check("on accent", contrast(rgb(l.on_accent), rgb(l.accent)), 4.5);
+            check("ticket", contrast(rgb(l.ink), rgb(l.paper)), 4.5);
         }
         assert!(bad.is_empty(), "\n{}", bad.join("\n"));
     }
@@ -354,7 +459,8 @@ mod tests {
     fn ember_is_the_december_design() {
         let l = by_name("ember");
         assert_eq!((l.accent, l.accent_text, l.text, l.on_accent), (0xff3524, 0xff3524, 0xf3e9e0, 0x0a0405));
-        assert!(!l.light);
+        assert_eq!((l.glass, l.corners, l.glow, l.light), (0.86, 20.0, true, false));
+        assert_eq!((l.muted, l.dim), (0xc4, 0xa8)); // dim was 0x88
     }
 
     #[test]

@@ -30,19 +30,31 @@ export struct ScreenApp { app: AppItem, time: string, frac: float }
 export struct CsageLimit { known: bool, frac: float, text: string, left: string }
 export struct CsageAccount { number: int, name: string, plan: string, active: bool, five: CsageLimit, week: CsageLimit, problem: string }
 
+// One look in the picker, from src/look.rs.
+export struct LookInfo {
+    name: string,
+    blurb: string,
+    sky1: color, sky2: color, sky3: color, sky-mid: float, // its wallpaper, top to bottom
+    g1: color, g2: color, g3: color, // its glass
+    rim: color,
+}
+
 export global T {
     // Everything here is user-changeable from Settings, and everything else derives from it.
     in-out property <color> accent: #ff3524;
 
     // The look, set from src/look.rs. The defaults are Ember, the December design.
-    in property <bool> tinted: true;            // Ember: the glass is mixed from the accent
     in property <bool> light: false;            // Paper: dark text on light glass
-    in property <color> g1: #381514;            // the glass of every other look, top to bottom
-    in property <color> g2: #170808;
-    in property <color> g3: #0b0303;
+    in property <color> base-body1: #1a1012;    // what the glass is made of, before the accent
+    in property <color> base-body2: #0a0506;
+    in property <color> base-body3: #030102;
+    in property <color> base-card: #070506;
+    in property <color> base-panel: #070304;
+    in property <color> base-menu: #070304;
+    in property <color> base-sel: #0b0405;
     in property <color> ink: #f3e9e0;
     in property <color> muted: #f3e9e0c4;
-    in property <color> dim: #f3e9e088;
+    in property <color> dim: #f3e9e0a8;
     in property <color> look-accent: #ff3524;   // the look's own accent, and what goes with it
     in property <color> look-accent-text: #ff3524;
     in property <color> look-on-accent: #0a0405;
@@ -83,21 +95,21 @@ export global T {
     // space around each widget, inside its window, for the shadow and glow
     out property <length> pad: 16px;
     out property <brush> body: @linear-gradient(168deg,
-        (tinted ? accent.mix(#1a1012, 0.13) : g1).with-alpha(glass) 0%,
-        (tinted ? accent.mix(#0a0506, 0.055) : g2).with-alpha(glass) 42%,
-        (tinted ? accent.mix(#030102, 0.03) : g3).with-alpha(min(1, glass + 0.04)) 100%);
+        accent.mix(base-body1, 0.13).with-alpha(glass) 0%,
+        accent.mix(base-body2, 0.055).with-alpha(glass) 42%,
+        accent.mix(base-body3, 0.03).with-alpha(min(1, glass + 0.04)) 100%);
     // on light glass the brighter top half would wash out
     out property <brush> metal: @linear-gradient(180deg, (light ? accent : accent.brighter(0.38)) 0%, accent 48%, accent.darker(0.38) 100%);
     out property <color> on-accent: accent == look-accent ? look-on-accent
         : accent.red * 0.299 + accent.green * 0.587 + accent.blue * 0.114 > 70 ? #0a0405 : #ffffff;
-    out property <color> card: (tinted ? accent.mix(#070506, 0.045) : g2).with-alpha(glass);
-    out property <color> panel: (tinted ? accent.mix(#070304, 0.03) : g2).with-alpha(0.95);
-    out property <color> menu: (tinted ? accent.mix(#070304, 0.04) : g2).with-alpha(0.975);
-    out property <color> sel: accent.mix(tinted ? #0b0405 : light ? g1 : g3, 0.22).with-alpha(0.88);
+    out property <color> card: accent.mix(base-card, 0.045).with-alpha(glass);
+    out property <color> panel: accent.mix(base-panel, 0.03).with-alpha(0.95);
+    out property <color> menu: accent.mix(base-menu, 0.04).with-alpha(0.975);
+    out property <color> sel: accent.mix(base-sel, 0.22).with-alpha(0.88);
     out property <color> hover: lit(13 / 255);
     out property <color> well: lit(10 / 255);
     out property <color> line: accent.with-alpha(0.2);
-    out property <brush> edge: @linear-gradient(160deg, accent.with-alpha(0.58) 0%, accent.with-alpha(0.10) 38%, #ffffff12 68%, accent.with-alpha(0.40) 100%);
+    out property <brush> edge: @linear-gradient(160deg, accent.with-alpha(0.58) 0%, accent.with-alpha(0.10) 38%, lit(18 / 255) 68%, accent.with-alpha(0.40) 100%);
     out property <string> display: "Anton";
     out property <string> ui: "Host Grotesk";
     out property <string> mono: "JetBrains Mono";
@@ -682,6 +694,103 @@ component Label inherits Rectangle {
     }
 }
 
+// The ten looks, two rows of five. Tab reaches it, arrow keys move and select.
+component LookPicker inherits VerticalLayout {
+    in property <[LookInfo]> looks;
+    in property <int> current;
+    callback picked(int);
+    property <int> columns: 5;
+    spacing: 9px;
+    fs := FocusScope {
+        // a click must not take the keyboard away from the search box
+        focus-on-click: false;
+        height: 2 * 82px + 6px;
+        accessible-role: radio-group;
+        accessible-label: "Look";
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow) { root.picked(mod(root.current + 1, 10)); return accept; }
+            if (e.text == Key.LeftArrow) { root.picked(mod(root.current + 9, 10)); return accept; }
+            if (e.text == Key.DownArrow || e.text == Key.UpArrow) { root.picked(mod(root.current + 5, 10)); return accept; }
+            reject
+        }
+        for l[i] in root.looks: Rectangle {
+            property <bool> on: i == root.current;
+            width: (root.width - 24px) / root.columns;
+            height: 82px;
+            x: mod(i, root.columns) * (self.width + 6px);
+            y: floor(i / root.columns) * 88px;
+            border-radius: 12px;
+            background: on ? T.deep(56 / 255) : look-ta.has-hover ? T.hover : transparent;
+            border-width: on ? 2px : 0px;
+            border-color: T.accent-text;
+            // a drawing of the look: its glass on its wallpaper
+            Rectangle {
+                x: 5px;
+                y: 5px;
+                width: parent.width - 10px;
+                height: 38px;
+                border-radius: 8px;
+                background: @linear-gradient(180deg, l.sky1 0%, l.sky2 l.sky-mid * 100%, l.sky3 100%);
+                border-width: 1px;
+                border-color: T.lit(46 / 255);
+                Rectangle {
+                    x: 6px;
+                    y: 6px;
+                    width: parent.width - 22px;
+                    height: parent.height - 12px;
+                    border-radius: 6px;
+                    background: @linear-gradient(160deg, l.g1 0%, l.g2 55%, l.g3 100%);
+                    border-width: 1px;
+                    border-color: l.rim;
+                }
+            }
+            Text {
+                x: 2px;
+                y: 47px;
+                width: parent.width - 4px;
+                height: 32px;
+                text: l.name;
+                color: T.ink;
+                font-family: T.ui;
+                font-size: 12px;
+                font-weight: 500;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                visible: fs.has-focus && parent.on;
+                x: -3px;
+                y: -3px;
+                width: parent.width + 6px;
+                height: parent.height + 6px;
+                border-radius: 15px;
+                border-width: 1.5px;
+                border-color: T.ink;
+            }
+            look-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.picked(i); }
+            }
+            accessible-role: radio-button;
+            accessible-label: l.name;
+            accessible-checkable: true;
+            accessible-checked: on;
+            accessible-action-default => { root.picked(i); }
+        }
+    }
+    Text {
+        text: "Now using: " + root.looks[root.current].name + ". " + root.looks[root.current].blurb
+            + (T.accent == T.look-accent ? "" : " With your own accent: pick the look again to undo it.");
+        color: T.muted;
+        font-family: T.ui;
+        font-size: 13px;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-label: self.text;
+        accessible-live-region: polite;
+    }
+}
+
 component ToggleRow inherits Rectangle {
     in property <string> text;
     in property <bool> on;
@@ -1194,6 +1303,9 @@ export component AppWindow inherits Window {
     callback group-delete(string);
     callback group-move(string, int);
     callback set-icons(int);
+    callback set-look(int);
+    in property <[LookInfo]> looks;
+    in-out property <int> look-index;
     callback set-motion(int);
     callback toggle-widget(string);
     callback reset-widgets();
@@ -2727,6 +2839,12 @@ export component AppWindow inherits Window {
                             spacing: 9px;
                             alignment: start;
 
+                            Label { text: "look"; }
+                            LookPicker {
+                                looks: root.looks;
+                                current: root.look-index;
+                                picked(i) => { root.set-look(i); }
+                            }
                             Label { text: "accent"; }
                             swatches := Rectangle {
                                 height: 34px;
