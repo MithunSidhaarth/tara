@@ -250,6 +250,9 @@ component AppIcon inherits Rectangle {
     in property <bool> label: false;
     in property <bool> interactive: true;
     in property <bool> highlight: false;
+    // raised: opt-in drop-shadow so the tile sits proud of the panel (Classic drawer,
+    // a34489a). Default off, so it never changes the other layouts' icons.
+    in property <bool> raised: false;
     callback clicked(length, length, length);
     callback menu(length, length);
     width: size;
@@ -262,6 +265,9 @@ component AppIcon inherits Rectangle {
         width: root.size;
         height: root.size;
         border-radius: root.size * 0.27;
+        drop-shadow-blur: root.raised ? root.size * 0.18 : 0px;
+        drop-shadow-offset-y: root.raised ? root.size * 0.07 : 0px;
+        drop-shadow-color: root.raised ? #00000073 : transparent;
         background: Theme.icon-style == 0
             ? @linear-gradient(160deg, root.app.tint.brighter(0.45) 0%, root.app.tint 50%, root.app.tint.darker(0.5) 100%)
             : Theme.icon-style == 1
@@ -1771,7 +1777,7 @@ export component AppWindow inherits Window {
                     x: 0; y: 0; width: parent.width; height: 168px; radius: 32px;
                     hot: ctile-ta.has-hover;
                     for a[j] in g.apps: AppIcon {
-                        app: a; size: 56px; interactive: false;
+                        app: a; size: 56px; interactive: false; raised: true;
                         x: (mod(j, 2) == 0 && j == g.apps.length - 1)
                             ? (ctile.width - 56px) / 2
                             : ctile.width / 2 - 56px - 8px + mod(j, 2) * 72px;
