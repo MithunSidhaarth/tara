@@ -414,6 +414,9 @@ export component AppWindow inherits Window {
     callback set-motion(int);
     callback toggle-widget(string);
     callback reset-widgets();
+    callback clear-screen-time();
+    in property <bool> startup;
+    callback toggle-startup();
     callback prefs-changed();
     callback cal-shift(int);
     callback note-edited(string);
@@ -2030,6 +2033,15 @@ export component AppWindow inherits Window {
                                 on: root.show-screen;
                                 flip => { root.toggle-widget("screen"); }
                             }
+                            Label { text: "while on, keeps app names and minutes here for 60 days."; }
+                            Btn {
+                                property <bool> asked;
+                                text: self.asked ? "press again to delete all screen time" : "clear screen time";
+                                clicked => {
+                                    if (self.asked) { root.clear-screen-time(); }
+                                    self.asked = !self.asked;
+                                }
+                            }
                             ToggleRow {
                                 text: "Favorites";
                                 on: root.show-favs;
@@ -2155,6 +2167,11 @@ export component AppWindow inherits Window {
                             }
 
                             Section { text: "// system"; }
+                            ToggleRow {
+                                text: "Start with Windows";
+                                on: root.startup;
+                                flip => { root.toggle-startup(); }
+                            }
                             Label { text: "motion"; }
                             Seg {
                                 options: ["Fluid", "Calm", "Off"];

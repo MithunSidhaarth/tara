@@ -10,6 +10,7 @@ mod look;
 mod platform;
 mod screentime;
 mod search;
+mod storage;
 
 use config::Config;
 use layout::Rect;
@@ -342,6 +343,7 @@ fn adopt_windows(w: &Wins) {
 // ---------------- screen time ----------------
 
 /// Every few seconds: if the user is at the computer, add the time to today.
+/// Nothing is looked at or recorded while the Screen time widget is off.
 fn track_screen_time(w: &Ui, state: &Shared) {
     show_screen_time(w, state);
     let weak = Rc::downgrade(w);
@@ -354,6 +356,9 @@ fn track_screen_time(w: &Ui, state: &Shared) {
         let now = Instant::now();
         // capped, because after sleep or hibernate the gap can be hours
         let secs = now.duration_since(last.replace(now)).as_secs_f32().round().min(6.0) as u64;
+        if !visible(&state.borrow().cfg, "screen") {
+            return;
+        }
         if let platform::Activity::Active(app) = platform::activity() {
             let mut s = state.borrow_mut();
             s.screen.add(chrono::Local::now().date_naive(), secs, app.as_deref());
@@ -1734,6 +1739,16 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
         save_and_refresh(&w, st);
         show_widgets(&w, st);
     });
+    w.overlay.set_startup(platform::starts_with_windows());
+    on!(on_toggle_startup, |w, _st| {
+        platform::set_starts_with_windows(!platform::starts_with_windows());
+        // what Windows says now, so the switch never claims something that didn't work
+        w.overlay.set_startup(platform::starts_with_windows());
+    });
+    on!(on_clear_screen_time, |w, st| {
+        st.borrow_mut().screen.clear();
+        show_screen_time(&w, st);
+    });
     on!(on_reset_widgets, |w, st| {
         {
             let mut s = st.borrow_mut();
@@ -1804,6 +1819,14 @@ mod tests {
     fn prompt_falls_back_to_tara() {
         assert_eq!(prompt_of("  ").as_str(), "tara@os ~ %");
         assert_eq!(prompt_of("kc").as_str(), "kc@os ~ %");
+    }
+
+    #[test]
+    fn screen_time_is_off_until_switched_on() {
+        assert!(!visible(&Config::default(), "screen"));
+        // someone who already had the widget keeps it
+        let had: Config = serde_json::from_str(r#"{"widgets_off":["note"]}"#).unwrap();
+        assert!(visible(&had, "screen"));
     }
 
     #[test]
