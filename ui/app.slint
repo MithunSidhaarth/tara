@@ -1362,36 +1362,52 @@ export component AppWindow inherits Window {
             }
             Frost {
                 x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
-                width: min(520px, root.width - 80px); height: min(640px, root.height - 60px);
+                width: min(400px, root.width - 80px); height: min(root.height * 0.8, root.height - 48px);
                 radius: 26px;
                 lifted: true;
                 TouchArea { }
                 VerticalLayout {
                     padding: 26px; spacing: 10px;
-                    // V-1: the about content scrolls; Done below stays pinned.
-                    ScrollView {
+                    // v0.1.1: the body scrolls; Done stays pinned below. A 32px bottom fade
+                    // hints there is more to read and disappears once you reach the end.
+                    Rectangle {
                         vertical-stretch: 1;
-                        VerticalLayout {
-                            width: parent.visible-width;
-                            spacing: 8px;
-                    Text { text: "About Tara"; color: Theme.text; font-size: 24px; font-weight: 600; }
-                    Text { text: "Version " + root.version + " · early version for Windows"; color: Theme.muted; font-size: 14px; }
-                    Text {
-                        text: "Your apps, right on your desktop. A frosted-glass app drawer for Windows, built in Rust with Slint.";
-                        color: Theme.muted; font-size: 13px; wrap: word-wrap;
-                    }
-                    // Native "Made with Slint" badge + slint.dev link.
-                    AboutSlint { }
-                    Text { text: "Privacy"; color: Theme.text; font-size: 15px; font-weight: 600; }
-                    Text {
-                        text: "Tara stays on your PC, except the text you send to your browser, and has no networking code of its own. It reads how often you open each app from Windows' own usage records (UserAssist, under HKEY_CURRENT_USER) and from Tara's own launch counts in %APPDATA%\\Tara\\config.json — none of which leaves your PC. The only time Tara reaches out is when you press Enter on a search with no installed-app match: it hands that text to your browser, as the URL you typed or a DuckDuckGo search. Your browser does the networking, not Tara. When the Now playing widget is on, Tara reads the song title and artist your media apps report to Windows to show them, and you can hide it. To draw, Tara also reads your installed-app list (from the Start menu) and your wallpaper (once, decoded for the frosted-glass look); and when the System widget is on it reads your battery, your fixed drives (letters and volume labels) and their available and total space. The song, battery, drive and wallpaper details are kept in memory only, not saved or sent anywhere. Tara's list of your apps is read when it starts; what Tara saves is in config.json: your counts and last-opened times, the groups, hidden apps and favourites you set, and what you type into widgets, such as a countdown's name and date. If you turn on Start with Windows, Tara also adds a start-up entry for your account.";
-                        color: Theme.muted; font-size: 13px; wrap: word-wrap;
-                    }
-                    Text { text: "Licences"; color: Theme.text; font-size: 15px; font-weight: 600; }
-                    Text {
-                        text: "Tara is released under the MIT License.\nBuilt with Slint (slint.dev), used under its royalty-free desktop licence.\nBundled fonts — Geist, Geist Mono and Bricolage Grotesque — under the SIL Open Font License 1.1.";
-                        color: Theme.muted; font-size: 13px; wrap: word-wrap;
-                    }
+                        property <length> maxs: max(0px, body.viewport-height - body.visible-height);
+                        body := ScrollView {
+                            width: parent.width;
+                            height: parent.height;
+                            VerticalLayout {
+                                width: parent.visible-width;
+                                spacing: 8px;
+                                Text { text: "About Tara"; color: Theme.text; font-size: 24px; font-weight: 600; }
+                                Text { text: "Version " + root.version + " · early version for Windows"; color: Theme.muted; font-size: 14px; }
+                                Text { text: "Your apps, right on your desktop. What Tara reads stays on your PC, except the text you send to your browser."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                                // Native "Made with Slint" badge + slint.dev link.
+                                AboutSlint { }
+                                Text { text: "What Tara reads"; color: Theme.text; font-size: 15px; font-weight: 600; }
+                                Text { text: "•  Your apps, from the Start menu."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                                Text { text: "•  Your wallpaper, once, when Tara starts, to draw the frosted look."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                                Text { text: "•  How often you open each app, from Windows' own records and Tara's own counts."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                                Text { text: "•  With Now playing on: the song and artist your media apps report to Windows. Hide titles hides them on screen. Tara still reads them."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                                Text { text: "•  With System on: your battery, your drives (letters and names), and their available and total space."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                                Text { text: "What Tara saves"; color: Theme.text; font-size: 15px; font-weight: 600; }
+                                Text { text: "•  A settings file: your layout and look choices, your counts and last-opened times, your groups, hidden apps and favourites, and what you type into widgets, such as a countdown's name and date."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                                Text { text: "•  A start-up entry for your account, if you turn on Start with Windows (in Tara, or when you install)."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                                Text { text: "•  Song, battery, drive and wallpaper details stay in memory. They are not saved or sent."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                                Text { text: "When Tara reaches out"; color: Theme.text; font-size: 15px; font-weight: 600; }
+                                Text { text: "Tara has no networking code. If you press Enter on text that is not an app, Tara hands it to your browser, as a web address or a DuckDuckGo search. Your browser does the networking, not Tara."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                                Text { text: "Licences"; color: Theme.text; font-size: 15px; font-weight: 600; }
+                                Text { text: "Tara is released under the MIT licence.\nBuilt with Slint, used under its royalty-free desktop licence.\nFonts: Geist, Geist Mono and Bricolage Grotesque, under the SIL Open Font Licence 1.1."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                            }
+                        }
+                        // Scroll hint: opacity only, no TouchArea so wheel/drag pass through.
+                        Rectangle {
+                            width: parent.width;
+                            height: 32px;
+                            y: parent.height - self.height;
+                            background: @linear-gradient(180deg, #0b0e1600 0%, #0b0e16e6 100%);
+                            opacity: (parent.maxs > 1px && -body.viewport-y < parent.maxs - 2px) ? 1 : 0;
+                            animate opacity { duration: 120ms; easing: ease-out; }
                         }
                     }
                     Pill { text: "Done"; clicked => { root.about-open = false; } }
