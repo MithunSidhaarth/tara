@@ -654,6 +654,11 @@ export component AppWindow inherits Window {
     // 5 Forest — matches look::name_of). Drives the Theme picker's active state; Rust sets
     // the Look global + saves on a change.
     in-out property <int> look-index: 0;
+    // Theme-picker swatch colours, one per picker slot, set by Rust from look.rs (the
+    // single source): fill = that look's glass g2, rim = its rim. Picker-index order, so
+    // they cannot drift if a look's g2 changes.
+    in property <[color]> look-swatch-fills;
+    in property <[brush]> look-swatch-rims;
     in-out property <int> welcome: 0;
     // Widget host (off by default). Several widgets stack in the reserved region,
     // top→bottom; Rust owns the list (built from config, capped to what fits) and the
@@ -1366,16 +1371,11 @@ export component AppWindow inherits Window {
                     Text { text: "Theme"; color: Theme.muted; font-size: 12px; }
                     HorizontalLayout {
                         spacing: 3px;
-                        for e[i] in [
-                            { label: "Dawn",       fill: #2b2434, rim: #ffd6c46b },
-                            { label: "Dawn Fixed", fill: #2b2434, rim: #ffd6c46b },
-                            { label: "Ember",      fill: #2a0c09, rim: #ff4a2e8c },
-                            { label: "Terminal",   fill: #08130c, rim: #7dff9a73 },
-                            { label: "Midnight",   fill: #151f38, rim: #8cb4ff66 },
-                            { label: "Forest",     fill: #132a1d, rim: #78dca061 },
-                        ]: Seg {
-                            text: e.label;
-                            swatch: true; swatch-fill: e.fill; swatch-rim: e.rim;
+                        for label[i] in ["Dawn", "Dawn Fixed", "Ember", "Terminal", "Midnight", "Forest"]: Seg {
+                            text: label;
+                            swatch: true;
+                            swatch-fill: root.look-swatch-fills[i];
+                            swatch-rim: root.look-swatch-rims[i];
                             active: root.look-index == i;
                             clicked => { root.set-look(i); }
                         }

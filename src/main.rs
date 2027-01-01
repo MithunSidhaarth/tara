@@ -160,6 +160,25 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_np_hide_titles(cfg.np_hide_titles);
     ui.global::<Theme>().set_cs_hide_names(cfg.csage_hide_names);
     ui.set_look_index(apply_look(&ui, &cfg.look));
+    // Theme-picker swatch colours, sourced from look.rs (single source) in picker-index
+    // order so they can't drift from the looks themselves: fill = glass g2, rim = rim.
+    {
+        use slint::{Brush, Color};
+        let (mut fills, mut rims) = (Vec::new(), Vec::new());
+        for i in 0..6 {
+            let (_, lk, _) = look::by_name(look::name_of(i));
+            fills.push(Color::from_rgb_u8((lk.g2 >> 16) as u8, (lk.g2 >> 8) as u8, lk.g2 as u8));
+            let a = (lk.rim.1 * 255.0).round().clamp(0.0, 255.0) as u8;
+            rims.push(Brush::SolidColor(Color::from_argb_u8(
+                a,
+                (lk.rim.0 >> 16) as u8,
+                (lk.rim.0 >> 8) as u8,
+                lk.rim.0 as u8,
+            )));
+        }
+        ui.set_look_swatch_fills(model(fills));
+        ui.set_look_swatch_rims(model(rims));
+    }
     ui.set_np_track(np_sample_tracks()[0].clone());
     ui.set_np_pos(0);
     {
