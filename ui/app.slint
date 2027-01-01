@@ -7,6 +7,7 @@ import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
 import { AboutSlint, ScrollView } from "std-widgets.slint";
 import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, CsageWidget, CsageAcct, WidgetMotion, FrostMat, FrostPane, Look } from "widgets.slint";
+import { PanelType, PanelStyle, PanelFocus, PanelText, PanelNote, PanelTabs, PanelGroup, PanelButton, PanelArrow, Segment, SwitchRow, ToggleChip, ActionRow, Disclosure, Pane } from "settings.slint";
 export { WidgetMotion, FrostMat, Look }
 
 // One widget in the host stack. kind = 0..8 (Rust maps the stored name), size 0/1/2.
@@ -451,34 +452,6 @@ component Bullet inherits HorizontalLayout {
     Text { text: root.text; color: Theme.muted; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
 }
 
-// A 32px-square reorder arrow (glyph ~16px). Dimmed + non-interactive at the
-// end of the list (Designer: dim the up arrow on the first widget, down on the
-// last). The 32px square is the hit area; the glyph stays small.
-component ArrowBtn inherits Rectangle {
-    in property <string> glyph;
-    in property <bool> dimmed;
-    in property <string> label;   // screen-reader text, e.g. "Move up"
-    callback clicked();
-    width: 32px; height: 32px;
-    border-radius: 8px;
-    background: ta.has-hover && !root.dimmed ? #ffffff1a : transparent;
-    animate background { duration: 120ms; }
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-enabled: !root.dimmed;
-    accessible-action-default => { if (!root.dimmed) { root.clicked(); } }
-    Text {
-        text: root.glyph; font-size: 16px; color: Theme.text;
-        opacity: root.dimmed ? 0.3 : 1.0;
-        horizontal-alignment: center; vertical-alignment: center;
-    }
-    ta := TouchArea {
-        enabled: !root.dimmed;
-        mouse-cursor: root.dimmed ? default : pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
 // The "Most used" widget: top apps by frecency, reusing the `for-you` ranking
 // (no new data, no OS calls). It has NO timer — the data is rebuilt on reveal,
 // so nothing runs while Tara is hidden. Any future *timed* widget must pause
@@ -831,6 +804,13 @@ export component AppWindow inherits Window {
 
     // ---------- look panel, context menu, launch ghost ----------
     property <bool> look-open: false;
+    property <int> set-tab: 0;           // settings tab: 0 Appearance, 1 Behaviour, 2 Widgets, 3 About
+    property <bool> set-more: false;     // Appearance > More appearance
+    changed look-open => {
+        // Opens on Appearance every time. On close, typing must reach the search box again:
+        // Tab may have left the keyboard on a control inside the hidden panel.
+        if (root.look-open) { root.set-tab = 0; root.set-more = false; } else { root.focus-search(); }
+    }
     property <bool> menu-open: false;
     property <AppItem> menu-app;
     property <length> menu-x; property <length> menu-y;
@@ -1535,8 +1515,13 @@ export component AppWindow inherits Window {
             accessible-label: "TARA menu, choose a look";
             accessible-action-default => { root.look-open = !root.look-open; root.menu-open = false; }
         }
+        // Settings panel (Designer spec v6): title, four tabs, a body that scrolls, and a
+        // pinned footer. Its controls, fonts and colours live in settings.slint.
         Rectangle {
-            x: root.width - 396px; y: root.look-open ? 88px : 78px; width: 360px; height: min(712px, root.height - 104px);
+            // header + footer = 154px; the body takes its natural height up to what fits.
+            // The 104px keeps the panel below the TARA button, so a second click closes it.
+            x: root.width - 396px; y: root.look-open ? 88px : 78px;
+            width: 360px; height: min(154px + set-rows.preferred-height + 24px, root.height - 104px);
             opacity: root.look-open ? 1 : 0;
             visible: self.opacity > 0.01;
             animate opacity { duration: Theme.d * 0.7; easing: ease-out-quint; }
@@ -1545,173 +1530,278 @@ export component AppWindow inherits Window {
                 radius: 24px;
                 lifted: true;
                 TouchArea { }
-                VerticalLayout {
-                    padding: 18px;
-                    spacing: 10px;
-                    // V-2: the settings rows scroll; the Back/Quit row below stays pinned.
-                    ScrollView {
-                        vertical-stretch: 1;
-                        VerticalLayout {
-                            width: parent.visible-width;
-                            spacing: 10px;
-                    Text { text: "Layout"; color: Theme.muted; font-size: 12px; }
-                    HorizontalLayout {
-                        spacing: 3px;
-                        for t[i] in ["Library", "Shelves", "Monolith", "Ribbon"]: Seg { text: t; active: root.layout == i; clicked => { root.set-layout(i); } }
+                PanelText { x: 22px; y: 18px; text: "Settings"; font-size: PanelType.title; font-weight: PanelType.strong; }
+                PanelTabs {
+                    x: 22px; y: 54px; width: 316px;
+                    options: ["Appearance", "Behaviour", "Widgets", "About"];
+                    current: root.set-tab;
+                    picked(i) => { root.set-tab = i; set-body.content-y = 0px; }
+                }
+                Rectangle { y: 94px; height: 1px; background: PanelStyle.line; }
+
+                set-box := Rectangle {
+                    y: 95px; height: parent.height - 154px;
+                    property <length> maxs: max(0px, set-body.content-height - set-body.visible-height);
+                    // Keep the focused control in view when Tab moves past the edge.
+                    property <int> focus-tick: PanelFocus.tick;
+                    changed focus-tick => {
+                        if (PanelFocus.in-body) { self.reveal(PanelFocus.y - self.absolute-position.y, PanelFocus.h); }
                     }
-                    // Theme: Dawn is the dynamic, clock-following default. "Dawn Fixed"
-                    // is the same palette frozen as a flat glass; Ember/Terminal/Midnight/
-                    // Forest are fixed looks (glass + text re-theme). Index matches
-                    // look::name_of. Two rows of 3 LookSeg (Designer fit spec): the six
-                    // labels + swatch dots don't fit one 360px row, so row 1 is Dawn /
-                    // Dawn Fixed / Ember and row 2 is Terminal / Midnight / Forest.
-                    Text { text: "Theme"; color: Theme.muted; font-size: 12px; }
-                    VerticalLayout {
-                        spacing: 8px;
-                        HorizontalLayout {
-                            spacing: 8px;
-                            for label[i] in ["Dawn", "Dawn Fixed", "Ember"]: LookSeg {
-                                text: label;
-                                active: root.look-index == i;
-                                swatch-fill: root.look-swatch-fills[i];
-                                swatch-rim: root.look-swatch-rims[i];
-                                clicked => { root.set-look(i); }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            for label[j] in ["Terminal", "Midnight", "Forest"]: LookSeg {
-                                text: label;
-                                active: root.look-index == j + 3;
-                                swatch-fill: root.look-swatch-fills[j + 3];
-                                swatch-rim: root.look-swatch-rims[j + 3];
-                                clicked => { root.set-look(j + 3); }
-                            }
-                        }
-                    }
-                    Text { text: "Icons"; color: Theme.muted; font-size: 12px; }
-                    HorizontalLayout {
-                        spacing: 3px;
-                        for t[i] in ["Glass", "Frost tint", "Mono"]: Seg { text: t; active: Theme.icon-style == i; clicked => { root.set-icons(i); } }
-                    }
-                    Text { text: "Motion"; color: Theme.muted; font-size: 12px; }
-                    HorizontalLayout {
-                        spacing: 3px;
-                        for t[i] in ["Fluid", "Calm", "Off"]: Seg { text: t; active: Theme.motion == i; clicked => { root.set-motion(i); } }
-                    }
-                    Text { text: "Background"; color: Theme.muted; font-size: 12px; }
-                    HorizontalLayout {
-                        spacing: 3px;
-                        for t[i] in ["Sky", "Wallpaper", "Live desktop"]: Seg { text: t; active: Theme.bg == i; clicked => { root.set-background(i); } }
-                    }
-                    Text { text: "Show"; color: Theme.muted; font-size: 12px; }
-                    HorizontalLayout {
-                        spacing: 3px;
-                        Seg { text: "Apps I use"; active: root.focus-mode; clicked => { root.set-focus(true); } }
-                        Seg { text: "Everything"; active: !root.focus-mode; clicked => { root.set-focus(false); } }
-                    }
-                    Text { text: "Start with Windows"; color: Theme.muted; font-size: 12px; }
-                    HorizontalLayout {
-                        spacing: 3px;
-                        Seg { text: "Off"; active: !Theme.startup; clicked => { root.set-startup(false); } }
-                        Seg { text: "On"; active: Theme.startup; clicked => { root.set-startup(true); } }
-                    }
-                    Text { text: "When Tara opens"; color: Theme.muted; font-size: 12px; }
-                    HorizontalLayout {
-                        spacing: 3px;
-                        Seg { text: "Show Tara"; active: !Theme.overlay; clicked => { root.set-start-hidden(false); } }
-                        Seg { text: "Start hidden"; active: Theme.overlay; clicked => { root.set-start-hidden(true); } }
-                    }
-                    Text { text: "Widgets"; color: Theme.muted; font-size: 12px; }
-                    HorizontalLayout {
-                        spacing: 3px;
-                        Seg { text: "Off"; active: !root.widgets-on; clicked => { root.set-widgets(false); } }
-                        Seg { text: "On"; active: root.widgets-on; clicked => { root.set-widgets(true); } }
-                    }
-                    // Each widget is an independent on/off toggle (one instance per
-                    // kind, v1); turning one on reveals its size (S/M/L). When the
-                    // region is full, off-toggles disable with a hint.
-                    if root.widgets-on: VerticalLayout {
-                        spacing: 4px;
-                        for name[k] in ["Most used", "Now playing", "Day arc", "Focus", "Countdown", "Month", "Clock", "System", "Claude usage"]: HorizontalLayout {
-                            spacing: 3px;
-                            Seg {
-                                text: name;
-                                active: root.widget-kind-size[k] >= 0;
-                                enabled: root.widget-kind-size[k] >= 0 || !root.widgets-full;
-                                clicked => { root.toggle-widget(k, root.widget-kind-size[k] < 0); }
-                            }
-                            if root.widget-kind-size[k] >= 0: HorizontalLayout {
-                                spacing: 3px;
-                                for t[si] in ["S", "M", "L"]: Seg {
-                                    text: t; active: root.widget-kind-size[k] == si;
-                                    clicked => { root.set-slot-size(k, si); }
+                    set-body := ScrollView {
+                        width: parent.width; height: parent.height;
+                        content-width: self.width;
+                        content-height: set-rows.preferred-height + 24px;
+                        set-rows := VerticalLayout {
+                            x: 22px; y: 12px; width: 316px; height: self.preferred-height;
+
+                            // ---- Appearance ----
+                            if root.set-tab == 0: Pane {
+                                rise: Theme.motion == 0 ? 4px : 0px;
+                                PanelGroup {
+                                    heading: "Look";
+                                    helper: "Colours and glass for the whole of Tara.";
+                                    // >>> LOOK PICKER SLOT: Dev 1's ten-look picker replaces this block.
+                                    // Theme: Dawn is the dynamic, clock-following default. "Dawn Fixed"
+                                    // is the same palette frozen as a flat glass; Ember/Terminal/Midnight/
+                                    // Forest are fixed looks (glass + text re-theme). Index matches
+                                    // look::name_of. Two rows of 3 LookSeg (Designer fit spec): the six
+                                    // labels + swatch dots don't fit one 360px row, so row 1 is Dawn /
+                                    // Dawn Fixed / Ember and row 2 is Terminal / Midnight / Forest.
+                                    VerticalLayout {
+                                        spacing: 8px;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            for label[i] in ["Dawn", "Dawn Fixed", "Ember"]: LookSeg {
+                                                text: label;
+                                                active: root.look-index == i;
+                                                swatch-fill: root.look-swatch-fills[i];
+                                                swatch-rim: root.look-swatch-rims[i];
+                                                clicked => { root.set-look(i); }
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            for label[j] in ["Terminal", "Midnight", "Forest"]: LookSeg {
+                                                text: label;
+                                                active: root.look-index == j + 3;
+                                                swatch-fill: root.look-swatch-fills[j + 3];
+                                                swatch-rim: root.look-swatch-rims[j + 3];
+                                                clicked => { root.set-look(j + 3); }
+                                            }
+                                        }
+                                    }
+                                    // <<< end of slot
                                 }
-                                // Reorder this widget in the on-screen stack (saved order);
-                                // arrows dim at the ends of the list (32px hit area).
-                                ArrowBtn { glyph: "↑"; label: "Move up"; dimmed: root.widget-kind-pos[k] <= 0; clicked => { root.move-widget(k, -1); } }
-                                ArrowBtn { glyph: "↓"; label: "Move down"; dimmed: root.widget-kind-pos[k] < 0 || root.widget-kind-pos[k] >= root.widget-on-count - 1; clicked => { root.move-widget(k, 1); } }
-                            }
-                        }
-                    }
-                    if root.widgets-on && root.widgets-full: Text {
-                        text: "No room for more — remove one to add another.";
-                        color: Theme.muted; font-size: 11px;
-                    }
-                    // Now playing reads the real system media session on-device only.
-                    // "Hide titles" blanks the track text (privacy on a shared screen).
-                    if root.widgets-on && root.widget-kind-size[1] >= 0: HorizontalLayout {
-                        spacing: 3px;
-                        Seg { text: "Show titles"; active: !root.np-hide-titles; clicked => { root.np-set-hide-titles(false); } }
-                        Seg { text: "Hide titles"; active: root.np-hide-titles; clicked => { root.np-set-hide-titles(true); } }
-                    }
-                    // Clock: Digital or Analog face (shown when the Clock widget is on)
-                    if root.widgets-on && root.widget-kind-size[6] >= 0: HorizontalLayout {
-                        spacing: 3px;
-                        Seg { text: "Digital"; active: !Theme.ck-analog; clicked => { root.ck-set-analog(false); } }
-                        Seg { text: "Analog"; active: Theme.ck-analog; clicked => { root.ck-set-analog(true); } }
-                    }
-                    // Claude usage: hide your account labels, showing "Account N" instead
-                    // (default on — privacy on a shared screen). Shown when the widget is on.
-                    if root.widgets-on && root.widget-kind-size[8] >= 0: HorizontalLayout {
-                        spacing: 3px;
-                        Seg { text: "Hide my labels"; active: Theme.cs-hide-names; clicked => { root.cs-set-hide-names(true); } }
-                        Seg { text: "Show labels"; active: !Theme.cs-hide-names; clicked => { root.cs-set-hide-names(false); } }
-                    }
-                    // Per-account labels: type your own name for each detected slot
-                    // (stored locally; shown when "Show labels" is on). Slots come from
-                    // csage's cache; we show the slot number, never the email.
-                    if root.widgets-on && root.widget-kind-size[8] >= 0 && Theme.cs-found: VerticalLayout {
-                        spacing: 4px;
-                        for a in Theme.cs-accounts: HorizontalLayout {
-                            spacing: 6px;
-                            Text { text: "Account " + a.slot; color: Theme.muted; font-size: 11px;
-                                width: 74px; vertical-alignment: center; }
-                            Rectangle {
-                                height: 28px; border-radius: 9px; background: #ffffff10;
-                                border-width: 1px; border-color: #ffffff1f;
-                                lblIn := TextInput {
-                                    x: 10px; width: parent.width - 20px; height: 100%; vertical-alignment: center;
-                                    color: Theme.text; font-size: 12px; single-line: true;
-                                    text: a.label;
-                                    accepted => { root.cs-set-label(a.slot, self.text); }
+                                PanelGroup {
+                                    heading: "Layout";
+                                    helper: "How your apps are arranged.";
+                                    Segment {
+                                        label: "Layout";
+                                        options: ["Library", "Shelves", "Monolith", "Ribbon"];
+                                        current: root.layout;
+                                        picked(i) => { root.set-layout(i); }
+                                    }
                                 }
-                                Text { x: 10px; height: 100%; vertical-alignment: center; visible: lblIn.text == "";
-                                    text: "Label (e.g. College)"; color: #ffffff8a; font-size: 12px; }
+                                PanelGroup {
+                                    heading: "Background";
+                                    helper: "What shows behind your apps.";
+                                    Segment {
+                                        label: "Background";
+                                        options: ["Sky", "Wallpaper", "Live desktop"];
+                                        current: Theme.bg;
+                                        picked(i) => { root.set-background(i); }
+                                    }
+                                }
+                                Disclosure {
+                                    label: "More appearance";
+                                    hint: "Icons, Motion";
+                                    open: root.set-more;
+                                    clicked => { root.set-more = !root.set-more; }
+                                }
+                                if root.set-more: Pane {
+                                    rise: 0px;
+                                    PanelGroup {
+                                        heading: "Icons";
+                                        helper: "How app icons are drawn.";
+                                        Segment {
+                                            label: "Icons";
+                                            options: ["Glass", "Frost tint", "Mono"];
+                                            current: Theme.icon-style;
+                                            picked(i) => { root.set-icons(i); }
+                                        }
+                                    }
+                                    PanelGroup {
+                                        heading: "Motion";
+                                        helper: "How much Tara moves.";
+                                        Segment {
+                                            label: "Motion";
+                                            options: ["Fluid", "Calm", "Off"];
+                                            current: Theme.motion;
+                                            picked(i) => { root.set-motion(i); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // ---- Behaviour ----
+                            if root.set-tab == 1: Pane {
+                                rise: Theme.motion == 0 ? 4px : 0px;
+                                PanelGroup {
+                                    heading: "Show";
+                                    helper: "Which apps Tara lists.";
+                                    Segment {
+                                        label: "Show";
+                                        options: ["Apps I use", "Everything"];
+                                        current: root.focus-mode ? 0 : 1;
+                                        picked(i) => { root.set-focus(i == 0); }
+                                    }
+                                }
+                                SwitchRow {
+                                    label: "Start with Windows";
+                                    helper: "Open Tara when you sign in.";
+                                    on: Theme.startup;
+                                    clicked => { root.set-startup(!Theme.startup); }
+                                }
+                                PanelGroup {
+                                    heading: "When Tara opens";
+                                    helper: "Start hidden keeps it out of view until you open it.";
+                                    Segment {
+                                        label: "When Tara opens";
+                                        options: ["Show Tara", "Start hidden"];
+                                        current: Theme.overlay ? 1 : 0;
+                                        picked(i) => { root.set-start-hidden(i == 1); }
+                                    }
+                                }
+                                ActionRow {
+                                    label: "Customize apps and groups";
+                                    helper: "Rename groups, hide apps, pick favourites.";
+                                    clicked => { root.look-open = false; root.cz-open = true; }
+                                }
+                            }
+
+                            // ---- Widgets ----
+                            if root.set-tab == 2: Pane {
+                                rise: Theme.motion == 0 ? 4px : 0px;
+                                SwitchRow {
+                                    label: "Widgets";
+                                    helper: root.eff-layout >= 2 ? "This layout doesn't show widgets." : "Show a clock, your music and more beside your apps.";
+                                    on: root.widgets-on;
+                                    clicked => { root.set-widgets(!root.widgets-on); }
+                                }
+                                if !root.widgets-on: PanelNote { text: "Turn widgets on to choose what shows and how."; }
+                                // One row per widget: on/off, then its size and place in the stack.
+                                // The Designer's layout for this list is still to come.
+                                if root.widgets-on: VerticalLayout {
+                                    spacing: 4px;
+                                    for name[k] in ["Most used", "Now playing", "Day arc", "Focus", "Countdown", "Month", "Clock", "System", "Claude usage"]: HorizontalLayout {
+                                        spacing: 4px;
+                                        ToggleChip {
+                                            label: name;
+                                            on: root.widget-kind-size[k] >= 0;
+                                            enabled: root.widget-kind-size[k] >= 0 || !root.widgets-full;
+                                            clicked => { root.toggle-widget(k, root.widget-kind-size[k] < 0); }
+                                        }
+                                        if root.widget-kind-size[k] >= 0: HorizontalLayout {
+                                            spacing: 2px;
+                                            Segment {
+                                                label: name + " size";
+                                                width: 108px;
+                                                options: ["S", "M", "L"];
+                                                current: root.widget-kind-size[k];
+                                                picked(i) => { root.set-slot-size(k, i); }
+                                            }
+                                            PanelArrow { glyph: "↑"; label: "Move " + name + " up"; enabled: root.widget-kind-pos[k] > 0; clicked => { root.move-widget(k, -1); } }
+                                            PanelArrow { glyph: "↓"; label: "Move " + name + " down"; enabled: root.widget-kind-pos[k] >= 0 && root.widget-kind-pos[k] < root.widget-on-count - 1; clicked => { root.move-widget(k, 1); } }
+                                        }
+                                    }
+                                    if root.widgets-full: PanelNote { text: "No room for more — remove one to add another."; }
+                                }
+                                // Now playing reads the system media session on this PC only.
+                                if root.widgets-on && root.widget-kind-size[1] >= 0: SwitchRow {
+                                    label: "Hide titles";
+                                    helper: "Hides song titles on screen. Tara still reads them.";
+                                    on: root.np-hide-titles;
+                                    clicked => { root.np-set-hide-titles(!root.np-hide-titles); }
+                                }
+                                if root.widgets-on && root.widget-kind-size[6] >= 0: PanelGroup {
+                                    heading: "Clock face";
+                                    Segment {
+                                        label: "Clock face";
+                                        options: ["Digital", "Analog"];
+                                        current: Theme.ck-analog ? 1 : 0;
+                                        picked(i) => { root.ck-set-analog(i == 1); }
+                                    }
+                                }
+                                // Claude usage: labels are hidden by default (shared screens). Slots
+                                // come from csage's cache; we show the slot number, never the email.
+                                if root.widgets-on && root.widget-kind-size[8] >= 0: SwitchRow {
+                                    label: "Hide my labels";
+                                    helper: "Shows Claude accounts by number.";
+                                    on: Theme.cs-hide-names;
+                                    clicked => { root.cs-set-hide-names(!Theme.cs-hide-names); }
+                                }
+                                if root.widgets-on && root.widget-kind-size[8] >= 0 && Theme.cs-found: VerticalLayout {
+                                    spacing: 6px;
+                                for a in Theme.cs-accounts: HorizontalLayout {
+                                    spacing: 6px;
+                                    Text { text: "Account " + a.slot; color: Look.text-2; font-family: PanelType.family; font-size: PanelType.helper;
+                                        width: 74px; vertical-alignment: center; }
+                                    Rectangle {
+                                        height: 36px; border-radius: PanelStyle.radius; background: Look.chip;
+                                        border-width: 1px; border-color: PanelStyle.line;
+                                        lblIn := TextInput {
+                                            x: 10px; width: parent.width - 20px; height: 100%; vertical-alignment: center;
+                                            color: Look.text; font-family: PanelType.family; font-size: PanelType.control; single-line: true;
+                                            accessible-role: text-input;
+                                            accessible-label: "Label for account " + a.slot;
+                                            text: a.label;
+                                            accepted => { root.cs-set-label(a.slot, self.text); }
+                                        }
+                                        Text { x: 10px; height: 100%; vertical-alignment: center; visible: lblIn.text == "";
+                                            text: "Label (e.g. College)"; color: Look.text-2; font-family: PanelType.family; font-size: PanelType.control; }
+                                    }
+                                }
+                                }
+                            }
+
+                            // ---- About ----
+                            if root.set-tab == 3: Pane {
+                                rise: Theme.motion == 0 ? 4px : 0px;
+                                ActionRow {
+                                    label: "About and privacy";
+                                    helper: "What Tara reads and saves.";
+                                    clicked => { root.look-open = false; root.about-open = true; }
+                                }
+                                ActionRow {
+                                    label: "Replay welcome";
+                                    helper: "Show the first-run tour again.";
+                                    clicked => { root.look-open = false; root.replay(); }
+                                }
+                                PanelNote { text: "Tara has no networking code of its own. If you press Enter on text that is not an app, it hands the text to your browser."; }
                             }
                         }
                     }
-                    Rectangle { height: 4px; }
-                    Pill { text: "Customize apps and groups"; clicked => { root.look-open = false; root.cz-open = true; } }
-                    Pill { text: "Replay welcome"; clicked => { root.look-open = false; root.replay(); } }
-                    Pill { text: "About & privacy"; clicked => { root.look-open = false; root.about-open = true; } }
-                        }
+                    // More below: fades to the glass colour, gone at the end of the list.
+                    Rectangle {
+                        width: parent.width - 16px; height: 24px; x: 0; y: parent.height - self.height;
+                        property <color> glass: Look.fixed ? Look.g2 : FrostMat.scrim;
+                        background: @linear-gradient(180deg, self.glass.with-alpha(0) 0%, self.glass.with-alpha(0.9) 100%);
+                        opacity: (parent.maxs > 1px && -set-body.content-y < parent.maxs - 2px) ? 1 : 0;
+                        animate opacity { duration: WidgetMotion.reduced ? 0ms : 120ms; }
                     }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Pill { text: "Back to desktop"; clicked => { root.look-open = false; root.to-desktop(); } }
-                        Pill { text: "Quit Tara"; clicked => { root.quit(); } }
+                    function reveal(top: length, h: length) {
+                        // `top` is where the control sits now, relative to the visible body.
+                        if (top < 0px) { set-body.content-y = min(0px, set-body.content-y - top + 12px); }
+                        else if (top + h > self.height) { set-body.content-y = max(-self.maxs, set-body.content-y - (top + h - self.height) - 28px); }
                     }
+                }
+
+                Rectangle { y: parent.height - 59px; height: 1px; background: PanelStyle.line; }
+                HorizontalLayout {
+                    x: 22px; y: parent.height - 49px; width: 316px; height: 40px;
+                    spacing: 8px;
+                    PanelButton { label: "Back to desktop"; clicked => { root.look-open = false; root.to-desktop(); } }
+                    PanelButton { label: "Quit Tara"; clicked => { root.quit(); } }
                 }
             }
         }
@@ -1760,7 +1850,7 @@ export component AppWindow inherits Window {
                                 Bullet { text: "A start-up entry for your account, if you turn on Start with Windows (in Tara, or when you install)."; }
                                 Bullet { text: "Song, battery, drive and wallpaper details stay in memory. They are not saved or sent."; }
                                 Text { text: "When Tara reaches out"; color: Theme.text; font-size: 15px; font-weight: 600; }
-                                Text { text: "Tara has no networking code. If you press Enter on text that is not an app, Tara hands it to your browser, as a web address or a DuckDuckGo search. Your browser does the networking, not Tara."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                                Text { text: "Tara has no networking code of its own. If you press Enter on text that is not an app, Tara hands it to your browser, as a web address or a DuckDuckGo search. Your browser does the networking, not Tara."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
                                 Text { text: "Licences"; color: Theme.text; font-size: 15px; font-weight: 600; }
                                 Text { text: "Tara is released under the MIT licence.\nBuilt with Slint, used under its royalty-free desktop licence.\nFonts: Geist, Geist Mono and Bricolage Grotesque, under the SIL Open Font Licence 1.1."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
                             }

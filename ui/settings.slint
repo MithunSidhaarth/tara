@@ -1,0 +1,378 @@
+// The settings panel's own controls (Designer spec v6). The panel itself is laid out in
+// app.slint, because it needs Theme and the window's callbacks; this file has the parts.
+//
+// Restyling the panel? Start with the two globals below: every font, size, weight and
+// colour the panel uses is there, so a new type scale is one edit, not a hunt.
+import { Look, WidgetMotion } from "widgets.slint";
+
+// Every font family, size and weight in the settings panel.
+export global PanelType {
+    out property <string> family: "Geist";
+    out property <length> title: 18px;
+    out property <length> heading: 14px;    // group headings, action-row labels
+    out property <length> control: 13px;    // tabs, segments, buttons
+    out property <length> helper: 12px;     // helper lines, On / Off words
+    out property <int> regular: 400;
+    out property <int> medium: 500;
+    out property <int> strong: 600;
+}
+
+// Panel colours and radii, derived from the active look.
+// Dev 1: when Look gains accent-small / sel / hov / line / on tokens, point these at them.
+export global PanelStyle {
+    // Small accents (bars, rings). Dynamic Dawn's Look.accent is too dark for these on glass.
+    out property <color> accent-small: Look.fixed ? Look.accent : #ffb396;
+    out property <color> accent: Look.fixed ? Look.accent : #ff9e7a;
+    out property <color> on-accent: #1a0f14;   // the switch knob on the accent track
+    out property <color> selected: #ffffff29;
+    out property <color> hover: #ffffff14;
+    out property <color> line: #ffffff29;
+    out property <length> radius: Look.fixed ? min(Look.cell-radius, 12px) : 12px;
+}
+
+// Tells the scrolling body where the focused control is, so Tab never lands on a control
+// that is scrolled out of sight. `tick` changes on every move; the panel watches it.
+export global PanelFocus {
+    in-out property <length> y;
+    in-out property <length> h;
+    in-out property <bool> in-body;   // false for the tabs and footer, which never scroll
+    in-out property <int> tick;
+}
+
+// Keyboard focus ring, drawn over a control.
+component Ring inherits Rectangle {
+    border-width: 2px;
+    border-color: Look.text;
+    border-radius: PanelStyle.radius;
+}
+
+export component PanelText inherits Text {
+    color: Look.text;
+    font-family: PanelType.family;
+    font-size: PanelType.control;
+    font-weight: PanelType.medium;
+    vertical-alignment: center;
+}
+
+component Helper inherits PanelText {
+    color: Look.text-2;
+    font-size: PanelType.helper;
+    font-weight: PanelType.regular;
+    wrap: word-wrap;
+}
+
+export component PanelNote inherits Helper { }
+
+// Anything you press: one tab stop, mouse, Space / Enter, focus ring. The caller adds the
+// fill, the label and an `accessible-role` (Slint needs that one to be a constant).
+export component Press inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> in-body: true;
+    out property <bool> has-hover: ta.has-hover && root.enabled;
+    callback clicked();
+    border-radius: PanelStyle.radius;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.press(); }
+    function press() { if (root.enabled) { root.clicked(); } }
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == "\n") { root.press(); return accept; }
+            return reject;
+        }
+        changed has-focus => {
+            if (self.has-focus) {
+                PanelFocus.y = root.absolute-position.y;
+                PanelFocus.h = root.height;
+                PanelFocus.in-body = root.in-body;
+                PanelFocus.tick += 1;
+            }
+        }
+    }
+    @children
+    if fs.has-focus: Ring { }
+    ta := TouchArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.press(); }
+    }
+}
+
+// Left / Right (or Up / Down) inside a row of choices. Shared by the tabs and segments:
+// the whole row is one tab stop, and the arrows move the choice.
+component ChoiceKeys inherits FocusScope {
+    in property <bool> in-body: true;
+    in property <int> current;
+    in property <int> count;
+    callback picked(int);
+    key-pressed(e) => {
+        if (e.text == Key.LeftArrow || e.text == Key.UpArrow) {
+            if (root.current > 0) { root.picked(root.current - 1); }
+            return accept;
+        }
+        if (e.text == Key.RightArrow || e.text == Key.DownArrow) {
+            if (root.current < root.count - 1) { root.picked(root.current + 1); }
+            return accept;
+        }
+        return reject;
+    }
+    changed has-focus => {
+        if (self.has-focus) {
+            PanelFocus.y = root.absolute-position.y;
+            PanelFocus.h = root.height;
+            PanelFocus.in-body = root.in-body;
+            PanelFocus.tick += 1;
+        }
+    }
+}
+
+export component PanelTabs inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    height: 40px;
+    accessible-role: tab-list;
+    keys := ChoiceKeys {
+        in-body: false;
+        current: root.current;
+        count: root.options.length;
+        picked(i) => { root.picked(i); }
+    }
+    for t[i] in root.options: Rectangle {
+        x: i * self.width;
+        width: root.width / root.options.length;
+        accessible-role: tab;
+        accessible-label: t;
+        accessible-item-selected: root.current == i;
+        accessible-action-default => { root.picked(i); }
+        PanelText {
+            text: t;
+            color: root.current == i || ta.has-hover ? Look.text : Look.text-2;
+            font-weight: root.current == i ? PanelType.strong : PanelType.medium;
+        }
+        if root.current == i: Rectangle {
+            y: parent.height - self.height;
+            width: 24px; height: 3px; border-radius: 1.5px;
+            background: PanelStyle.accent-small;
+        }
+        ta := TouchArea { mouse-cursor: pointer; clicked => { root.picked(i); } }
+    }
+    if keys.has-focus: Ring { }
+}
+
+// One choice out of several. More than `columns` options wrap onto another row.
+export component Segment inherits Rectangle {
+    in property <string> label;          // read out as the group's name
+    in property <[string]> options;
+    in property <int> current;
+    in property <int> columns: root.options.length;
+    callback picked(int);
+    property <int> rows: ceil(root.options.length / max(1, root.columns));
+    height: root.rows * 36px;
+    horizontal-stretch: 1;
+    border-radius: PanelStyle.radius;
+    background: Look.chip;
+    accessible-role: radio-group;
+    accessible-label: root.label;
+    keys := ChoiceKeys {
+        current: root.current;
+        count: root.options.length;
+        picked(i) => { root.picked(i); }
+    }
+    for t[i] in root.options: Rectangle {
+        x: mod(i, root.columns) * self.width;
+        y: floor(i / root.columns) * 36px;
+        width: root.width / max(1, root.columns);
+        height: 36px;
+        border-radius: PanelStyle.radius;
+        background: root.current == i ? PanelStyle.selected : ta.has-hover ? PanelStyle.hover : transparent;
+        accessible-role: radio-button;
+        accessible-label: t;
+        accessible-checkable: true;
+        accessible-checked: root.current == i;
+        accessible-action-default => { root.picked(i); }
+        PanelText {
+            text: t;
+            font-weight: root.current == i ? PanelType.strong : PanelType.medium;
+        }
+        if root.current == i: Rectangle {
+            y: parent.height - 6px;
+            width: 14px; height: 2px; border-radius: 1px;
+            background: PanelStyle.accent-small;
+        }
+        ta := TouchArea { mouse-cursor: pointer; clicked => { root.picked(i); } }
+    }
+    Rectangle { border-width: 1px; border-color: PanelStyle.line; border-radius: PanelStyle.radius; }
+    if keys.has-focus: Ring { }
+}
+
+// Heading, one helper line, then the control.
+export component PanelGroup inherits VerticalLayout {
+    in property <string> heading;
+    in property <string> helper;
+    spacing: 8px;
+    VerticalLayout {
+        spacing: 2px;
+        PanelText { text: root.heading; font-size: PanelType.heading; font-weight: PanelType.strong; }
+        if root.helper != "": Helper { text: root.helper; }
+    }
+    @children
+}
+
+// Heading and helper on the left, On / Off and the switch on the right. The whole row is
+// the target. The word says the state too, so it is never colour alone.
+export component SwitchRow inherits Press {
+    in property <string> helper;
+    in property <bool> on;
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-description: root.helper;
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            PanelText { text: root.label; font-size: PanelType.heading; font-weight: PanelType.strong; }
+            Helper { text: root.helper; }
+        }
+        PanelText {
+            text: root.on ? "On" : "Off";
+            font-size: PanelType.helper;
+            font-weight: PanelType.strong;
+        }
+        VerticalLayout {
+            alignment: center;
+            padding-top: 5px; padding-bottom: 5px;   // 26 + 10 = the 36px target
+            Rectangle {
+                width: 44px; height: 26px; border-radius: 13px;
+                background: root.on ? PanelStyle.accent : transparent;
+                border-width: root.on ? 0px : 1.5px;
+                border-color: Look.text-2;
+                Rectangle {
+                    x: root.on ? 22px : 4px;
+                    width: 18px; height: 18px; border-radius: 9px;
+                    background: root.on ? PanelStyle.on-accent : Look.text-2;
+                    animate x { duration: WidgetMotion.reduced ? 0ms : 140ms; easing: ease-out; }
+                }
+            }
+        }
+    }
+}
+
+component Chevron inherits Path {
+    width: 6px; height: 10px;
+    viewbox-width: 6; viewbox-height: 10;
+    commands: "M 1 1 L 5 5 L 1 9";
+    stroke: Look.text-2;
+    stroke-width: 1.5px;
+}
+
+// Opens something else: label, helper, chevron.
+export component ActionRow inherits Press {
+    accessible-role: button;
+    in property <string> helper;
+    min-height: 56px;
+    background: root.has-hover ? PanelStyle.selected : Look.chip;
+    border-width: 1px;
+    border-color: PanelStyle.line;
+    accessible-description: root.helper;
+    HorizontalLayout {
+        padding: 9px; padding-left: 14px; padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            PanelText { text: root.label; font-size: PanelType.heading; }
+            Helper { text: root.helper; }
+        }
+        VerticalLayout { alignment: center; Chevron { } }
+    }
+}
+
+// Shows or hides the rows under it.
+export component Disclosure inherits Press {
+    accessible-role: button;
+    in property <string> hint;
+    in property <bool> open;
+    height: 40px;
+    background: root.has-hover ? PanelStyle.hover : transparent;
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    HorizontalLayout {
+        spacing: 8px;
+        PanelText { text: root.label; font-size: PanelType.heading; font-weight: PanelType.strong; }
+        Helper { text: root.hint; horizontal-stretch: 1; wrap: no-wrap; }
+        VerticalLayout {
+            alignment: center;
+            padding-right: 6px;
+            Chevron {
+                transform-rotation: root.open ? 90deg : 0deg;
+                animate transform-rotation { duration: WidgetMotion.reduced ? 0ms : 140ms; easing: ease-out; }
+            }
+        }
+    }
+}
+
+export component PanelButton inherits Press {
+    accessible-role: button;
+    in-body: false;
+    height: 40px;
+    horizontal-stretch: 1;
+    background: root.has-hover ? PanelStyle.selected : Look.chip;
+    border-width: 1px;
+    border-color: PanelStyle.line;
+    PanelText { text: root.label; }
+}
+
+// A named on/off chip (one widget in the widget list).
+export component ToggleChip inherits Press {
+    in property <bool> on;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    height: 36px;
+    horizontal-stretch: 1;
+    opacity: root.enabled ? 1 : 0.4;
+    background: root.on ? PanelStyle.selected : root.has-hover ? PanelStyle.hover : transparent;
+    PanelText {
+        x: 12px;
+        text: root.label;
+        font-weight: root.on ? PanelType.strong : PanelType.medium;
+    }
+    if root.on: Rectangle {
+        x: 4px;
+        width: 3px; height: 14px; border-radius: 1.5px;
+        background: PanelStyle.accent-small;
+    }
+}
+
+// Move a widget up or down.
+export component PanelArrow inherits Press {
+    accessible-role: button;
+    in property <string> glyph;
+    width: 32px; height: 36px;
+    background: root.has-hover ? PanelStyle.hover : transparent;
+    PanelText { text: root.glyph; font-size: PanelType.heading; opacity: root.enabled ? 1 : 0.3; }
+}
+
+// One tab's content. Fades in and settles 4px when it appears; `rise` is 0 for Calm.
+export component Pane inherits Rectangle {
+    in property <length> rise: 4px;
+    property <float> shown: 0;
+    animate shown { duration: WidgetMotion.reduced ? 0ms : 160ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    init => { self.shown = 1; }
+    height: rows.preferred-height;
+    opacity: root.shown;
+    rows := VerticalLayout {
+        y: (1 - root.shown) * root.rise;
+        width: root.width;
+        height: self.preferred-height;
+        spacing: 20px;
+        @children
+    }
+}
