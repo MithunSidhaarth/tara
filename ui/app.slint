@@ -370,6 +370,16 @@ component Pill inherits Rectangle {
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
+// About-card bullet with a hanging indent: the dot sits in a fixed 14px gutter
+// and the text has its own column, so wrapped lines align under the first
+// line's text rather than under the dot (v0.1.1).
+component Bullet inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 0px;
+    Text { text: "•"; width: 14px; color: Theme.muted; font-size: 13px; }
+    Text { text: root.text; color: Theme.muted; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
+}
+
 // The "Most used" widget: top apps by frecency, reusing the `for-you` ranking
 // (no new data, no OS calls). It has NO timer — the data is rebuilt on reveal,
 // so nothing runs while Tara is hidden. Any future *timed* widget must pause
@@ -1377,7 +1387,8 @@ export component AppWindow inherits Window {
                             width: parent.width;
                             height: parent.height;
                             VerticalLayout {
-                                width: parent.visible-width;
+                                // Reserve 14px on the right so the scrollbar never sits over the text.
+                                width: parent.visible-width - 14px;
                                 spacing: 8px;
                                 Text { text: "About Tara"; color: Theme.text; font-size: 24px; font-weight: 600; }
                                 Text { text: "Version " + root.version + " · early version for Windows"; color: Theme.muted; font-size: 14px; }
@@ -1385,27 +1396,29 @@ export component AppWindow inherits Window {
                                 // Native "Made with Slint" badge + slint.dev link.
                                 AboutSlint { }
                                 Text { text: "What Tara reads"; color: Theme.text; font-size: 15px; font-weight: 600; }
-                                Text { text: "•  Your apps, from the Start menu."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
-                                Text { text: "•  Your wallpaper, once, when Tara starts, to draw the frosted look."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
-                                Text { text: "•  How often you open each app, from Windows' own records and Tara's own counts."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
-                                Text { text: "•  With Now playing on: the song and artist your media apps report to Windows. Hide titles hides them on screen. Tara still reads them."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
-                                Text { text: "•  With System on: your battery, your drives (letters and names), and their available and total space."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                                Bullet { text: "Your apps, from the Start menu."; }
+                                Bullet { text: "Your wallpaper, once, when Tara starts, to draw the frosted look."; }
+                                Bullet { text: "How often you open each app, from Windows' own records and Tara's own counts."; }
+                                Bullet { text: "With Now playing on: the song and artist your media apps report to Windows. Hide titles hides them on screen. Tara still reads them."; }
+                                Bullet { text: "With System on: your battery, your drives (letters and names), and their available and total space."; }
                                 Text { text: "What Tara saves"; color: Theme.text; font-size: 15px; font-weight: 600; }
-                                Text { text: "•  A settings file: your layout and look choices, your counts and last-opened times, your groups, hidden apps and favourites, and what you type into widgets, such as a countdown's name and date."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
-                                Text { text: "•  A start-up entry for your account, if you turn on Start with Windows (in Tara, or when you install)."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
-                                Text { text: "•  Song, battery, drive and wallpaper details stay in memory. They are not saved or sent."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                                Bullet { text: "A settings file: your layout and look choices, your counts and last-opened times, your groups, hidden apps and favourites, and what you type into widgets, such as a countdown's name and date."; }
+                                Bullet { text: "A start-up entry for your account, if you turn on Start with Windows (in Tara, or when you install)."; }
+                                Bullet { text: "Song, battery, drive and wallpaper details stay in memory. They are not saved or sent."; }
                                 Text { text: "When Tara reaches out"; color: Theme.text; font-size: 15px; font-weight: 600; }
                                 Text { text: "Tara has no networking code. If you press Enter on text that is not an app, Tara hands it to your browser, as a web address or a DuckDuckGo search. Your browser does the networking, not Tara."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
                                 Text { text: "Licences"; color: Theme.text; font-size: 15px; font-weight: 600; }
                                 Text { text: "Tara is released under the MIT licence.\nBuilt with Slint, used under its royalty-free desktop licence.\nFonts: Geist, Geist Mono and Bricolage Grotesque, under the SIL Open Font Licence 1.1."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
                             }
                         }
-                        // Scroll hint: opacity only, no TouchArea so wheel/drag pass through.
+                        // Scroll hint: transparent → the card colour over 32px, opacity only
+                        // (no TouchArea so wheel/drag pass through). Stops 14px short of the
+                        // right edge so it never covers the scrollbar.
                         Rectangle {
-                            width: parent.width;
+                            width: parent.width - 14px;
                             height: 32px;
                             y: parent.height - self.height;
-                            background: @linear-gradient(180deg, #0b0e1600 0%, #0b0e16e6 100%);
+                            background: @linear-gradient(180deg, #30435a00 0%, #30435a 100%);
                             opacity: (parent.maxs > 1px && -body.viewport-y < parent.maxs - 2px) ? 1 : 0;
                             animate opacity { duration: 120ms; easing: ease-out; }
                         }
