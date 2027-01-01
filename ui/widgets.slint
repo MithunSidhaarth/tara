@@ -20,7 +20,9 @@
 import "fonts/Geist-400.ttf";
 import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
+import "fonts/GeistMono-400.ttf";
 import "fonts/GeistMono-600.ttf";
+import "fonts/GeistMono-700.ttf";
 import "fonts/BricolageGrotesque-CondensedExtraBold.ttf";
 
 // OS / user reduced-motion for the whole widget kit. Set once by Rust (and on a
@@ -44,6 +46,40 @@ export global FrostMat {
     in property <float> ratio: 0.1;
     in property <color> scrim: #0c1420;
     in property <float> shadow-sign: 1;
+}
+
+// The active fixed "look" (Dawn is dynamic and leaves `fixed` false; Ember/Terminal set
+// it true). When `fixed`, every FrostPane draws a flat g1->g2->g3 glass gradient instead
+// of the clock-following wallpaper patch + phase scrim, and text re-themes from these
+// tokens (Theme.text / Theme.muted bind to them). Rust sets these from src/look.rs on a
+// look change. Values are the Dawn tokens so nothing looks wrong before Rust sets them.
+//   WIRED (2027-01-01): panes, primary text, the functional accent (timer, pin, ruler,
+//   low-state), focus rings, and the panel corner radius all follow the look. NOT yet:
+//   per-look CELL radius (inner widget elements stay their hardcoded radii) — a follow-up.
+export global Look {
+    in property <bool> fixed: false;            // false = dynamic frost (Dawn default)
+    in property <color> g1: #3b3040;            // glass gradient: lightest (used when fixed)
+    in property <color> g2: #2b2434;
+    in property <color> g3: #1f1a26;            // darkest
+    in property <color> rim: #ffd6c46b;         // 1.5px inside border (alpha baked)
+    in property <color> edge: #ffe6dc4d;        // 1px top highlight
+    // Decorative tokens (alpha baked) a re-themed widget reads (§6.3c). Rust sets them per
+    // look; defaults are Dawn's values so dynamic Dawn renders exactly as v0.1.0.
+    in property <color> bloom: #ff9e7a1a;        // outer glow tint (Dawn coral, alpha .10)
+    in property <color> track: #00000061;        // empty bar / flap divider / pill track (.38)
+    in property <color> chip: #00000047;         // cells, nav keys, account/flap rows (.28)
+    // Month ticket (bone card in Dawn; per look). ink-on-paper is AA-checked in look.rs.
+    in property <color> paper: #ece5d4;
+    in property <color> paper2: #d6cdb8;          // the ticket's peeking pad edge
+    in property <color> ink: #14161b;
+    // Defaults are the RC2 dynamic-Dawn values, so the default look is pixel-identical to
+    // RC2; Rust sets the look's own tokens for Ember/Terminal.
+    in property <brush> text: #ffffff;          // pure white (Dawn dynamic)
+    in property <brush> text-2: #ffffffcc;
+    in property <color> accent: #ff3d12;        // functional accent: timer, pin, ruler, low-state, warm focus rings
+    in property <color> focus: #59d0ff;         // the cool focus ring (Key, slider, list rows)
+    in property <length> panel-radius: 26px;    // used only when `fixed` (Terminal 10, Ember 26)
+    in property <length> cell-radius: 12px;     // used only when `fixed` — inner cells (buttons, bars): Terminal 3, Ember 12
 }
 
 export struct NpTrack {
@@ -92,7 +128,10 @@ export component FrostPane inherits Rectangle {
     in property <length> radius: 26px;
     in property <bool> hot: false;
     in property <bool> lifted: false;
-    border-radius: radius;
+    // Effective radius: a fixed look overrides the passed radius with its own panel
+    // radius (Terminal's sharp 10px); dynamic Dawn keeps the call-site radius (RC2).
+    property <length> r: Look.fixed ? Look.panel-radius : root.radius;
+    border-radius: r;
     // near-transparent fill gives Skia a surface to cast the long shadow from (same
     // trick the shell Frost used). FROST_SHADOW_2: long, x flips with the sun side.
     background: #00000001;
@@ -105,7 +144,7 @@ export component FrostPane inherits Rectangle {
     }
     // FROST_SHADOW_1: tight contact shadow, under the material.
     Rectangle {
-        border-radius: root.radius;
+        border-radius: root.r;
         background: #00000001;
         drop-shadow-blur: 4px;
         drop-shadow-offset-y: 3px;
@@ -113,24 +152,32 @@ export component FrostPane inherits Rectangle {
         drop-shadow-color: #080a1047;
         // the frosted material, clipped to the rounded pane
         Rectangle {
-            border-radius: root.radius;
+            border-radius: root.r;
             clip: true;
-            // 1 Patch — the pre-blurred wallpaper under this pane, clipped to its position
-            Image {
-                width: parent.width;
-                height: parent.height;
-                source: FrostMat.patch;
-                image-fit: fill;
-                image-rendering: smooth;
-                source-clip-x: max(0, root.absolute-position.x / 1px * FrostMat.ratio);
-                source-clip-y: max(0, root.absolute-position.y / 1px * FrostMat.ratio);
-                source-clip-width: max(1, root.width / 1px * FrostMat.ratio);
-                source-clip-height: max(1, root.height / 1px * FrostMat.ratio);
+            // DYNAMIC (Dawn default): the clock-following wallpaper patch + phase scrim.
+            if !Look.fixed: Rectangle {
+                // 1 Patch — the pre-blurred wallpaper under this pane, clipped to its position
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: FrostMat.patch;
+                    image-fit: fill;
+                    image-rendering: smooth;
+                    source-clip-x: max(0, root.absolute-position.x / 1px * FrostMat.ratio);
+                    source-clip-y: max(0, root.absolute-position.y / 1px * FrostMat.ratio);
+                    source-clip-width: max(1, root.width / 1px * FrostMat.ratio);
+                    source-clip-height: max(1, root.height / 1px * FrostMat.ratio);
+                }
+                // 1b ×0.50 — halve the brightest wallpaper (black .5 == multiplying patch by 0.5)
+                Rectangle { background: #000000; opacity: 0.50; }
+                // 2 Scrim — phase tint at .56 (warm dawn/dusk, cool day, deep night)
+                Rectangle { background: FrostMat.scrim; opacity: 0.56; }
             }
-            // 1b ×0.50 — halve the brightest wallpaper (black .5 == multiplying patch by 0.5)
-            Rectangle { background: #000000; opacity: 0.50; }
-            // 2 Scrim — phase tint at .56 (warm dawn/dusk, cool day, deep night)
-            Rectangle { background: FrostMat.scrim; opacity: 0.56; }
+            // FIXED look (Ember/Terminal): a flat g1->g2->g3 glass gradient (no wallpaper,
+            // no phase scrim — choosing a look turns the time-of-day material off).
+            if Look.fixed: Rectangle {
+                background: @linear-gradient(160deg, Look.g1 0%, Look.g2 55%, Look.g3 100%);
+            }
             // 3 Top light — glass catching light (its peak is in the contrast worst case)
             Rectangle { background: @linear-gradient(180deg, #ffffff1a 0%, #ffffff00 38%); }
             // hover flash
@@ -140,11 +187,11 @@ export component FrostPane inherits Rectangle {
                 animate opacity { duration: WidgetMotion.reduced ? 0ms : 180ms; easing: ease-out; }
             }
         }
-        // 4 Rim — 1px inside, white .22; the folder's edge, now on widgets too
+        // 4 Rim — 1px inside; white .22 dynamic, the look's rim when fixed
         Rectangle {
-            border-radius: root.radius;
+            border-radius: root.r;
             border-width: 1px;
-            border-color: #ffffff38;
+            border-color: Look.fixed ? Look.rim : #ffffff38;
         }
     }
     @children
@@ -176,8 +223,8 @@ export component Digit inherits Rectangle {
     in property <int> d;
     in property <length> cw: 22px;
     in property <length> ch: 40px;
-    in property <color> fg: #ffffff;
-    in property <int> weight: 800;
+    in property <brush> fg: #ffffff;   // brush so a look token (Look.text) can drive it
+    in property <int> weight: 700;
     property <int> slot: root.d;     // displayed slot 0..10 (10 = duplicate 0)
     property <bool> snap: false;     // true = reposition with no animation
     width: cw;
@@ -211,7 +258,10 @@ export component Digit inherits Rectangle {
             height: root.ch;
             text: n;
             color: root.fg;
-            font-family: "Geist";
+            // Geist Mono for every time/countdown digit (Designer ruling): monospace
+            // keeps each column a fixed width so the time never reflows as it rolls.
+            // Labels stay Geist. Cells are sized to fit the Mono advance (see callers).
+            font-family: "Geist Mono";
             font-size: root.ch * 0.82;
             font-weight: root.weight;
             horizontal-alignment: center;
@@ -228,7 +278,7 @@ export component TimeRoll inherits Text {
     in property <int> sec;
     in property <length> ch: 40px;
     in property <color> fg: #ffffff;
-    in property <int> weight: 800;
+    in property <int> weight: 700;
     property <int> s: max(0, root.sec);
     property <int> mm: floor(s / 60);
     property <int> ss: mod(s, 60);
@@ -284,7 +334,7 @@ export component Key inherits Rectangle {
     callback clicked();
     width: primary ? 52px : 38px;
     height: primary ? 38px : 34px;
-    border-radius: primary ? 19px : 12px;
+    border-radius: Look.fixed ? Look.cell-radius : (primary ? 19px : 12px);
     background: primary ? root.fg : (ta.has-hover ? #ffffff1f : #00000000);
     accessible-role: button;
     accessible-label: root.label;
@@ -308,7 +358,7 @@ export component Key inherits Rectangle {
     Rectangle {
         visible: fs.has-focus;
         border-width: 2px;
-        border-color: #59d0ff;
+        border-color: Look.focus;
         border-radius: parent.border-radius + 2px;
     }
     fs := FocusScope {
@@ -365,7 +415,7 @@ export component ProgressSlider inherits FocusScope {
     }
     Rectangle { // focus ring
         visible: root.has-focus;
-        border-width: 2px; border-color: #59d0ff; border-radius: 6px;
+        border-width: 2px; border-color: Look.focus; border-radius: 6px;
     }
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -495,7 +545,7 @@ export component NowPlaying inherits Rectangle {
                 x: 0; y: 60px; width: parent.width; value: root.frac; fg: root.fg;
                 seek(f) => { root.seek(f); }
             }
-            TimeRoll { x: 0; y: 80px; sec: root.pos; ch: 14px; fg: root.fg2; weight: 600; }
+            TimeRoll { x: 0; y: 80px; sec: root.pos; ch: 14px; fg: root.fg2; weight: 700; }
             // controls
             HorizontalLayout {
                 x: 0; y: parent.height - 38px; width: parent.width; alignment: center; spacing: 16px;
@@ -530,7 +580,7 @@ export component NowPlaying inherits Rectangle {
             x: 0; y: 282px; width: parent.width; value: root.frac; fg: root.fg;
             seek(f) => { root.seek(f); }
         }
-        TimeRoll { x: 0; y: 300px; sec: root.pos; ch: 16px; fg: root.fg2; weight: 600; }
+        TimeRoll { x: 0; y: 300px; sec: root.pos; ch: 16px; fg: root.fg2; weight: 700; }
         HorizontalLayout {
             x: 0; y: parent.height - 40px; width: parent.width; alignment: center; spacing: 20px;
             Key { sym: "prev"; fg: root.fg; label: "Previous"; clicked => { root.skip-prev(); } }
@@ -632,7 +682,7 @@ export component DayArc inherits Rectangle {
     }
     Rectangle {
         visible: fs.has-focus;
-        border-width: 2px; border-color: #ff3d12; border-radius: parent.border-radius + 3px;
+        border-width: 2px; border-color: Look.accent; border-radius: parent.border-radius + 3px;
     }
 
     content := Rectangle {
@@ -643,11 +693,11 @@ export component DayArc inherits Rectangle {
         HorizontalLayout {
             x: 0; y: 0; alignment: start; spacing: 0px;
             property <length> dch: root.size == 0 ? 36px : 40px;
-            Digit { d: floor(root.hh / 10); ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
-            Digit { d: mod(root.hh, 10);    ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
+            Digit { d: floor(root.hh / 10); ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 700; }
+            Digit { d: mod(root.hh, 10);    ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 700; }
             ColonDots { ch: parent.dch; fg: root.fg; }
-            Digit { d: floor(root.mm / 10); ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
-            Digit { d: mod(root.mm, 10);    ch: parent.dch; cw: parent.dch * 0.48; fg: root.fg; weight: 800; }
+            Digit { d: floor(root.mm / 10); ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 700; }
+            Digit { d: mod(root.mm, 10);    ch: parent.dch; cw: parent.dch * 0.52; fg: root.fg; weight: 700; }
         }
 
         // phase + next (M and L only)
@@ -766,7 +816,7 @@ component PillBtn inherits Rectangle {
     callback clicked();
     height: 24px;
     width: txt.preferred-width + 20px;
-    border-radius: 12px;
+    border-radius: Look.fixed ? Look.cell-radius : 12px;
     background: root.solid ? root.fg : (ta.has-hover ? root.fg.with-alpha(0.18) : root.fg.with-alpha(0.12));
     accessible-role: button;
     accessible-label: root.text;
@@ -777,7 +827,7 @@ component PillBtn inherits Rectangle {
         horizontal-alignment: center; vertical-alignment: center;
         width: 100%; height: 100%;
     }
-    Rectangle { visible: fs.has-focus; border-width: 2px; border-color: #ff3d12; border-radius: parent.border-radius + 2px; }
+    Rectangle { visible: fs.has-focus; border-width: 2px; border-color: Look.accent; border-radius: parent.border-radius + 2px; }
     fs := FocusScope {
         key-pressed(e) => {
             if (e.text == " " || e.text == "\n") { root.clicked(); return EventResult.accept; }
@@ -823,7 +873,7 @@ export component FocusDial inherits Rectangle {
 
     property <color> fg: root.light ? #14161b : #ffffff;
     property <color> fg2: root.light ? #14161bcc : #ffffffcc;
-    property <color> acc: #ff3d12;
+    property <color> acc: Look.accent;
     property <color> cap: root.light ? #e4ddcc : #2a2724;
     property <color> capfg: root.light ? #14161b : #ece5d4;
 
@@ -915,7 +965,7 @@ export component FocusDial inherits Rectangle {
             // hub: S shows the number; M/L show the play/pause knob
             if root.size == 0: VerticalLayout {
                 x: 0; y: 0; width: 100%; height: 100%; alignment: center;
-                Text { text: root.hub-n; color: root.fg; font-weight: 800; font-size: 30px; horizontal-alignment: center; }
+                Text { text: root.hub-n; color: root.fg; font-family: "Geist Mono"; font-weight: 700; font-size: 30px; horizontal-alignment: center; }
                 Text { text: (root.running && root.remaining < 60) ? "sec" : "min"; color: root.fg2; font-size: 10px; horizontal-alignment: center; }
             }
             if root.size != 0: Rectangle {
@@ -932,7 +982,7 @@ export component FocusDial inherits Rectangle {
             Rectangle {
                 visible: fs.has-focus;
                 width: 100%; height: 100%; border-radius: root.dd / 2;
-                border-width: 2px; border-color: #ff3d12;
+                border-width: 2px; border-color: Look.accent;
             }
             fs := FocusScope {
                 key-pressed(e) => {
@@ -980,7 +1030,7 @@ export component FocusDial inherits Rectangle {
             x: root.dd + 24px; y: 0; width: parent.width - root.dd - 24px; height: 100%;
             padding-top: 4px; spacing: 4px;
             Text { text: "Focus"; color: root.fg2; font-size: 10px; }
-            TimeRoll { sec: root.remaining; ch: 30px; fg: root.fg; weight: 800; }
+            TimeRoll { sec: root.remaining; ch: 30px; fg: root.fg; weight: 700; }
             Text { text: root.status; color: root.fg2; font-size: 12px; }
             Rectangle {} // spacer
             HorizontalLayout {
@@ -997,7 +1047,7 @@ export component FocusDial inherits Rectangle {
             VerticalLayout {
                 alignment: end;
                 Text { text: "Focus"; color: root.fg2; font-size: 10px; }
-                TimeRoll { sec: root.remaining; ch: 32px; fg: root.fg; weight: 800; }
+                TimeRoll { sec: root.remaining; ch: 32px; fg: root.fg; weight: 700; }
             }
             VerticalLayout {
                 alignment: end; spacing: 8px;
@@ -1023,30 +1073,36 @@ component FlapDigit inherits Rectangle {
     in property <length> fw: 44px;
     in property <length> fh: 56px;
     in property <bool> dim: false;
-    in property <color> fg: #ece5d4;
+    in property <brush> fg: #ece5d4;
     width: root.fw;
     height: root.fh;
     border-radius: 7px;
     clip: true;
     opacity: root.dim ? 0.35 : 1.0;
     animate opacity { duration: WidgetMotion.reduced ? 0ms : 200ms; }
-    // top half (lighter) over bottom half (darker)
+    // top half (lighter) over bottom half (darker). A fixed look builds the flap face
+    // from its own dark glass stops (§6.3c rule 4, "flap face from chip"); dynamic Dawn
+    // keeps its exact v0.1.0 brown gradients so it renders unchanged.
     Rectangle { y: 0; width: 100%; height: parent.height / 2;
-        background: @linear-gradient(180deg, #2f2c29 0%, #2a2724 100%); }
+        background: Look.fixed ? @linear-gradient(180deg, Look.g2 0%, Look.g3 100%)
+                               : @linear-gradient(180deg, #2f2c29 0%, #2a2724 100%); }
     Rectangle { y: parent.height / 2; width: 100%; height: parent.height / 2;
-        background: @linear-gradient(180deg, #24211e 0%, #1e1c1a 100%); }
+        background: Look.fixed ? @linear-gradient(180deg, Look.g3 0%, Look.g3 100%)
+                               : @linear-gradient(180deg, #24211e 0%, #1e1c1a 100%); }
     if root.d >= 0: Digit {
-        d: root.d; cw: root.fw; ch: root.fh; fg: root.fg; weight: 800;
+        d: root.d; cw: root.fw; ch: root.fh; fg: Look.fixed ? Look.text : root.fg; weight: 700;
     }
     if root.d < 0: Text {
-        width: 100%; height: 100%; text: "–"; color: root.fg;
+        width: 100%; height: 100%; text: "–"; color: Look.fixed ? Look.text : root.fg;
         font-family: "Bricolage Grotesque 96pt ExtraBold"; font-weight: 800;
         font-size: root.fh * 0.5;
         horizontal-alignment: center; vertical-alignment: center;
     }
-    // hinge line + rim (over the digit)
-    Rectangle { y: parent.height / 2 - 0.5px; width: 100%; height: 1px; background: #0000008c; }
-    Rectangle { border-radius: 7px; border-width: 0.5px; border-color: #00000066; }
+    // hinge (divider → Look.track when fixed) + rim. The rim stays a fixed black edge —
+    // depth, universal across looks.
+    Rectangle { y: parent.height / 2 - 0.5px; width: 100%; height: 1px;
+        background: Look.fixed ? Look.track : #0000008c; }
+    Rectangle { border-radius: 7px; border-width: 0.5px; border-color: #00000066; } // depth
 }
 
 // Days group: 2 flaps, plus a hundreds flap only when days >= 100.
@@ -1283,11 +1339,12 @@ export component MonthGlance inherits Rectangle {
     property <color> fg: root.light ? #14161b : #ffffff;
     property <color> fg2: root.light ? #14161bcc : #ffffffcc;
     property <color> inv: root.light ? #ffffff : #14161b;
-    // The ticket is an opaque bone card with ink text in both treatments.
-    property <color> paper: #ece5d4;
-    property <color> paper2: #d6cdb8;
-    property <color> ink: #14161b;
-    property <color> ink2: #14161ba8;
+    // The ticket is an opaque card with ink text; it re-themes with the look (§6.3c,
+    // Designer's Month ruling). Dawn/Dawn-Fixed keep the exact bone #ece5d4 / ink #14161b.
+    property <color> paper: Look.paper;
+    property <color> paper2: Look.paper2;
+    property <color> ink: Look.ink;
+    property <color> ink2: Look.ink.with-alpha(0.659);   // = #14161ba8 in Dawn
 
     FrostPane { width: 100%; height: 100%; light: root.light; }
 
@@ -1340,7 +1397,7 @@ export component MonthGlance inherits Rectangle {
                     return EventResult.reject;
                 }
             }
-            Rectangle { visible: fs.has-focus; border-width: 2px; border-color: #ff3d12;
+            Rectangle { visible: fs.has-focus; border-width: 2px; border-color: Look.accent;
                 border-radius: 16px; }
             TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.next(); } }
             accessible-role: button;
@@ -1384,12 +1441,16 @@ export component MonthGlance inherits Rectangle {
                         x: (parent.width - self.width) / 2; y: 1px;
                         border-radius: 8px; background: root.fg;
                     }
-                    // today: ring (unless also selected)
+                    // today: ring (unless also selected). The accent marks today in the
+                    // re-themed looks (Designer); dynamic Dawn keeps its v0.1.0 white ring
+                    // so it renders unchanged. (Flagged: if Dawn's today ring should also
+                    // become accent, drop the guard — that's a deliberate Dawn change.)
                     Rectangle {
                         visible: c.now && !c.sel;
                         width: 18px; height: parent.height - 2px;
                         x: (parent.width - self.width) / 2; y: 1px;
-                        border-radius: 8px; border-width: 1.5px; border-color: root.fg;
+                        border-radius: 8px; border-width: 1.5px;
+                        border-color: Look.fixed ? Look.accent : root.fg;
                     }
                     Text {
                         visible: c.d > 0;
@@ -1446,7 +1507,7 @@ component ClockFace inherits Rectangle {
         Rectangle { x: 32px - 1px; y: 9px; width: 2px; height: 23px; border-radius: 1px; background: root.capfg; }
     }
     // pin
-    Rectangle { x: 32px - 2.5px; y: 32px - 2.5px; width: 5px; height: 5px; border-radius: 2.5px; background: #ff3d12; }
+    Rectangle { x: 32px - 2.5px; y: 32px - 2.5px; width: 5px; height: 5px; border-radius: 2.5px; background: Look.accent; }
 }
 
 // HH:MM rolling digits (reuses the Digit roll). Hours and minutes count up, so the
@@ -1460,7 +1521,8 @@ component HmRoll inherits HorizontalLayout {
     spacing: 0px;
     Digit { d: floor(root.hh / 10); cw: root.ch * 0.56; ch: root.ch; fg: root.fg; }
     Digit { d: mod(root.hh, 10); cw: root.ch * 0.56; ch: root.ch; fg: root.fg; }
-    Text { text: ":"; color: root.fg; font-size: root.ch * 0.78; font-weight: 800; vertical-alignment: center; }
+    // dots, not a glyph colon (same drop-below-rim fix as TimeRoll / Day arc).
+    ColonDots { ch: root.ch; fg: root.fg; }
     Digit { d: floor(root.mm / 10); cw: root.ch * 0.56; ch: root.ch; fg: root.fg; }
     Digit { d: mod(root.mm, 10); cw: root.ch * 0.56; ch: root.ch; fg: root.fg; }
 }
@@ -1495,7 +1557,7 @@ component ClockZone inherits VerticalLayout {
     }
     if root.has-zone && !root.analog: HmRoll { hh: root.hh; mm: root.mm; ch: root.ch; fg: root.fg; }
     if root.has-zone && root.analog: ClockFace { light: root.light; hh-ang: root.hh-ang; mh-ang: root.mh-ang; }
-    if !root.has-zone && !root.analog: Text { text: "--:--"; color: root.fg; font-size: root.ch * 0.8; font-weight: 800; }
+    if !root.has-zone && !root.analog: Text { text: "--:--"; color: root.fg; font-family: "Geist Mono"; font-size: root.ch * 0.8; font-weight: 700; }
     if !root.has-zone && root.analog: ClockFace { light: root.light; off: true; }
     Text { text: root.date; color: root.fg2; font-size: 12px; overflow: elide; }
     @children
@@ -1646,10 +1708,10 @@ export component Clock inherits Rectangle {
                 cur := Rectangle {
                     x: ruler.width * root.cur-frac - 1px;
                     y: 4px; width: 2px; height: parent.height - 8px;
-                    background: #ff3d12;
+                    background: Look.accent;
                     animate x { duration: root.scrubbing ? 0ms : (WidgetMotion.reduced ? 0ms : 260ms); easing: ease-out; }
                     Path { x: -4px; y: -5px; width: 10px; height: 6px;
-                        commands: "M 0 0 L 10 0 L 5 6 Z"; fill: #ff3d12; }
+                        commands: "M 0 0 L 10 0 L 5 6 Z"; fill: Look.accent; }
                 }
                 ta := TouchArea {
                     mouse-cursor: ew-resize;
@@ -1721,9 +1783,9 @@ component MatteCell inherits Rectangle {
     in property <bool> light;
     property <color> cap: root.light ? #e4ddcc : #2a2724;
     property <color> capfg: root.light ? #14161b : #ece5d4;
-    property <color> acc: #ff3d12;
+    property <color> acc: Look.accent;
     height: 24px;
-    border-radius: 8px;
+    border-radius: Look.fixed ? Look.cell-radius : 8px;
     background: root.cap;
     // nub
     if root.battery: Rectangle {
@@ -1761,7 +1823,7 @@ component SysHero inherits VerticalLayout {
             font-family: "Bricolage Grotesque 96pt ExtraBold"; font-weight: 800; }
         Text { text: root.cell.unit; color: root.fg; font-size: 15px; vertical-alignment: bottom; }
     }
-    Text { text: root.cell.sub; color: root.cell.low ? #ff3d12 : root.fg2; font-size: 12px; overflow: elide; }
+    Text { text: root.cell.sub; color: root.cell.low ? Look.accent : root.fg2; font-size: 12px; overflow: elide; }
     Rectangle { vertical-stretch: 1; }
     MatteCell {
         frac: root.cell.frac; low: root.cell.low;
@@ -1820,6 +1882,90 @@ export component SystemGlance inherits Rectangle {
                 }
                 MatteCell { height: 8px; frac: d.frac; low: d.low; na: d.kind == 2; light: root.light; }
             }
+        }
+    }
+}
+
+// One Claude account, display-ready. Rust fills `name` with the user's label or
+// "Account N" (hide-names decides which) — this struct NEVER carries an email or
+// organization id (see src/csage.rs). The bars/percent strings are pre-computed.
+export struct CsageAcct {
+    slot: int,          // the account slot number (for the label editor); NOT shown as data
+    name: string,       // "Account 1" or the user's own label
+    label: string,      // the raw stored label (empty if none), to prefill the editor
+    h5-frac: float,     // 5-hour window, 0..1
+    h5-pct: string,     // "42%" / "?"
+    wk-frac: float,     // 7-day window, 0..1
+    wk-pct: string,     // "71%"
+    wk-left: string,    // "2h 10m" / "reset" / ""
+    problem: string,    // "" normally, else "No reading yet"
+}
+
+// Claude usage (widget 8). Shows how full each csage account's limits are, read ONCE
+// from csage's on-disk cache on reveal (no polling, no subprocess, no network — see
+// src/csage.rs). Identifies accounts by slot number / the user's label only, never by
+// email. S: the first account's weekly bar; M: the first account, both windows; L: all
+// accounts. No csage cache → a calm "csage not found" state.
+export component CsageWidget inherits Rectangle {
+    in property <[CsageAcct]> accounts;
+    in property <bool> found;              // false → nothing readable → empty state
+    in property <int> size: 1;
+    in property <bool> light: false;
+    in property <color> bk1: #34312c;      // vestigial (call-site parity); unused
+    in property <color> bk2: #2a2824;
+    property <color> fg: root.light ? #14161b : #ffffff;
+    property <color> fg2: root.light ? #14161bcc : #ffffffcc;
+    property <int> rows: root.size == 0 ? 1 : root.size == 2 ? 6 : 2;
+
+    FrostPane { width: 100%; height: 100%; light: root.light; }
+
+    // empty state — no cache, or nothing readable in it
+    if !root.found || root.accounts.length == 0: VerticalLayout {
+        x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
+        alignment: start; spacing: 6px;
+        Text { text: "Claude usage"; color: root.fg2; font-size: 12px; }
+        Text { text: "csage not found"; color: root.fg;
+            font-family: "Bricolage Grotesque 96pt ExtraBold"; font-weight: 800;
+            font-size: root.size == 0 ? 16px : 20px; }
+        if root.size != 0: Text {
+            text: "Install csage to see each Claude account's limits here.";
+            color: root.fg2; font-size: 11px; wrap: word-wrap; }
+    }
+
+    if root.found && root.accounts.length > 0: VerticalLayout {
+        x: 14px; y: 14px; width: parent.width - 28px; height: parent.height - 28px;
+        spacing: root.size == 0 ? 6px : 10px;
+        Text { text: "Claude usage"; color: root.fg2; font-size: 11px; }
+        for a[j] in root.accounts: VerticalLayout {
+            // only as many accounts as the size can hold
+            visible: j < root.rows;
+            height: j < root.rows ? (root.size == 0 ? 70px : 54px) : 0px;
+            spacing: 3px;
+            accessible-role: text;
+            accessible-label: a.problem == "" ? (a.name + ", week " + a.wk-pct + ", five hours " + a.h5-pct)
+                                              : (a.name + ", " + a.problem);
+            Text { text: a.name; color: root.fg; font-size: 12px; font-weight: 600; overflow: elide; }
+            if a.problem != "": Text { text: a.problem; color: root.fg2; font-size: 11px; overflow: elide; }
+            // weekly bar (always, when there's a reading)
+            if a.problem == "": HorizontalLayout {
+                spacing: 8px;
+                Text { text: root.size == 0 ? "7d" : "Week"; color: root.fg2; font-size: 10px;
+                    width: root.size == 0 ? 20px : 36px; vertical-alignment: center; }
+                MatteCell { height: 8px; frac: a.wk-frac; low: a.wk-frac >= 0.9; light: root.light; }
+                Text { text: a.wk-pct; color: root.fg; font-size: 11px; width: 34px;
+                    horizontal-alignment: right; vertical-alignment: center; }
+            }
+            // 5-hour bar (M/L only — S has room for one bar)
+            if a.problem == "" && root.size != 0: HorizontalLayout {
+                spacing: 8px;
+                Text { text: "5h"; color: root.fg2; font-size: 10px; width: 36px; vertical-alignment: center; }
+                MatteCell { height: 8px; frac: a.h5-frac; low: a.h5-frac >= 0.9; light: root.light; }
+                Text { text: a.h5-pct; color: root.fg; font-size: 11px; width: 34px;
+                    horizontal-alignment: right; vertical-alignment: center; }
+            }
+            // reset countdown (L only, keeps M compact)
+            if a.problem == "" && root.size == 2 && a.wk-left != "": Text {
+                text: "Week resets in " + a.wk-left; color: root.fg2; font-size: 10px; overflow: elide; }
         }
     }
 }

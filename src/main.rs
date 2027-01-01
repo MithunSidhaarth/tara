@@ -6,7 +6,9 @@ mod categorize;
 mod clock;
 mod config;
 mod contrast;
+mod csage;
 mod handoff;
+mod look;
 mod startup;
 mod sysinfo;
 mod media;
@@ -156,6 +158,27 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_focus_mode(cfg.focus);
     ui.set_widgets_on(cfg.widgets);
     ui.set_np_hide_titles(cfg.np_hide_titles);
+    ui.global::<Theme>().set_cs_hide_names(cfg.csage_hide_names);
+    ui.set_look_index(apply_look(&ui, &cfg.look));
+    // Theme-picker swatch colours, sourced from look.rs (single source) in picker-index
+    // order so they can't drift from the looks themselves: fill = glass g2, rim = rim.
+    {
+        use slint::{Brush, Color};
+        let (mut fills, mut rims) = (Vec::new(), Vec::new());
+        for i in 0..6 {
+            let (_, lk, _) = look::by_name(look::name_of(i));
+            fills.push(Color::from_rgb_u8((lk.g2 >> 16) as u8, (lk.g2 >> 8) as u8, lk.g2 as u8));
+            let a = (lk.rim.1 * 255.0).round().clamp(0.0, 255.0) as u8;
+            rims.push(Brush::SolidColor(Color::from_argb_u8(
+                a,
+                (lk.rim.0 >> 16) as u8,
+                (lk.rim.0 >> 8) as u8,
+                lk.rim.0 as u8,
+            )));
+        }
+        ui.set_look_swatch_fills(model(fills));
+        ui.set_look_swatch_rims(model(rims));
+    }
     ui.set_np_track(np_sample_tracks()[0].clone());
     ui.set_np_pos(0);
     {
@@ -273,6 +296,7 @@ fn main() -> Result<(), slint::PlatformError> {
     month_update(&ui, &state);
     clock_update(&ui, &state);
     system_update(&ui, &state);
+    csage_update(&ui, &state);
     widgets_rebuild(&ui, &state);
     {
         let weak = ui.as_weak();
@@ -335,6 +359,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 // (reveal is the only time the System glance reads — no polling).
                 clock_update(&ui, &state);
                 system_update(&ui, &state);
+                // csage re-reads its cache on reveal too (same no-poll rule as System).
+                csage_update(&ui, &state);
                 // Rebuild the widget stack on reveal (also recomputes the region for
                 // any window resize that happened while hidden).
                 widgets_rebuild(&ui, &state);
@@ -548,6 +574,56 @@ fn pane_scrim(bg: i32, hour: f32) -> (slint::Color, f32) {
     (c(tint), sign)
 }
 
+/// Push the active look's tokens into the Look Slint global and return its picker index.
+/// Dawn (the dynamic, clock-following default) keeps RC2's pure-white text and leaves
+/// `fixed` false; Ember/Terminal set their flat-glass + text tokens and `fixed` true, so
+/// FrostPane draws a gradient and Theme.text/muted follow the look. Accents beyond the
+/// panes are not re-themed yet (flagged follow-up).
+fn apply_look(ui: &AppWindow, name: &str) -> i32 {
+    use slint::{Brush, Color};
+    let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    let ca = |v: u32, a: f64| {
+        Color::from_argb_u8(
+            (a * 255.0).round().clamp(0.0, 255.0) as u8,
+            (v >> 16) as u8,
+            (v >> 8) as u8,
+            v as u8,
+        )
+    };
+    let (index, lk, fixed) = look::by_name(name);
+    let g = ui.global::<Look>();
+    g.set_fixed(fixed);
+    // Decorative tokens are read in every look (fixed or not). `lk` is DAWN for dynamic
+    // Dawn, so these reproduce its exact v0.1.0 values there and re-theme the fixed looks.
+    g.set_bloom(ca(lk.bloom.0, lk.bloom.1));
+    g.set_track(ca(lk.track.0, lk.track.1));
+    g.set_chip(ca(lk.chip.0, lk.chip.1));
+    g.set_paper(c(lk.paper));
+    g.set_paper2(c(lk.paper2));
+    g.set_ink(c(lk.ink));
+    if fixed {
+        g.set_g1(c(lk.g1));
+        g.set_g2(c(lk.g2));
+        g.set_g3(c(lk.g3));
+        g.set_rim(ca(lk.rim.0, lk.rim.1));
+        g.set_edge(ca(lk.edge.0, lk.edge.1));
+        g.set_text(Brush::SolidColor(c(lk.text)));
+        g.set_text_2(Brush::SolidColor(c(lk.text_2)));
+        // the look's accent drives both the functional accent and the focus ring
+        g.set_accent(c(lk.accent));
+        g.set_focus(c(lk.accent));
+        g.set_panel_radius(lk.panel_radius);
+        g.set_cell_radius(lk.cell_radius);
+    } else {
+        // dynamic Dawn: RC2 values unchanged (gradient/panel-radius stay unused while !fixed)
+        g.set_text(Brush::SolidColor(Color::from_rgb_u8(255, 255, 255)));
+        g.set_text_2(Brush::SolidColor(Color::from_argb_u8(0xcc, 255, 255, 255)));
+        g.set_accent(Color::from_rgb_u8(0xff, 0x3d, 0x12));
+        g.set_focus(Color::from_rgb_u8(0x59, 0xd0, 0xff));
+    }
+    index
+}
+
 /// "Wed 12 Feb 2026" for the countdown's date line.
 fn fmt_cd_date(d: chrono::NaiveDate) -> String {
     format!("{}", d.format("%a %d %b %Y"))
@@ -730,7 +806,7 @@ fn widgets_rebuild(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     let region_h = (win_h - 190.0).max(132.0);
 
     let mut tiles: Vec<WidgetTile> = Vec::new();
-    let mut kind_size = [-1i32; 8];
+    let mut kind_size = [-1i32; 9];
     let mut used = 0.0f32;
     let mut any_wide = false;
     if on {
@@ -745,7 +821,7 @@ fn widgets_rebuild(ui: &AppWindow, state: &Rc<RefCell<State>>) {
                 any_wide = true;
             }
             let k = config::widget_kind_index(&s.kind);
-            if (0..8).contains(&k) {
+            if (0..9).contains(&k) {
                 kind_size[k as usize] = s.size as i32;
             }
             tiles.push(WidgetTile {
@@ -769,10 +845,10 @@ fn widgets_rebuild(ui: &AppWindow, state: &Rc<RefCell<State>>) {
 
     // Position of each kind in the saved order, for dimming the ↑/↓ reorder arrows
     // at the ends (index = kind, value = slot index in widgets_list, -1 = off).
-    let mut kind_pos = [-1i32; 8];
+    let mut kind_pos = [-1i32; 9];
     for (i, s) in list.iter().enumerate() {
         let k = config::widget_kind_index(&s.kind);
-        if (0..8).contains(&k) {
+        if (0..9).contains(&k) {
             kind_pos[k as usize] = i as i32;
         }
     }
@@ -988,6 +1064,65 @@ fn system_update(ui: &AppWindow, _state: &Rc<RefCell<State>>) {
     let list: Vec<SysCell> = cells.iter().filter(|c| c.kind == 1).cloned().collect();
     let list = if list.is_empty() { vec![na("Disk")] } else { list };
     th.set_sys_list(ModelRc::new(VecModel::from(list)));
+}
+
+/// Read the csage account-usage cache ONCE and publish it to the Claude-usage widget.
+/// Called only on reveal + startup — no polling, no subprocess, no network (see
+/// src/csage.rs). Does nothing (and never opens the file) unless the widget is on, so a
+/// clean install reads nothing. The account display NAME is decided here: the user's
+/// label, or "Account N" when hide-names is on (default) or no label is set — the email
+/// in the cache is never read.
+fn csage_update(ui: &AppWindow, state: &Rc<RefCell<State>>) {
+    let th = ui.global::<Theme>();
+    let (on, hide, labels) = {
+        let s = state.borrow();
+        let on = s.cfg.widgets && s.cfg.widgets_list.iter().any(|w| w.kind == "claude_usage");
+        (on, s.cfg.csage_hide_names, s.cfg.csage_labels.clone())
+    };
+    if !on {
+        th.set_cs_found(false);
+        th.set_cs_accounts(ModelRc::new(VecModel::from(Vec::<CsageAcct>::new())));
+        return;
+    }
+    let snap = csage::read();
+    let now = chrono::Utc::now().timestamp();
+    let bar = |l: &Option<csage::Limit>| -> (f32, SharedString, SharedString) {
+        match l {
+            Some(l) => {
+                let (frac, pct, left) = csage::describe(l, now);
+                (frac, pct.into(), left.into())
+            }
+            None => (0.0, "?".into(), "".into()),
+        }
+    };
+    let rows: Vec<CsageAcct> = snap
+        .accounts
+        .iter()
+        .map(|a| {
+            // the user's label, unless hide-names is on or there's no label → "Account N"
+            let label = labels.get(&a.slot.to_string()).cloned().unwrap_or_default();
+            let name = if !hide && !label.trim().is_empty() {
+                label.clone()
+            } else {
+                format!("Account {}", a.slot)
+            };
+            let (h5f, h5p, _) = bar(&a.five_hour);
+            let (wkf, wkp, wkl) = bar(&a.week);
+            CsageAcct {
+                slot: a.slot,
+                label: label.into(),
+                name: name.into(),
+                h5_frac: h5f,
+                h5_pct: h5p,
+                wk_frac: wkf,
+                wk_pct: wkp,
+                wk_left: wkl,
+                problem: a.problem.clone().into(),
+            }
+        })
+        .collect();
+    th.set_cs_found(!rows.is_empty());
+    th.set_cs_accounts(ModelRc::new(VecModel::from(rows)));
 }
 
 fn update_sky(ui: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -1390,6 +1525,15 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
         st.borrow_mut().cfg.layout = l;
         st.borrow().cfg.save();
     });
+    on!(on_set_look, |ui, st, i: i32| {
+        let name = look::name_of(i);
+        {
+            let mut s = st.borrow_mut();
+            s.cfg.look = name.to_string();
+            s.cfg.save();
+        }
+        ui.set_look_index(apply_look(&ui, name));
+    });
     on!(on_set_icons, |ui, st, v: i32| {
         ui.global::<Theme>().set_icon_style(v);
         st.borrow_mut().cfg.icon_style = v;
@@ -1633,6 +1777,33 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<State>>) {
             s.cfg.save();
         }
         clock_update(&ui, &st);
+    });
+    on!(on_cs_set_hide_names, |ui, st, hide: bool| {
+        {
+            let mut s = st.borrow_mut();
+            s.cfg.csage_hide_names = hide;
+            s.cfg.save();
+        }
+        ui.global::<Theme>().set_cs_hide_names(hide);
+        csage_update(&ui, &st);
+    });
+    on!(on_cs_set_label, |ui, st, slot: i32, label: SharedString| {
+        // The user's own label for a slot. Trim + cap the length; an empty label clears
+        // the entry (falls back to "Account N"). Slot must be a positive number.
+        if slot <= 0 {
+            return;
+        }
+        let label: String = label.trim().chars().take(40).collect();
+        {
+            let mut s = st.borrow_mut();
+            if label.is_empty() {
+                s.cfg.csage_labels.remove(&slot.to_string());
+            } else {
+                s.cfg.csage_labels.insert(slot.to_string(), label);
+            }
+            s.cfg.save();
+        }
+        csage_update(&ui, &st);
     });
     on!(on_np_toggle, |ui, st| {
         // Real session: let the OS flip the state; the event updates np-playing.

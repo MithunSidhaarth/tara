@@ -6,10 +6,10 @@ import "fonts/Geist-400.ttf";
 import "fonts/Geist-500.ttf";
 import "fonts/Geist-600.ttf";
 import { AboutSlint, ScrollView } from "std-widgets.slint";
-import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, WidgetMotion, FrostMat, FrostPane } from "widgets.slint";
-export { WidgetMotion, FrostMat }
+import { NowPlaying, NpTrack, DayArc, FocusDial, Countdown, MonthGlance, MonthCell, Clock, SystemGlance, SysCell, CsageWidget, CsageAcct, WidgetMotion, FrostMat, FrostPane, Look } from "widgets.slint";
+export { WidgetMotion, FrostMat, Look }
 
-// One widget in the host stack. kind = 0..7 (Rust maps the stored name), size 0/1/2.
+// One widget in the host stack. kind = 0..8 (Rust maps the stored name), size 0/1/2.
 struct WidgetTile {
     kind: int,
     size: int,
@@ -159,6 +159,12 @@ export global Theme {
     in-out property <SysCell> sys-hero1;
     in-out property <[SysCell]> sys-list: [];
     in-out property <string> sys-read-at: "";
+    // Claude usage (csage): per-account limit percentages, read once on reveal from
+    // csage's on-disk cache (no polling). cs-found = false → the calm empty state.
+    // Rust decides each account's display name (label or "Account N"); no email here.
+    in-out property <[CsageAcct]> cs-accounts: [];
+    in-out property <bool> cs-found: false;
+    in-out property <bool> cs-hide-names: true;
     // Baked glass pane stops, set by Rust from the current phase (NOT the wallpaper,
     // so dark text never lands on a dark wallpaper-tinted pane). Sky: dawn/day/dusk/
     // night; wallpaper or live desktop: a neutral dark that stays legible over any
@@ -167,8 +173,12 @@ export global Theme {
     in-out property <color> pane-bk2: #2a2824;
     out property <duration> d: motion == 2 ? 0ms : motion == 1 ? 280ms : 560ms;
     out property <duration> st: motion == 2 ? 0ms : motion == 1 ? 12ms : 32ms;
-    out property <brush> text: #ffffff;
-    out property <brush> muted: #ffffffcc; // white .80 (kit.css 2026-12-31; raised from .72 for real-blur panes)
+    // Primary text brushes follow the active look. Dawn (dynamic) keeps white / white .80
+    // (its Look.text/text-2 are those values); Ember/Terminal re-theme here, so every
+    // widget that reads Theme.text/muted re-themes for free. (Per-widget hardcoded accent
+    // colours are a flagged follow-up — they don't change with the look yet.)
+    out property <brush> text: Look.text;
+    out property <brush> muted: Look.text-2;
 }
 
 // The shell's folder/tile surface. It IS the shared FrostPane (widgets.slint) — the
@@ -319,19 +329,40 @@ component Seg inherits Rectangle {
     in property <string> text;
     in property <bool> active;
     in property <bool> enabled: true;
+    // Optional look swatch (Theme picker, polish-spec §6.5): a 12px dot in the look's glass
+    // g2 with its rim, shown before the label. Off for every other Seg row (the defaults
+    // keep those rows pixel-identical — the dot is 0px and adds no spacing).
+    in property <bool> swatch: false;
+    in property <color> swatch-fill: transparent;
+    in property <brush> swatch-rim: transparent;
     callback clicked();
     height: 32px;
     border-radius: 9px;
     opacity: root.enabled ? 1.0 : 0.4;
     background: active ? @linear-gradient(180deg, #ffffff55 0%, #ffffff22 100%) : ta.has-hover ? #ffffff14 : transparent;
     animate background { duration: 160ms; }
-    Text {
-        text: root.text;
-        color: Theme.text;
-        font-size: 12px;
-        font-weight: root.active ? 600 : 500;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    HorizontalLayout {
+        alignment: center;
+        spacing: root.swatch ? 6px : 0px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: root.swatch ? 12px : 0px;
+                height: 12px;
+                border-radius: 6px;
+                background: root.swatch-fill;
+                border-width: root.swatch ? 1px : 0px;
+                border-color: root.swatch-rim;
+            }
+        }
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 12px;
+            font-weight: root.active ? 600 : 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
     ta := TouchArea {
         mouse-cursor: root.enabled ? pointer : default;
@@ -467,7 +498,7 @@ component MostUsedWidget inherits Frost {
             }
             Rectangle { // focus ring
                 visible: rowfs.has-focus;
-                border-width: 2px; border-color: #59d0ff; border-radius: 8px;
+                border-width: 2px; border-color: Look.focus; border-radius: 8px;
             }
             rowfs := FocusScope {
                 x: 0; y: 0; width: 100%; height: 100%;
@@ -491,7 +522,8 @@ component MostUsedWidget inherits Frost {
 // The widget stack: several widgets laid out top→bottom in the reserved region.
 // One place dispatches `tile.kind` → the right component (used in both Library and
 // Shelves). Widget state is read from Theme globals; actions forward out as callbacks.
-// A S widget (132 wide) is centred within a possibly-wider (392) column.
+// A S widget (132 wide) is LEFT-aligned in a possibly-wider (392) column, so its left
+// edge lines up with the M/L widgets above/below it (real-vs-mock item 4).
 component WidgetStack inherits Rectangle {
     in property <[WidgetTile]> tiles;
     in property <length> stack-w;
@@ -526,12 +558,12 @@ component WidgetStack inherits Rectangle {
             height: tile.size == 0 ? 132px : tile.size == 1 ? 168px : 360px;
             property <length> cw: tile.size == 0 ? 132px : 392px;
             if tile.kind == 0: MostUsedWidget {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 apps: root.for-you; size: tile.size;
                 launch(a, x, y, s) => { root.launch(a, x, y, s); }
             }
             if tile.kind == 1: NowPlaying {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 track: root.np-track; pos: root.np-pos; playing: Theme.np-playing;
                 size: tile.size; hide-titles: root.np-hide-titles; spin: Theme.spin;
                 bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
@@ -541,7 +573,7 @@ component WidgetStack inherits Rectangle {
                 seek(f) => { root.np-seek(f); }
             }
             if tile.kind == 2: DayArc {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 hour: Theme.day-hour; scrubbing: Theme.day-scrubbing;
                 sun-rise: Theme.sun-rise; sun-set: Theme.sun-set;
                 moon-rise: Theme.moon-rise; moon-set: Theme.moon-set;
@@ -551,7 +583,7 @@ component WidgetStack inherits Rectangle {
                 scrub-end => { Theme.day-scrubbing = false; Theme.day-hour = Theme.real-hour; }
             }
             if tile.kind == 3: FocusDial {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 disp: Theme.focus-disp; remaining: Theme.focus-remaining;
                 running: Theme.focus-running; done: Theme.focus-done; status: Theme.focus-status;
                 size: tile.size;
@@ -561,7 +593,7 @@ component WidgetStack inherits Rectangle {
                 reset => { root.focus-reset(); }
             }
             if tile.kind == 4: Countdown {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 mode: Theme.cd-mode;
                 dh: Theme.cd-dh; dt: Theme.cd-dt; du: Theme.cd-du;
                 ht: Theme.cd-ht; hu: Theme.cd-hu; mt: Theme.cd-mt; mu: Theme.cd-mu;
@@ -574,7 +606,7 @@ component WidgetStack inherits Rectangle {
                 save(n, d) => { root.cd-save(n, d); }
             }
             if tile.kind == 5: MonthGlance {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 day: Theme.mg-day; weekday: Theme.mg-weekday;
                 month-title: Theme.mg-month-title; ticket-month: Theme.mg-ticket-month;
                 week: Theme.mg-week; doy: Theme.mg-doy; diy: Theme.mg-diy;
@@ -587,7 +619,7 @@ component WidgetStack inherits Rectangle {
                 today => { root.mg-today(); }
             }
             if tile.kind == 6: Clock {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 has-zone: Theme.ck-has-zone;
                 analog: Theme.ck-analog;
                 here-hh: Theme.ck-here-hh; here-mm: Theme.ck-here-mm;
@@ -612,9 +644,15 @@ component WidgetStack inherits Rectangle {
                 now => { root.ck-now(); }
             }
             if tile.kind == 7: SystemGlance {
-                x: (parent.width - parent.cw) / 2; width: parent.cw; height: parent.height;
+                x: 0; width: parent.cw; height: parent.height;
                 hero0: Theme.sys-hero0; hero1: Theme.sys-hero1; list: Theme.sys-list;
                 read-at: Theme.sys-read-at;
+                size: tile.size;
+                bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
+            }
+            if tile.kind == 8: CsageWidget {
+                x: 0; width: parent.cw; height: parent.height;
+                accounts: Theme.cs-accounts; found: Theme.cs-found;
                 size: tile.size;
                 bk1: Theme.pane-bk1; bk2: Theme.pane-bk2;
             }
@@ -640,17 +678,26 @@ export component AppWindow inherits Window {
     in property <string> status;
     in-out property <string> query;
     in-out property <int> layout: 0;
+    // Active look index (0 Dawn dynamic, 1 Dawn Fixed, 2 Ember, 3 Terminal, 4 Midnight,
+    // 5 Forest — matches look::name_of). Drives the Theme picker's active state; Rust sets
+    // the Look global + saves on a change.
+    in-out property <int> look-index: 0;
+    // Theme-picker swatch colours, one per picker slot, set by Rust from look.rs (the
+    // single source): fill = that look's glass g2, rim = its rim. Picker-index order, so
+    // they cannot drift if a look's g2 changes.
+    in property <[color]> look-swatch-fills;
+    in property <[brush]> look-swatch-rims;
     in-out property <int> welcome: 0;
     // Widget host (off by default). Several widgets stack in the reserved region,
     // top→bottom; Rust owns the list (built from config, capped to what fits) and the
     // geometry below. One instance per kind (v1).
     in-out property <bool> widgets-on: false;
     in-out property <[WidgetTile]> widgets-list: [];
-    // per-kind size (index = kind 0..7), -1 = that widget is off. Drives the picker.
-    in-out property <[int]> widget-kind-size: [-1, -1, -1, -1, -1, -1, -1, -1];
+    // per-kind size (index = kind 0..8), -1 = that widget is off. Drives the picker.
+    in-out property <[int]> widget-kind-size: [-1, -1, -1, -1, -1, -1, -1, -1, -1];
     // per-kind slot index in the saved order (-1 = off) + how many are on, for
     // dimming the ↑/↓ reorder arrows at the ends of the list.
-    in-out property <[int]> widget-kind-pos: [-1, -1, -1, -1, -1, -1, -1, -1];
+    in-out property <[int]> widget-kind-pos: [-1, -1, -1, -1, -1, -1, -1, -1, -1];
     in-out property <int> widget-on-count: 0;
     // true when even a small widget wouldn't fit — the picker disables further toggles.
     in-out property <bool> widgets-full: false;
@@ -667,6 +714,7 @@ export component AppWindow inherits Window {
     // Enter on the search box with no app match: hand the typed text to the browser.
     callback handoff(string);
     callback set-layout(int);
+    callback set-look(int);
     callback set-icons(int);
     callback set-motion(int);
     callback replay();
@@ -687,6 +735,8 @@ export component AppWindow inherits Window {
     callback np-prev();
     callback np-seek(float);
     callback np-set-hide-titles(bool);
+    callback cs-set-hide-names(bool);
+    callback cs-set-label(int, string);   // slot, label (empty clears it)
     callback ck-set-analog(bool);
     callback focus-set(float);
     callback focus-toggle();
@@ -978,7 +1028,11 @@ export component AppWindow inherits Window {
                     app: a;
                     size: 56px;
                     interactive: false;
-                    x: tile.width / 2 - 56px - 8px + mod(j, 2) * 72px;
+                    // 2-col grid centred on the tile; a lone icon in its row (a 1- or
+                    // 3-app group) centres instead of hugging the left (real-vs-mock item 5).
+                    x: (mod(j, 2) == 0 && j == g.apps.length - 1)
+                        ? (tile.width - 56px) / 2
+                        : tile.width / 2 - 56px - 8px + mod(j, 2) * 72px;
                     y: 20px + floor(j / 2) * 72px;
                 }
                 tile-ta := TouchArea {
@@ -1347,6 +1401,23 @@ export component AppWindow inherits Window {
                         spacing: 3px;
                         for t[i] in ["Library", "Shelves", "Monolith", "Ribbon"]: Seg { text: t; active: root.layout == i; clicked => { root.set-layout(i); } }
                     }
+                    // Theme: Dawn is the dynamic, clock-following default. "Dawn Fixed"
+                    // is the same palette frozen as a flat glass; Ember/Terminal/Midnight/
+                    // Forest are fixed looks (glass + text re-theme). Index matches
+                    // look::name_of. Each Seg shows a §6.5 swatch dot (the look's glass g2
+                    // with its rim); Dawn Fixed shares Dawn's palette, so its dot matches.
+                    Text { text: "Theme"; color: Theme.muted; font-size: 12px; }
+                    HorizontalLayout {
+                        spacing: 3px;
+                        for label[i] in ["Dawn", "Dawn Fixed", "Ember", "Terminal", "Midnight", "Forest"]: Seg {
+                            text: label;
+                            swatch: true;
+                            swatch-fill: root.look-swatch-fills[i];
+                            swatch-rim: root.look-swatch-rims[i];
+                            active: root.look-index == i;
+                            clicked => { root.set-look(i); }
+                        }
+                    }
                     Text { text: "Icons"; color: Theme.muted; font-size: 12px; }
                     HorizontalLayout {
                         spacing: 3px;
@@ -1391,7 +1462,7 @@ export component AppWindow inherits Window {
                     // region is full, off-toggles disable with a hint.
                     if root.widgets-on: VerticalLayout {
                         spacing: 4px;
-                        for name[k] in ["Most used", "Now playing", "Day arc", "Focus", "Countdown", "Month", "Clock", "System"]: HorizontalLayout {
+                        for name[k] in ["Most used", "Now playing", "Day arc", "Focus", "Countdown", "Month", "Clock", "System", "Claude usage"]: HorizontalLayout {
                             spacing: 3px;
                             Seg {
                                 text: name;
@@ -1428,6 +1499,36 @@ export component AppWindow inherits Window {
                         spacing: 3px;
                         Seg { text: "Digital"; active: !Theme.ck-analog; clicked => { root.ck-set-analog(false); } }
                         Seg { text: "Analog"; active: Theme.ck-analog; clicked => { root.ck-set-analog(true); } }
+                    }
+                    // Claude usage: hide your account labels, showing "Account N" instead
+                    // (default on — privacy on a shared screen). Shown when the widget is on.
+                    if root.widgets-on && root.widget-kind-size[8] >= 0: HorizontalLayout {
+                        spacing: 3px;
+                        Seg { text: "Hide my labels"; active: Theme.cs-hide-names; clicked => { root.cs-set-hide-names(true); } }
+                        Seg { text: "Show labels"; active: !Theme.cs-hide-names; clicked => { root.cs-set-hide-names(false); } }
+                    }
+                    // Per-account labels: type your own name for each detected slot
+                    // (stored locally; shown when "Show labels" is on). Slots come from
+                    // csage's cache; we show the slot number, never the email.
+                    if root.widgets-on && root.widget-kind-size[8] >= 0 && Theme.cs-found: VerticalLayout {
+                        spacing: 4px;
+                        for a in Theme.cs-accounts: HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: "Account " + a.slot; color: Theme.muted; font-size: 11px;
+                                width: 74px; vertical-alignment: center; }
+                            Rectangle {
+                                height: 28px; border-radius: 9px; background: #ffffff10;
+                                border-width: 1px; border-color: #ffffff1f;
+                                lblIn := TextInput {
+                                    x: 10px; width: parent.width - 20px; height: 100%; vertical-alignment: center;
+                                    color: Theme.text; font-size: 12px; single-line: true;
+                                    text: a.label;
+                                    accepted => { root.cs-set-label(a.slot, self.text); }
+                                }
+                                Text { x: 10px; height: 100%; vertical-alignment: center; visible: lblIn.text == "";
+                                    text: "Label (e.g. College)"; color: #ffffff8a; font-size: 12px; }
+                            }
+                        }
                     }
                     Rectangle { height: 4px; }
                     Pill { text: "Customize apps and groups"; clicked => { root.look-open = false; root.cz-open = true; } }
@@ -1483,7 +1584,7 @@ export component AppWindow inherits Window {
                                 Bullet { text: "With Now playing on: the song and artist your media apps report to Windows. Hide titles hides them on screen. Tara still reads them."; }
                                 Bullet { text: "With System on: your battery, your drives (letters and names), and their available and total space."; }
                                 Text { text: "What Tara saves"; color: Theme.text; font-size: 15px; font-weight: 600; }
-                                Bullet { text: "A settings file: your layout and look choices, your counts and last-opened times, your groups, hidden apps and favourites, the order you arrange your widgets in, and what you type into widgets, such as a countdown's name and date."; }
+                                Bullet { text: "A settings file: your layout and look choices, your counts and last-opened times, your groups, hidden apps and favourites, the order you arrange your widgets in, and what you type into widgets, such as a countdown's name and date, and any labels you give your Claude-usage accounts."; }
                                 Bullet { text: "A start-up entry for your account, if you turn on Start with Windows (in Tara, or when you install)."; }
                                 Bullet { text: "Song, battery, drive and wallpaper details stay in memory. They are not saved or sent."; }
                                 Text { text: "When Tara reaches out"; color: Theme.text; font-size: 15px; font-weight: 600; }
