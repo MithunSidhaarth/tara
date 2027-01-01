@@ -4,10 +4,16 @@
 use crate::storage;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::Path;
+
+/// Goes up when a saved file needs changing before this Tara can use it. See `upgrade`.
+const VERSION: u32 = 2;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Config {
+    /// The VERSION that wrote the file. 0 is any Tara before 0.2.
+    pub version: u32,
     /// 0 Glass, 1 Neon, 2 Bare
     pub icon_style: i32,
     /// 0 Fluid, 1 Calm, 2 Off
@@ -74,6 +80,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            version: 0,
             icon_style: 0,
             motion: 0,
             look: "ember".into(),
@@ -113,7 +120,39 @@ impl Default for Config {
 
 impl Config {
     pub fn load() -> Self {
-        storage::read(&storage::file("config.json"))
+        Self::load_from(&storage::file("config.json"))
+    }
+
+    fn load_from(p: &Path) -> Self {
+        let mut cfg: Self = storage::read(p);
+        if cfg.version < VERSION {
+            if p.exists() {
+                // the file as the older Tara left it, in case someone goes back; the first one stays
+                if !p.with_extension("before-0.2.json").exists() {
+                    storage::back_up(p, "before-0.2.json");
+                }
+                cfg.upgrade();
+            }
+            cfg.version = VERSION;
+        }
+        cfg
+    }
+
+    /// 0.1.0 and 0.1.1 were a different app that kept its settings in the same file.
+    /// Favorites, hidden apps, groups and counts mean the same in both and need nothing.
+    fn upgrade(&mut self) {
+        // Both always saved "layout"; the December builds never had it.
+        if !self.other.contains_key("layout") {
+            return;
+        }
+        // Only 0.1.1 had looks, and it saved "csage_hide_names" along with them. Everyone on
+        // 0.1.0 saw what is now Dawn.
+        let look = if self.other.contains_key("csage_hide_names") { self.look.clone() } else { "dawn".into() };
+        self.set_look(if look == "dawn-fixed" { "dawn" } else { &look });
+        // 1 was "Frost tint" there and is "Neon" here
+        if self.icon_style == 1 {
+            self.icon_style = 0;
+        }
     }
 
     /// Switches to a look and takes its accent, glass, corners and glow. All four are the
@@ -164,6 +203,72 @@ mod tests {
     fn look(json: &str) -> (&'static str, String) {
         let c: Config = serde_json::from_str(json).unwrap();
         (crate::look::by_name(&c.look).name, c.accent)
+    }
+
+    /// Loads a made-up file in its own folder, saves it, and loads it again.
+    fn upgraded(name: &str, json: &str) -> Config {
+        let dir = std::env::temp_dir().join(format!("tara-upgrade-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("config.json");
+        std::fs::write(&p, json).unwrap();
+        let first = Config::load_from(&p);
+        storage::write(&p, &first);
+        assert_eq!(std::fs::read_to_string(p.with_extension("before-0.2.json")).unwrap(), json);
+        // the second start changes nothing more
+        let second = Config::load_from(&p);
+        assert_eq!(serde_json::to_value(&first).unwrap(), serde_json::to_value(&second).unwrap());
+        assert_eq!(std::fs::read_to_string(p.with_extension("before-0.2.json")).unwrap(), json);
+        // what the user made is still there, whatever version wrote it
+        assert_eq!(second.favorites, ["Notes", "Paint"]);
+        assert_eq!(second.hidden, ["Setup"]);
+        assert_eq!(second.custom_groups, ["Semester 6"]);
+        assert_eq!(second.overrides["Notes"], "Semester 6");
+        assert_eq!(second.usage["Notes"], (3, 1_790_000_000));
+        second
+    }
+
+    const MINE: &str = r#""favorites":["Notes","Paint"],"hidden":["Setup"],"custom_groups":["Semester 6"],
+        "overrides":{"Notes":"Semester 6"},"usage":{"Notes":[3,1790000000]},"renames":{},"group_order":[]"#;
+    const V010: &str = r#""layout":2,"icon_style":1,"motion":1,"welcome":true,"mode":"desktop","focus":true,"background":"sky",
+        "widgets":true,"widgets_list":[{"kind":"countdown","size":1}],"widget_size":1,"widget_kind":0,"np_hide_titles":false,
+        "countdown_name":"Fest","countdown_date":"2027-03-01","clock_zone":false,"clock_name":"","clock_offset":0,
+        "clock_analog":false,"browser":null,"startup":false"#;
+
+    #[test]
+    fn a_0_1_0_file_keeps_its_contents_and_turns_dawn() {
+        let c = upgraded("010", &format!("{{{MINE},{V010}}}"));
+        assert_eq!((c.look.as_str(), c.accent.as_str(), c.icon_style, c.motion), ("dawn", "", 0, 1));
+        assert_eq!(c.glass, crate::look::by_name("dawn").glass);
+        assert_eq!(c.other["countdown_name"], "Fest");
+        assert!(c.widgets_off.contains(&"screen".to_string()));
+    }
+
+    #[test]
+    fn a_0_1_1_file_keeps_its_look() {
+        for (saved, now) in [("forest", "forest"), ("ember", "ember"), ("dawn-fixed", "dawn"), ("dawn", "dawn")] {
+            let c = upgraded(saved, &format!(r#"{{{MINE},{V010},"look":"{saved}","csage_labels":{{}},"csage_hide_names":true,"altspace_hint_count":3}}"#));
+            assert_eq!((c.look.as_str(), c.accent.as_str()), (now, ""));
+            assert_eq!(c.corners, crate::look::by_name(now).corners);
+        }
+    }
+
+    #[test]
+    fn a_december_file_stays_as_it_was() {
+        let c = upgraded("december", &format!(r##"{{{MINE},"icon_style":1,"accent":"#22d3ee","glass":0.5,"corners":8.0,"note":"buy tape",
+            "widgets_off":["note"],"widget_pos":{{"clock":[0.1,0.2]}},"csage":false}}"##));
+        assert_eq!((c.look.as_str(), c.accent.as_str(), c.icon_style), ("ember", "#22d3ee", 1));
+        assert_eq!((c.glass, c.corners, c.note.as_str()), (0.5, 8.0, "buy tape"));
+        assert_eq!(c.widget_pos["clock"], (0.1, 0.2));
+        assert_eq!(c.widgets_off, ["note"]);
+    }
+
+    #[test]
+    fn a_new_install_gets_ember_and_no_backup() {
+        let dir = std::env::temp_dir().join(format!("tara-upgrade-{}-new", std::process::id()));
+        let c = Config::load_from(&dir.join("config.json"));
+        assert_eq!((c.version, c.look.as_str()), (VERSION, "ember"));
+        assert!(!dir.exists());
     }
 
     #[test]

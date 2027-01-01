@@ -41,7 +41,7 @@ struct State {
     apps: Vec<App>,
     cfg: Config,
     scanned: bool,
-    /// "foryou", "all", "fav", "g:<group>", "customize" or "settings"
+    /// "foryou", "all", "fav", "g:<group>", "customize", "settings" or "about"
     tab: String,
     area: (i32, i32, u32, u32),
     opened_at: Instant,
@@ -50,22 +50,7 @@ struct State {
     /// kept alive so rows can be updated in place while the list is on screen
     groups: Rc<VecModel<GroupRow>>,
     screen: screentime::Log,
-    csage: CsageState,
-}
-
-/// What the csage widget knows.
-#[derive(Default)]
-struct CsageState {
-    /// the last good answer from csage
-    data: Option<csage::Snapshot>,
-    /// why the last read failed, if it did
-    failed: Option<csage::Failure>,
-    /// set to read again at once
-    stale: bool,
-    /// the account being switched to right now
-    switching: Option<i32>,
-    /// a switch that didn't work, and when to stop saying so
-    complaint: Option<(String, Instant)>,
+    csage: csage::Snapshot,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -213,10 +198,11 @@ fn main() -> Result<(), slint::PlatformError> {
         cal_offset: 0,
         groups,
         screen: screentime::Log::load(),
-        csage: CsageState::default(),
+        csage: Default::default(),
     }));
     track_screen_time(&w, &state);
     track_csage(&w, &state);
+    w.overlay.set_version(env!("CARGO_PKG_VERSION").into());
     w.overlay.set_startup(platform::starts_with_windows());
 
     // App list, icons and Windows' own usage history, off the UI thread.
@@ -448,190 +434,61 @@ fn show_screen_time(w: &Wins, state: &Shared) {
 
 // ---------------- csage: Claude Code accounts and usage ----------------
 
-enum CsageAsk {
-    Read,
-    Switch(i32),
-}
-
-enum CsageSaid {
-    Read(Result<csage::Snapshot, csage::Failure>),
-    Switched(Result<(), csage::Failure>),
-}
-
-/// Runs csage on its own thread while the widget is switched on, and puts what it says
-/// on the widget. With the widget off, csage is never run.
+/// Looks at csage's saved readings twice a minute while the widget is on. It only reads
+/// csage's cache file: Tara never runs csage and never switches accounts.
 fn track_csage(w: &Ui, state: &Shared) {
-    use std::sync::mpsc;
-    let (ask, asked) = mpsc::channel::<CsageAsk>();
-    let (say, said) = mpsc::channel::<CsageSaid>();
-    std::thread::spawn(move || {
-        for what in asked {
-            let answer = match what {
-                CsageAsk::Read => CsageSaid::Read(csage::read()),
-                CsageAsk::Switch(n) => CsageSaid::Switched(csage::switch_to(n)),
-            };
-            if say.send(answer).is_err() {
-                return;
-            }
-        }
-    });
-
-    let switcher = ask.clone();
+    read_csage(w, state);
     let (weak, st) = (Rc::downgrade(w), state.clone());
-    w.of("csage").on_csage_switch(move |number| {
-        let Some(w) = weak.upgrade() else { return };
-        if st.borrow().csage.switching.is_some() || switcher.send(CsageAsk::Switch(number)).is_err() {
-            return;
-        }
-        {
-            let mut s = st.borrow_mut();
-            s.csage.switching = Some(number);
-            s.csage.complaint = None;
-        }
-        show_csage(&w, &st);
-    });
-
-    show_csage(w, state);
-    let (weak, st) = (Rc::downgrade(w), state.clone());
-    let mut reading = false;
-    let mut due = Instant::now();
     let t = slint::Timer::default();
-    t.start(slint::TimerMode::Repeated, Duration::from_millis(500), move || {
-        let Some(w) = weak.upgrade() else { return };
-        while let Ok(answer) = said.try_recv() {
-            let mut s = st.borrow_mut();
-            match answer {
-                CsageSaid::Read(Ok(data)) => {
-                    reading = false;
-                    s.csage.data = Some(data);
-                    s.csage.failed = None;
-                }
-                CsageSaid::Read(Err(why)) => {
-                    reading = false;
-                    s.csage.failed = Some(why);
-                }
-                CsageSaid::Switched(result) => {
-                    let to = s.csage.switching.take();
-                    match result {
-                        Ok(()) => {
-                            if let (Some(data), Some(to)) = (s.csage.data.as_mut(), to) {
-                                for a in &mut data.accounts {
-                                    a.active = a.number == to;
-                                }
-                            }
-                        }
-                        Err(csage::Failure::NotInstalled) => s.csage.failed = Some(csage::Failure::NotInstalled),
-                        Err(csage::Failure::Other(why)) => {
-                            s.csage.complaint = Some((why, Instant::now() + Duration::from_secs(8)));
-                        }
-                    }
-                    s.csage.stale = true;
-                }
-            }
+    t.start(slint::TimerMode::Repeated, Duration::from_secs(30), move || {
+        if let Some(w) = weak.upgrade() {
+            read_csage(&w, &st);
         }
-        if !st.borrow().cfg.csage {
-            return;
-        }
-        let stale = st.borrow().csage.stale;
-        if !reading && (stale || Instant::now() >= due) && ask.send(CsageAsk::Read).is_ok() {
-            reading = true;
-            st.borrow_mut().csage.stale = false;
-            due = Instant::now() + Duration::from_secs(60);
-        }
-        show_csage(&w, &st);
     });
     std::mem::forget(t);
+}
+
+fn read_csage(w: &Wins, state: &Shared) {
+    if state.borrow().cfg.csage {
+        let data = csage::read();
+        state.borrow_mut().csage = data;
+        show_csage(w, state);
+    }
 }
 
 /// Most accounts the widget lists before it says how many more there are.
 const CSAGE_ROWS: usize = 5;
 
-/// Puts csage's numbers on the widget. Only touches what changed.
+/// Puts the limits on the widget. Only touches what changed.
 fn show_csage(w: &Wins, state: &Shared) {
     let now = config::now_secs() as i64;
-    let (kind, message, today, note, days, accounts, more) = {
-        let mut s = state.borrow_mut();
-        if s.csage.complaint.as_ref().is_some_and(|c| Instant::now() >= c.1) {
-            s.csage.complaint = None;
-        }
-        let c = &s.csage;
-        match (&c.data, &c.failed) {
-            (_, Some(csage::Failure::NotInstalled)) => (2, String::new(), String::new(), String::new(), vec![], vec![], 0),
-            (None, Some(csage::Failure::Other(why))) => (4, why.clone(), String::new(), String::new(), vec![], vec![], 0),
-            (None, None) => (0, String::new(), String::new(), String::new(), vec![], vec![], 0),
-            (Some(d), _) if d.accounts.is_empty() => (3, String::new(), String::new(), String::new(), vec![], vec![], 0),
-            (Some(d), _) => {
-                let most = d.days.iter().map(|d| d.1).max().unwrap_or(0).max(1);
-                let last = d.days.len().saturating_sub(1);
-                let days: Vec<ScreenDay> = d
-                    .days
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (label, n))| ScreenDay {
-                        label: label.into(),
-                        frac: ((*n as f64 / most as f64) * 50.0).ceil() as f32 / 50.0,
-                        today: i == last,
-                    })
-                    .collect();
-                let row = |l: &Option<csage::Limit>| match l {
-                    Some(l) => {
-                        let (frac, text, left) = csage::describe(l, now);
-                        CsageLimit { known: true, frac, text: text.into(), left: left.into() }
-                    }
-                    None => CsageLimit::default(),
-                };
-                // the account in use is always one of the ones listed
-                let mut listed: Vec<&csage::Account> = d.accounts.iter().collect();
-                if listed.len() > CSAGE_ROWS {
-                    listed.sort_by_key(|a| !a.active);
-                    listed.truncate(CSAGE_ROWS);
-                    listed.sort_by_key(|a| a.number);
-                }
-                let accounts: Vec<CsageAccount> = listed
-                    .into_iter()
-                    .map(|a| CsageAccount {
-                        number: a.number,
-                        name: a.name.as_str().into(),
-                        plan: a.plan.to_lowercase().into(),
-                        active: a.active,
-                        five: row(&a.five_hour),
-                        week: row(&a.week),
-                        problem: a.problem.as_str().into(),
-                    })
-                    .collect();
-                let note = match (&c.complaint, &c.failed) {
-                    (Some((why, _)), _) => why.clone(),
-                    (None, Some(csage::Failure::Other(why))) => why.clone(),
-                    _ => format!("tokens today  ·  {} all time", csage::compact(d.all_time)),
-                };
-                let more = d.accounts.len().saturating_sub(CSAGE_ROWS) as i32;
-                (1, String::new(), csage::compact(d.today), note, days, accounts, more)
+    let (accounts, more) = {
+        let s = state.borrow();
+        let row = |l: &Option<csage::Limit>| match l {
+            Some(l) => {
+                let (frac, text, left) = csage::describe(l, now);
+                CsageLimit { known: true, frac, text: text.into(), left: left.into() }
             }
-        }
+            None => CsageLimit::default(),
+        };
+        let accounts: Vec<CsageAccount> = s
+            .csage
+            .accounts
+            .iter()
+            .take(CSAGE_ROWS)
+            .map(|a| CsageAccount {
+                name: format!("account {}", a.slot).into(),
+                five: row(&a.five_hour),
+                week: row(&a.week),
+                problem: a.problem.to_lowercase().into(),
+            })
+            .collect();
+        (accounts, s.csage.accounts.len().saturating_sub(CSAGE_ROWS) as i32)
     };
-    let switching = state.borrow().csage.switching.unwrap_or(-1);
     let ui = w.of("csage");
     let before = size_of(w, "csage");
-    if ui.get_csage_kind() != kind {
-        ui.set_csage_kind(kind);
-    }
-    if ui.get_csage_switching() != switching {
-        ui.set_csage_switching(switching);
-    }
     if ui.get_csage_more() != more {
         ui.set_csage_more(more);
-    }
-    if ui.get_csage_message() != message.as_str() {
-        ui.set_csage_message(message.into());
-    }
-    if ui.get_csage_today() != today.as_str() {
-        ui.set_csage_today(today.into());
-    }
-    if ui.get_csage_note() != note.as_str() {
-        ui.set_csage_note(note.into());
-    }
-    if !same(&ui.get_csage_days(), &days) {
-        ui.set_csage_days(model(days));
     }
     if !same(&ui.get_csage_accounts(), &accounts) {
         ui.set_csage_accounts(model(accounts));
@@ -1318,12 +1175,15 @@ fn refresh(w: &Wins, state: &Shared) {
     let view = match s.tab.as_str() {
         "customize" => 1,
         "settings" if query.is_empty() => 2,
+        "about" if query.is_empty() => 3,
         _ => 0,
     };
     let (title, sub, empty, list): (String, String, &str, Vec<usize>) = if view == 1 {
         ("CUSTOMIZE".into(), String::new(), "", Vec::new())
     } else if view == 2 {
         ("SETTINGS".into(), String::new(), "", Vec::new())
+    } else if view == 3 {
+        ("ABOUT TARA".into(), String::new(), "", Vec::new())
     } else if !query.is_empty() {
         let items: Vec<search::Searchable> = everything
             .iter()
@@ -1752,7 +1612,6 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
             let mut s = st.borrow_mut();
             if widget == "csage" {
                 s.cfg.csage = !s.cfg.csage;
-                s.csage.stale = true;
             } else if matches!(widget.as_str(), "now" | "arc") {
                 let on = &mut s.cfg.widgets_on;
                 match on.iter().position(|o| o == widget.as_str()) {
@@ -1765,6 +1624,7 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
                 s.cfg.widgets_off.push(widget.to_string());
             }
         }
+        read_csage(&w, st);
         save_and_refresh(&w, st);
         show_widgets(&w, st);
     });

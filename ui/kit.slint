@@ -28,7 +28,7 @@ export struct CalDay { text: string, today: bool, dim: bool }
 export struct ScreenDay { label: string, frac: float, today: bool }
 export struct ScreenApp { app: AppItem, time: string, frac: float }
 export struct CsageLimit { known: bool, frac: float, text: string, left: string }
-export struct CsageAccount { number: int, name: string, plan: string, active: bool, five: CsageLimit, week: CsageLimit, problem: string }
+export struct CsageAccount { name: string, five: CsageLimit, week: CsageLimit, problem: string }
 
 // One look in the picker, from src/look.rs.
 export struct LookInfo {
@@ -800,6 +800,13 @@ export component LookPicker inherits VerticalLayout {
         accessible-label: self.text;
         accessible-live-region: polite;
     }
+}
+
+export component Para inherits Text {
+    color: T.ink;
+    font-family: T.ui;
+    font-size: 13px;
+    wrap: word-wrap;
 }
 
 export component ToggleRow inherits Rectangle {
