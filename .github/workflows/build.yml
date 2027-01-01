@@ -50,17 +50,36 @@ jobs:
           $quiet = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
           $dir = "$env:LOCALAPPDATA\Programs\Tara"
           $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
-          $p = Start-Process target\installer\TaraSetup.exe -ArgumentList $quiet -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "setup exited with $($p.ExitCode)" }
-          foreach ($f in "$dir\tara.exe", "$menu\Tara.lnk", "$menu\Startup\Tara.lnk") {
-            if (-not (Test-Path $f)) { throw "missing after install: $f" }
-            Write-Host "ok: $f"
+          $link = "$menu\Startup\Tara.lnk"
+          $data = "$env:APPDATA\Tara"
+          function Get-RunEntry { (Get-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').GetValue('Tara') }
+          New-Item -ItemType Directory -Force $data | Out-Null
+          '{"favorites":["Sample"]}' | Out-File "$data\config.json" -Encoding ascii
+          '{"days":{}}' | Out-File "$data\screentime.json" -Encoding ascii
+
+          # startup off by default, on when ticked, and carried over from the old shortcut
+          foreach ($case in 'plain', 'ticked', 'old shortcut') {
+            $extra = @(); $want = $null
+            if ($case -ne 'plain') { $want = "`"$dir\tara.exe`"" }
+            if ($case -eq 'ticked') { $extra = @('/TASKS=startup') }
+            if ($case -eq 'old shortcut') { Set-Content $link 'stand-in for the December shortcut' }
+            $p = Start-Process target\installer\TaraSetup.exe -ArgumentList ($quiet + $extra) -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "$case`: setup exited with $($p.ExitCode)" }
+            foreach ($f in "$dir\tara.exe", "$menu\Tara.lnk", "$dir\licenses\THIRD-PARTY-LICENSES.txt", "$dir\licenses\LICENSE-Tara.txt", "$dir\licenses\LICENSE-Anton.txt") {
+              if (-not (Test-Path $f)) { throw "$case`: missing after install: $f" }
+            }
+            if (Test-Path $link) { throw "$case`: a Startup shortcut is there, Tara would start twice" }
+            if ((Get-RunEntry) -ne $want) { throw "$case`: startup entry is '$(Get-RunEntry)', expected '$want'" }
+            $p = Start-Process "$dir\unins000.exe" -ArgumentList $quiet -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "$case`: uninstall exited with $($p.ExitCode)" }
+            for ($i = 0; $i -lt 30 -and (Test-Path "$dir\tara.exe"); $i++) { Start-Sleep 1 }
+            if (Test-Path "$dir\tara.exe") { throw "$case`: uninstall left tara.exe behind" }
+            if (Get-RunEntry) { throw "$case`: uninstall left the startup entry behind" }
+            foreach ($f in 'config.json', 'screentime.json') {
+              if (-not (Test-Path "$data\$f")) { throw "$case`: a silent uninstall deleted $f" }
+            }
+            Write-Host "ok: $case"
           }
-          $p = Start-Process "$dir\unins000.exe" -ArgumentList $quiet -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "uninstall exited with $($p.ExitCode)" }
-          for ($i = 0; $i -lt 30 -and (Test-Path "$dir\tara.exe"); $i++) { Start-Sleep 1 }
-          if (Test-Path "$dir\tara.exe") { throw "uninstall left tara.exe behind" }
-          Write-Host "ok: uninstall is clean"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: TaraSetup

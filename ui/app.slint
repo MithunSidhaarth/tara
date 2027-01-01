@@ -1173,6 +1173,8 @@ export component AppWindow inherits Window {
     callback toggle-widget(string);
     callback reset-widgets();
     callback clear-screen-time();
+    in property <bool> startup;
+    callback toggle-startup();
     callback prefs-changed();
     callback cal-shift(int);
     callback note-edited(string);
@@ -2917,6 +2919,11 @@ export component AppWindow inherits Window {
                             }
 
                             Section { text: "// system"; }
+                            ToggleRow {
+                                text: "Start with Windows";
+                                on: root.startup;
+                                flip => { root.toggle-startup(); }
+                            }
                             Label { text: "motion"; }
                             Seg {
                                 options: ["Fluid", "Calm", "Off"];

@@ -1680,6 +1680,12 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
         save_and_refresh(&w, st);
         show_widgets(&w, st);
     });
+    w.overlay.set_startup(platform::starts_with_windows());
+    on!(on_toggle_startup, |w, _st| {
+        platform::set_starts_with_windows(!platform::starts_with_windows());
+        // what Windows says now, so the switch never claims something that didn't work
+        w.overlay.set_startup(platform::starts_with_windows());
+    });
     on!(on_clear_screen_time, |w, st| {
         st.borrow_mut().screen.clear();
         show_screen_time(&w, st);

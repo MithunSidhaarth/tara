@@ -75,6 +75,10 @@ pub fn system_scale() -> f32 {
 }
 pub fn adopt(_raw: isize, _pinned: bool) {}
 pub fn keep_on_desktop() {}
+pub fn starts_with_windows() -> bool {
+    false
+}
+pub fn set_starts_with_windows(_on: bool) {}
 pub fn start_drag(_raw: isize) -> bool {
     false
 }
