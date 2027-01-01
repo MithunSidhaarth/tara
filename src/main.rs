@@ -609,6 +609,10 @@ fn apply_look(ui: &AppWindow, name: &str) -> i32 {
     // Settings panel: always the palette's own values, in dynamic Dawn too, because the
     // functional accent (#ff3d12) is too dark on frost.
     g.set_acc(c(lk.accent));
+    g.set_label_font(lk.label_font.into());
+    g.set_label_weight(lk.label_weight());
+    g.set_tab_size(lk.tab_size());
+    g.set_prompt(lk.prompt.into());
     g.set_acct(c(lk.accent_small));
     g.set_on_acc(c(lk.on_accent));
     g.set_sel(ca(lk.sel().0, lk.sel().1));

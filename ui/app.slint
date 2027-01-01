@@ -664,7 +664,7 @@ export component AppWindow inherits Window {
     in property <string> status;
     in-out property <string> query;
     in-out property <int> layout: 0;
-    // Active look index, in look::PICKER order (0 = Dawn, dynamic). Rust sets
+    // Active look index, in look::PICKER order Rust sets
     // the Look global + saves on a change.
     in-out property <int> look-index: 0;
     // The stock Slint parts (scrollbars, the Made with Slint badge) follow Windows' light or

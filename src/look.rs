@@ -50,6 +50,10 @@ pub struct Look {
     pub ui_font: &'static str,
     pub display_font: &'static str,
     pub mono_font: &'static str,
+    /// Settings panel headings, labels and buttons. Sentences and look names stay Geist.
+    pub label_font: &'static str,
+    /// Settings header drawn as a terminal prompt; empty = the plain "Settings" title.
+    pub prompt: &'static str,
 }
 
 /// The display family name of the baked condensed Bricolage face Tara ships (see
@@ -67,7 +71,7 @@ pub const WARN_LIGHT: u32 = 0xb3261e;
 
 pub const DAWN: Look = Look {
     name: "Dawn",
-    blurb: "Soft morning glass. The default.",
+    blurb: "Soft morning glass that follows the clock.",
     sky: [(0x3d63b8, 0.0), (0x7da0d8, 0.55), (0xf1c7a6, 1.0)],
     light: false,
     g1: 0x3b3040,
@@ -94,6 +98,8 @@ pub const DAWN: Look = Look {
     ui_font: GEIST,
     display_font: BRICOLAGE,
     mono_font: GEIST_MONO,
+    label_font: GEIST,
+    prompt: "",
 };
 
 pub const EMBER: Look = Look {
@@ -104,14 +110,14 @@ pub const EMBER: Look = Look {
     g1: 0x47160f,
     g2: 0x2a0c09,
     g3: 0x1a0706,
-    rim: (0xff4a2e, 0.55),
+    rim: (0xff3524, 0.55),
     edge: (0xffaa96, 0.35),
-    bloom: (0xff3d12, 0.10),
+    bloom: (0xff3524, 0.12),
     text: 0xffece6,
     text_2: 0xe4aea3,
     dim: 0xc48a80,
     inactive: 0xa56b60,
-    accent: 0xff4a2e,
+    accent: 0xff3524,
     accent_small: 0xff6a4d,
     on_accent: 0x1a0706,
     track: (0x000000, 0.38),
@@ -125,6 +131,8 @@ pub const EMBER: Look = Look {
     ui_font: GEIST,
     display_font: BRICOLAGE,
     mono_font: GEIST_MONO,
+    label_font: GEIST_MONO,
+    prompt: "tara@os ~ %",
 };
 
 pub const TERMINAL: Look = Look {
@@ -157,6 +165,8 @@ pub const TERMINAL: Look = Look {
     ui_font: GEIST_MONO,
     display_font: GEIST_MONO,
     mono_font: GEIST_MONO,
+    label_font: GEIST_MONO,
+    prompt: "",
 };
 
 // Two more looks, per the polish spec (§6.1 "Ten looks", values from
@@ -191,6 +201,8 @@ pub const MIDNIGHT: Look = Look {
     ui_font: GEIST,
     display_font: BRICOLAGE,
     mono_font: GEIST_MONO,
+    label_font: GEIST,
+    prompt: "",
 };
 
 pub const FOREST: Look = Look {
@@ -222,6 +234,8 @@ pub const FOREST: Look = Look {
     ui_font: GEIST,
     display_font: BRICOLAGE,
     mono_font: GEIST_MONO,
+    label_font: GEIST,
+    prompt: "",
 };
 
 // The last five of the Designer's ten. Values from looks-data.js, except the Month ticket
@@ -256,6 +270,8 @@ pub const HARBOR: Look = Look {
     ui_font: GEIST,
     display_font: BRICOLAGE,
     mono_font: GEIST_MONO,
+    label_font: GEIST,
+    prompt: "",
 };
 
 pub const SUNSET: Look = Look {
@@ -287,6 +303,8 @@ pub const SUNSET: Look = Look {
     ui_font: GEIST,
     display_font: BRICOLAGE,
     mono_font: GEIST_MONO,
+    label_font: GEIST,
+    prompt: "",
 };
 
 pub const GRAPHITE: Look = Look {
@@ -318,6 +336,8 @@ pub const GRAPHITE: Look = Look {
     ui_font: GEIST,
     display_font: BRICOLAGE,
     mono_font: GEIST_MONO,
+    label_font: GEIST,
+    prompt: "",
 };
 
 pub const PAPER: Look = Look {
@@ -349,6 +369,8 @@ pub const PAPER: Look = Look {
     ui_font: GEIST,
     display_font: BRICOLAGE,
     mono_font: GEIST_MONO,
+    label_font: GEIST,
+    prompt: "",
 };
 
 pub const CONTRAST: Look = Look {
@@ -380,17 +402,19 @@ pub const CONTRAST: Look = Look {
     ui_font: GEIST,
     display_font: BRICOLAGE,
     mono_font: GEIST_MONO,
+    label_font: GEIST,
+    prompt: "",
 };
 
 /// Every look that can be saved, in picker order: (name saved in config.json, palette,
 /// fixed?). The first ten are the picker's cells. "dawn-fixed" (Dawn as flat glass instead
 /// of the clock-following sky) is not a cell: the picker shows it as Dawn with
-/// "Same colours all day" on (ui/look-picker.slint relies on it being index 10).
+/// "Same colours all day" on (ui/look-picker.slint relies on Dawn being 1 and this being 10).
 /// Only Dawn is not fixed: it follows the clock. Saved names must never change, or a user's
 /// choice would fall back to Dawn.
 pub const PICKER: [(&str, &Look, bool); 11] = [
-    ("dawn", &DAWN, false),
     ("ember", &EMBER, true),
+    ("dawn", &DAWN, false),
     ("terminal", &TERMINAL, true),
     ("midnight", &MIDNIGHT, true),
     ("paper", &PAPER, true),
@@ -412,6 +436,14 @@ pub fn title(name: &str) -> (&'static str, &'static str) {
 }
 
 impl Look {
+    /// Weight of an unselected label: Geist Mono has no 500.
+    pub fn label_weight(&self) -> i32 {
+        if self.label_font == GEIST_MONO { 400 } else { 500 }
+    }
+    /// Settings tab text size: four mono labels only fit at 13.
+    pub fn tab_size(&self) -> f32 {
+        if self.label_font == GEIST_MONO { 13.0 } else { 14.0 }
+    }
     /// Settings panel fills (v6 spec section 9), drawn over the glass: selected cell or
     /// segment, hover, and hairline.
     pub fn sel(&self) -> (u32, f64) {
@@ -430,15 +462,18 @@ impl Look {
     }
 }
 
+/// Dawn's place in PICKER, used for anything unknown.
+const FALLBACK: usize = 1;
+
 /// Saved name -> (picker index, the look, fixed?). An unknown name is dynamic Dawn.
 pub fn by_name(name: &str) -> (i32, &'static Look, bool) {
-    let i = PICKER.iter().position(|p| p.0 == name).unwrap_or(0);
+    let i = PICKER.iter().position(|p| p.0 == name).unwrap_or(FALLBACK);
     (i as i32, PICKER[i].1, PICKER[i].2)
 }
 
 /// Picker index -> the name to save. Out of range is dynamic Dawn.
 pub fn name_of(index: i32) -> &'static str {
-    usize::try_from(index).ok().and_then(|i| PICKER.get(i)).map_or("dawn", |p| p.0)
+    usize::try_from(index).ok().and_then(|i| PICKER.get(i)).map_or(PICKER[FALLBACK].0, |p| p.0)
 }
 
 #[cfg(test)]
@@ -573,10 +608,11 @@ mod tests {
         let cells: Vec<_> = PICKER[..10].iter().map(|p| title(p.0).0).collect();
         assert_eq!(
             cells,
-            ["Dawn", "Ember", "Terminal", "Midnight", "Paper",
+            ["Ember", "Dawn", "Terminal", "Midnight", "Paper",
              "Forest", "Harbor", "Sunset", "Graphite", "High contrast"]
         );
-        assert_eq!((name_of(10), title("dawn-fixed").0), ("dawn-fixed", "Dawn Fixed"));
+        assert_eq!((name_of(1), name_of(10)), ("dawn", "dawn-fixed")); // used in look-picker.slint
+        assert_eq!(title("dawn-fixed").0, "Dawn Fixed");
         // Dawn is the only look that follows the clock; Paper is the only light one.
         assert_eq!(PICKER.iter().filter(|p| !p.2).count(), 1);
         assert!(PICKER.iter().all(|p| p.1.light == (p.0 == "paper")));
@@ -586,7 +622,7 @@ mod tests {
     fn unknown_names_and_indexes_are_dynamic_dawn() {
         for bad in ["nope", "", "Paper"] {
             let (i, lk, fixed) = by_name(bad);
-            assert_eq!((i, lk.name, fixed), (0, "Dawn", false));
+            assert_eq!((i, lk.name, fixed), (1, "Dawn", false));
         }
         assert_eq!(name_of(-1), "dawn");
         assert_eq!(name_of(99), "dawn");

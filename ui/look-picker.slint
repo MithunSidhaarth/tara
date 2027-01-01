@@ -42,10 +42,10 @@ component LookCell inherits Rectangle {
             }
         }
         Text {
-            min-height: 25px;   // room for two lines, so both rows are the same height
+            min-height: 32px;   // room for two lines, so both rows are the same height
             text: root.info.name;
             color: Look.text;
-            font-size: 11px;
+            font-size: 12px;
             font-weight: 500;
             horizontal-alignment: center;
             wrap: word-wrap;
@@ -75,20 +75,22 @@ component LookCell inherits Rectangle {
 }
 
 export component LookPicker inherits VerticalLayout {
-    // Every saved look in look::PICKER order: ten cells, then Dawn Fixed (index 10), which
-    // is the Dawn cell with "Same colours all day" on.
+    // Every saved look in look::PICKER order: ten cells, then Dawn Fixed, which is
+    // the Dawn cell with "Same colours all day" on.
     in property <[LookInfo]> looks;
     in property <int> current;
     callback pick(int);
 
-    property <int> cell: root.current == 10 ? 0 : root.current;
+    property <int> dawn: 1;          // places in look::PICKER, checked by a test in look.rs
+    property <int> dawn-fixed: 10;
+    property <int> cell: root.current == root.dawn-fixed ? root.dawn : root.current;
     property <bool> by-keyboard;
 
-    Text { text: "Look"; color: Look.text; font-size: 14px; font-weight: 600; }
+    Text { text: "Look"; color: Look.text; font-family: Look.label-font; font-size: 15px; font-weight: 600; }
     Text {
         text: "Colours and glass for the whole of Tara.";
         color: Look.text-2;
-        font-size: 12px;
+        font-size: 13px;
         wrap: word-wrap;
     }
     Rectangle { height: 8px; }
@@ -126,13 +128,13 @@ export component LookPicker inherits VerticalLayout {
     Text {
         text: "Now using: " + root.looks[root.current].name + ". " + root.looks[root.current].blurb;
         color: Look.text-2;
-        font-size: 12px;
+        font-size: 13px;
         wrap: word-wrap;
         accessible-role: text;
         accessible-label: self.text;
         accessible-live-region: polite;
     }
-    if root.cell == 0: VerticalLayout {
+    if root.cell == root.dawn: VerticalLayout {
         padding-top: 10px;
         HorizontalLayout {
             spacing: 12px;
@@ -140,15 +142,15 @@ export component LookPicker inherits VerticalLayout {
             VerticalLayout {
                 alignment: center;
                 horizontal-stretch: 1;
-                Text { text: "Same colours all day"; color: Look.text; font-size: 13px; font-weight: 500; }
-                Text { text: "Off: Dawn follows the clock."; color: Look.text-2; font-size: 12px; wrap: word-wrap; }
+                Text { text: "Same colours all day"; color: Look.text; font-family: Look.label-font; font-size: 14px; font-weight: Look.label-weight; }
+                Text { text: "Off: Dawn follows the clock."; color: Look.text-2; font-size: 13px; wrap: word-wrap; }
             }
             VerticalLayout {
                 alignment: center;
                 TaraSwitch {
                     label: "Same colours all day";
-                    on: root.current == 10;
-                    toggled => { root.pick(self.on ? 0 : 10); }
+                    on: root.current == root.dawn-fixed;
+                    toggled => { root.pick(self.on ? root.dawn : root.dawn-fixed); }
                 }
             }
         }

@@ -312,9 +312,9 @@ mod tests {
     fn old_and_odd_look_settings_load() {
         // Before looks existed, from v0.1.1, and from some later version we don't know.
         for (json, index) in [
-            (r#"{"layout":1}"#, 0),
-            (r#"{"look":"ember"}"#, 1),
-            (r#"{"look":"from-the-future"}"#, 0),
+            (r#"{"layout":1}"#, 1),
+            (r#"{"look":"ember"}"#, 0),
+            (r#"{"look":"from-the-future"}"#, 1),
         ] {
             let cfg: Config = serde_json::from_str(json).unwrap();
             assert_eq!(crate::look::by_name(&cfg.look).0, index, "{json}");

@@ -7,20 +7,21 @@ export component TaraSwitch inherits Rectangle {
     in property <bool> on;
     callback toggled();
 
-    width: 76px;
+    width: 78px;
     height: 36px;   // hit area; the pill is 44 x 26
 
     Text {
-        x: 0; width: 24px; height: parent.height;
+        x: 0; width: 26px; height: parent.height;
         text: root.on ? "On" : "Off";   // words too, so state is never colour alone
         color: root.on ? Look.text : Look.text-2;
-        font-size: 12px;
+        font-family: Look.label-font;
+        font-size: 13px;
         font-weight: 600;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
     Rectangle {
-        x: 32px; y: 5px; width: 44px; height: 26px;
+        x: 34px; y: 5px; width: 44px; height: 26px;
         border-radius: 13px;
         background: root.on ? Look.acc : transparent;
         border-width: root.on ? 0px : 1.5px;
@@ -42,7 +43,7 @@ export component TaraSwitch inherits Rectangle {
     }
     Rectangle {
         visible: fs.has-focus && fs.by-keyboard;
-        x: 28px; y: 1px; width: 52px; height: 34px;
+        x: 30px; y: 1px; width: 52px; height: 34px;
         border-radius: 17px;
         border-width: 2px;
         border-color: Look.text;
