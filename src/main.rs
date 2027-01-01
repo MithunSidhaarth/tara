@@ -878,61 +878,30 @@ fn place_widgets(w: &Wins, state: &Shared) {
         return;
     }
     let cfg = state.borrow().cfg.clone();
-    for id in WIDGETS {
-        let ui = w.of(id);
-        ui.set_card_size(cfg.card_sizes.get(id).copied().unwrap_or(1).clamp(0, 2));
-        ui.set_zoom(cfg.widget_zoom.get(id).copied().unwrap_or(1.0).clamp(layout::ZOOM.0, layout::ZOOM.1));
+    let mut items: Vec<layout::Item> = WIDGETS
+        .iter()
+        .filter(|id| visible(&cfg, id))
+        .map(|id| layout::Item {
+            id,
+            sizes: sizes_of(w, id),
+            size: cfg.card_sizes.get(*id).copied().unwrap_or(1).clamp(0, 2) as usize,
+            zoom: cfg.widget_zoom.get(*id).copied().unwrap_or(1.0).clamp(layout::ZOOM.0, layout::ZOOM.1),
+            own_size: cfg.widget_zoom.contains_key(*id),
+            spot: cfg.widget_pos.get(*id).map(|(fx, fy)| (fx * sw, fy * sh)),
+        })
+        .collect();
+    for (r, item) in layout::arrange(&mut items, sw, sh).into_iter().zip(&items) {
+        let ui = w.of(item.id);
+        ui.set_card_size(item.size as i32);
+        ui.set_zoom(item.zoom);
+        move_to(w, state, item.id, r);
     }
-    let m = 28.0;
-    let mut taken: Vec<Rect> = Vec::new();
-    // widgets the user placed themselves go first, so defaults move out of their way
-    let mut order: Vec<&'static str> = WIDGETS.iter().copied().filter(|id| visible(&cfg, id)).collect();
-    order.sort_by_key(|id| !cfg.widget_pos.contains_key(*id));
-    for id in order {
-        let mut r = rect_of(w, id);
-        match cfg.widget_pos.get(id) {
-            Some((fx, fy)) => {
-                r.x = fx * sw;
-                r.y = fy * sh;
-            }
-            None => {
-                let clock = rect_of(w, "clock");
-                let favs = rect_of(w, "favs");
-                (r.x, r.y) = match id {
-                    "find" => ((sw - r.w) / 2.0, sh - m - r.h),
-                    "clock" => (m, m),
-                    "favs" => (sw - m - r.w, m),
-                    "cal" => (m, m + clock.h + 16.0),
-                    "screen" => {
-                        let cal = rect_of(w, "cal");
-                        let below = if visible(&cfg, "cal") { cal.y + cal.h + 16.0 } else { m + clock.h + 16.0 };
-                        if below + r.h <= sh - 8.0 {
-                            (m, below)
-                        } else {
-                            (m + clock.w + 16.0, m)
-                        }
-                    }
-                    "note" => (m + clock.w + 16.0, m),
-                    "now" | "arc" => (m + clock.w + 16.0, m + clock.h + 16.0),
-                    "csage" => {
-                        let favs_left = if visible(&cfg, "favs") { sw - m - favs.w - 16.0 } else { sw - m };
-                        (favs_left - r.w, m)
-                    }
-                    _ => {
-                        let right = if visible(&cfg, "favs") { m + favs.h + 16.0 } else { m };
-                        if right + r.h <= sh - 8.0 {
-                            (sw - m - r.w, right)
-                        } else {
-                            (m, m + clock.h + 16.0)
-                        }
-                    }
-                };
-            }
-        }
-        let r = layout::nearest_free(r, &taken, sw, sh);
-        move_to(w, state, id, r);
-        taken.push(r);
-    }
+}
+
+/// A widget's S, M and L at zoom 1.
+fn sizes_of(w: &Wins, id: &str) -> [(f32, f32); 3] {
+    let ui = w.of(id);
+    [0, 1, 2].map(|i| (ui.invoke_base_w(i), ui.invoke_base_h(i)))
 }
 
 fn drag_begin(w: &Wins, id: &str) {
@@ -969,6 +938,9 @@ fn drag_end(w: &Wins, state: &Shared, id: &'static str) {
     move_to(w, state, id, r);
     let mut s = state.borrow_mut();
     s.cfg.widget_pos.insert(id.to_string(), (r.x / sw, r.y / sh));
+    // Tara may have made it smaller to fit; it keeps that size now that it has its own spot
+    s.cfg.card_sizes.insert(id.to_string(), w.of(id).get_card_size());
+    s.cfg.widget_zoom.insert(id.to_string(), w.of(id).get_zoom());
     s.cfg.save();
 }
 
@@ -977,8 +949,7 @@ fn resize_to(w: &Wins, state: &Shared, id: &str, width: f32, height: f32) {
     let (sw, sh) = screen(w, state);
     let r = rect_of(w, id);
     let ui = w.of(id);
-    let sizes = [0, 1, 2].map(|i| (ui.invoke_base_w(i), ui.invoke_base_h(i)));
-    let (size, zoom) = layout::pick_size(sizes, (width, height), (sw - r.x, sh - r.y));
+    let (size, zoom) = layout::pick_size(sizes_of(w, id), (width, height), (sw - r.x, sh - r.y));
     ui.set_card_size(size as i32);
     ui.set_zoom(zoom);
     put_window(w, state, id);

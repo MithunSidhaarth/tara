@@ -37,10 +37,11 @@ component Arc inherits Rectangle {
         background: T.lit(56 / 255);
     }
     if up: Path {
-        x: 0;
-        y: 0;
-        width: 2 * root.r;
-        height: root.r;
+        // Slint shrinks a path by its stroke; this gives that back, so it lies on the dots
+        x: -1.5px;
+        y: -1.5px;
+        width: 2 * root.r + 3px;
+        height: root.r + 3px;
         viewbox-width: 2 * root.r / 1px;
         viewbox-height: root.r / 1px;
         stroke: T.accent;
