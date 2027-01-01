@@ -7,6 +7,7 @@ mod clock;
 mod config;
 mod contrast;
 mod csage;
+mod look;
 mod sysinfo;
 mod media;
 mod platform;

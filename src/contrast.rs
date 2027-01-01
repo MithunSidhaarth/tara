@@ -47,7 +47,7 @@ const INK: u32 = 0x14161b;
 /// The specular highlight peak over the pane (Designer: .10 dark, .16 light).
 const SPECULAR_DARK_ALPHA: f64 = 0.10;
 
-fn rgb(hex: u32) -> (f64, f64, f64) {
+pub(crate) fn rgb(hex: u32) -> (f64, f64, f64) {
     (
         ((hex >> 16) & 0xff) as f64,
         ((hex >> 8) & 0xff) as f64,
@@ -56,7 +56,7 @@ fn rgb(hex: u32) -> (f64, f64, f64) {
 }
 
 /// Straight-alpha composite of `fg` over `bg`.
-fn over(bg: (f64, f64, f64), fg: (f64, f64, f64), a: f64) -> (f64, f64, f64) {
+pub(crate) fn over(bg: (f64, f64, f64), fg: (f64, f64, f64), a: f64) -> (f64, f64, f64) {
     (
         bg.0 * (1.0 - a) + fg.0 * a,
         bg.1 * (1.0 - a) + fg.1 * a,
@@ -78,7 +78,7 @@ fn luminance(c: (f64, f64, f64)) -> f64 {
 }
 
 /// WCAG contrast ratio between two opaque colours.
-fn contrast(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
+pub(crate) fn contrast(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
     (hi + 0.05) / (lo + 0.05)
