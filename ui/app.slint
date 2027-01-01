@@ -881,15 +881,25 @@ export component AppWindow inherits Window {
 
         // ---------------- Library ----------------
         // grid lives in the space left of the reserved widget rail (region = 0 off)
-        property <length> lib-w: min(1080px, root.width - 200px - root.widget-region-w);
-        property <length> lib-x: ((root.width - root.widget-region-w) - lib-w) / 2;
-        property <length> tile-w: (lib-w - 72px) / 4;
-        property <int> lib-rows: ceil(root.lib-groups.length / 4);
+        // Auto-fit Library columns (polish-spec v3 §4.2): the column count adapts to
+        // the width left of the widget rail, clamped 2..4, and tiles never fall below
+        // tile-min. m = a 4% side margin (24..100px); rail = the reserved widget
+        // region (0 when widgets are off). Replaces the old fixed 4 columns, which
+        // collapsed tiles to ~17px at 1366x768 / 175%.
+        property <length> lib-m: clamp(root.width * 0.04, 24px, 100px);
+        property <length> lib-gap: 24px;
+        property <length> lib-tile-min: 160px;
+        property <length> lib-avail: min(1080px, root.width - 2 * lib-m - root.widget-region-w);
+        property <int> lib-cols: clamp(floor((lib-avail + lib-gap) / (lib-tile-min + lib-gap)), 2, 4);
+        property <length> lib-w: lib-avail;
+        property <length> lib-x: lib-m + (root.width - 2 * lib-m - root.widget-region-w - lib-avail) / 2;
+        property <length> tile-w: (lib-avail - lib-gap * (lib-cols - 1)) / lib-cols;
+        property <int> lib-rows: ceil(root.lib-groups.length / lib-cols);
         // rows spread to fit the screen, never closer than the tile plus its label
         property <length> row-step: max(214px, min(240px, (root.height - 150px - 212px - 24px) / max(1, lib-rows - 1)));
         for g[i] in root.lib-groups: Reveal {
-            x: parent.lib-x + mod(i, 4) * (parent.tile-w + 24px);
-            y: 150px + floor(i / 4) * parent.row-step;
+            x: parent.lib-x + mod(i, parent.lib-cols) * (parent.tile-w + parent.lib-gap);
+            y: 150px + floor(i / parent.lib-cols) * parent.row-step;
             width: parent.tile-w;
             height: 212px;
             shown: root.idle && root.layout == 0;
