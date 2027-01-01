@@ -1815,7 +1815,9 @@ export component AppWindow inherits Window {
                         // for the splash wordmark (Designer to confirm the display face).
                         font-family: "Geist";
                         font-size: 92px;
-                        font-weight: 300;
+                        // 400, not 300: no Geist-300 face is imported, so 300 fell back to
+                        // a renderer guess (polish-spec v3 §2.1 / F6).
+                        font-weight: 400;
                     }
                 }
             }
