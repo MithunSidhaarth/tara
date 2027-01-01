@@ -79,6 +79,9 @@ pub fn starts_with_windows() -> bool {
     false
 }
 pub fn set_starts_with_windows(_on: bool) {}
+pub fn message(text: &str) {
+    eprintln!("{text}");
+}
 pub fn start_drag(_raw: isize) -> bool {
     false
 }
