@@ -74,15 +74,13 @@ pub fn parse(text: &str) -> Result<Snapshot, String> {
 fn account(row: &Value) -> Option<Account> {
     let number = i32::try_from(row["number"].as_i64()?).ok()?;
     let text = |key: &str| row[key].as_str().unwrap_or("").to_string();
-    let email = text("email");
     let alias = text("alias");
+    // Label by the user's alias if they set one, otherwise by slot number. Tara never
+    // reads the account email address (privacy — W-1).
     let name = if !alias.is_empty() {
         alias
     } else {
-        match email.split('@').next() {
-            Some(n) if !n.is_empty() => n.to_string(),
-            _ => format!("account {number}"),
-        }
+        format!("account {number}")
     };
     // an older reading is still worth showing when there is no fresh one
     let usage = if row["usage"].is_object() { &row["usage"] } else { &row["lastGoodUsage"] };
@@ -262,7 +260,7 @@ mod tests {
     fn falls_back_to_the_last_good_reading() {
         let s = parse(SAMPLE).unwrap();
         let a = &s.accounts[1];
-        assert_eq!(a.name, "college");
+        assert_eq!(a.name, "account 2"); // the fixture has an email, but it is ignored now
         assert!(a.five_hour.is_none());
         assert_eq!(a.week, Some(Limit { pct: None, resets_at: None }));
         assert_eq!(a.problem, "");
