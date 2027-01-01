@@ -199,6 +199,8 @@ fn main() -> Result<(), slint::PlatformError> {
     }));
     track_screen_time(&w, &state);
     track_csage(&w, &state);
+    w.overlay.set_version(env!("CARGO_PKG_VERSION").into());
+    w.overlay.set_startup(platform::starts_with_windows());
 
     // App list, icons and Windows' own usage history, off the UI thread.
     {
@@ -1598,8 +1600,6 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
         save_and_refresh(&w, st);
         show_widgets(&w, st);
     });
-    w.overlay.set_version(env!("CARGO_PKG_VERSION").into());
-    w.overlay.set_startup(platform::starts_with_windows());
     on!(on_toggle_startup, |w, _st| {
         platform::set_starts_with_windows(!platform::starts_with_windows());
         // what Windows says now, so the switch never claims something that didn't work
