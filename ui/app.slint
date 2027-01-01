@@ -1129,11 +1129,20 @@ export component AppWindow inherits Window {
     // for the session (the saved `layout` is unchanged). Monolith/Ribbon pass through.
     property <int> eff-layout: (layout == 1 && root.width < 936px) ? 0 : layout;
 
+    // Classic (layout 4): a centred drawer panel the liquid reveals, alongside the other
+    // four layouts. Kept inside the full-screen overlay (the old window-to-drawer resize,
+    // 451c20b, is deliberately not ported — see docs/research/tara-classic-drawer-scope.md).
+    property <bool> classic: root.layout == 4;
+    property <length> cdw: min(1040px, root.width - 64px);
+    property <length> cdh: min(640px, root.height - 64px);
+    property <length> cdx: (root.width - root.cdw) / 2;
+    property <length> cdy: (root.height - root.cdh) / 2;
+
     // ---------- where the search bar sits for each layout ----------
-    property <length> sx: eff-layout == 0 ? (root.width - 580px) / 2 : eff-layout == 1 ? 36px : eff-layout == 2 ? 64px : 108px;
-    property <length> sy: eff-layout == 0 ? 52px : eff-layout == 1 ? 36px : eff-layout == 2 ? 64px : root.height - 36px - 214px + 20px;
-    property <length> sw: eff-layout == 0 ? 580px : eff-layout == 1 ? 400px : eff-layout == 2 ? 552px : 248px;
-    property <length> sh: eff-layout == 2 ? 64px : eff-layout == 1 ? 50px : eff-layout == 3 ? 44px : 52px;
+    property <length> sx: classic ? root.cdx + 24px : eff-layout == 0 ? (root.width - 580px) / 2 : eff-layout == 1 ? 36px : eff-layout == 2 ? 64px : 108px;
+    property <length> sy: classic ? root.cdy + 20px : eff-layout == 0 ? 52px : eff-layout == 1 ? 36px : eff-layout == 2 ? 64px : root.height - 36px - 214px + 20px;
+    property <length> sw: classic ? root.cdw - 48px : eff-layout == 0 ? 580px : eff-layout == 1 ? 400px : eff-layout == 2 ? 552px : 248px;
+    property <length> sh: classic ? 52px : eff-layout == 2 ? 64px : eff-layout == 1 ? 50px : eff-layout == 3 ? 44px : 52px;
     // Reserved region width (Rust-set = stack column + 48px gutter, 0 when no widgets
     // fit/shown). The app grid shrinks by this so a widget can never overlap the groups
     // (caveat 2); zero when off, so a clean install's layout is unchanged.
@@ -1226,6 +1235,15 @@ export component AppWindow inherits Window {
         property <length> mono-app-span: max(0, fs.mono-app-rows - 1) * 116px + 104px;
         property <length> mono-app-view: root.height - 280px;
         property <length> mono-app-scroll-max: max(0px, fs.mono-app-span - fs.mono-app-view);
+        // Classic drawer (layout 4): folder tiles in the centred panel, wheel/Page
+        // scrollable when they outgrow it (§4.3 rule; auto-fit risk in the scope doc).
+        property <length> classic-scroll: 0px;
+        property <int> classic-cols: clamp(floor((root.cdw - 48px + 24px) / (240px + 24px)), 2, 4);
+        property <length> classic-tile-w: (root.cdw - 48px - 24px * (fs.classic-cols - 1)) / fs.classic-cols;
+        property <int> classic-rows: ceil(root.lib-groups.length / fs.classic-cols);
+        property <length> classic-span: max(0, fs.classic-rows - 1) * 214px + 212px;
+        property <length> classic-view: root.cdh - 96px;
+        property <length> classic-scroll-max: max(0px, fs.classic-span - fs.classic-view);
         key-pressed(e) => {
             if (e.text == Key.Escape) {
                 root.dismiss();
@@ -1258,6 +1276,14 @@ export component AppWindow inherits Window {
             }
             if (root.eff-layout == 2 && e.text == Key.PageUp) {
                 fs.mono-app-scroll = clamp(fs.mono-app-scroll - fs.mono-app-view + 40px, 0px, fs.mono-app-scroll-max);
+                return accept;
+            }
+            if (root.classic && e.text == Key.PageDown) {
+                fs.classic-scroll = clamp(fs.classic-scroll + fs.classic-view - 40px, 0px, fs.classic-scroll-max);
+                return accept;
+            }
+            if (root.classic && e.text == Key.PageUp) {
+                fs.classic-scroll = clamp(fs.classic-scroll - fs.classic-view + 40px, 0px, fs.classic-scroll-max);
                 return accept;
             }
             reject
@@ -1637,6 +1663,53 @@ export component AppWindow inherits Window {
             }
         }
 
+        // ---------------- Classic ----------------
+        // A centred drawer panel (cdw x cdh) that sits alongside the four layouts. This
+        // slice: the panel glass + the Library folder-tile grid (reused) with its own
+        // scroll. The liquid-reveal clip (e4aa480's 1px-until-settled) is the next commit;
+        // Rim border, raised icons and the 3D clock follow after. Search bar (below) is
+        // positioned over the panel top by the classic sx/sy arms.
+        if root.classic: Frost {
+            x: root.cdx; y: root.cdy; width: root.cdw; height: root.cdh;
+            radius: 34px; lifted: true;
+            visible: root.ready;
+        }
+        classic-clip := Rectangle {
+            x: root.cdx; y: root.cdy + 88px; width: root.cdw; height: fs.classic-view;
+            clip: true;
+            visible: root.classic;
+            TouchArea {
+                scroll-event(e) => {
+                    fs.classic-scroll = clamp(fs.classic-scroll - e.delta-y, 0px, fs.classic-scroll-max);
+                    accept
+                }
+            }
+            for g[i] in root.lib-groups: Reveal {
+                x: 24px + mod(i, fs.classic-cols) * (fs.classic-tile-w + 24px);
+                y: 10px - fs.classic-scroll + floor(i / fs.classic-cols) * 214px;
+                width: fs.classic-tile-w;
+                height: 212px;
+                shown: root.idle && root.classic;
+                order: i;
+                ctile := Frost {
+                    x: 0; y: 0; width: parent.width; height: 168px; radius: 32px;
+                    hot: ctile-ta.has-hover;
+                    for a[j] in g.apps: AppIcon {
+                        app: a; size: 56px; interactive: false;
+                        x: (mod(j, 2) == 0 && j == g.apps.length - 1)
+                            ? (ctile.width - 56px) / 2
+                            : ctile.width / 2 - 56px - 8px + mod(j, 2) * 72px;
+                        y: 20px + floor(j / 2) * 72px;
+                    }
+                    ctile-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-folder(g.index, ctile.absolute-position.x, ctile.absolute-position.y, ctile.width, ctile.height); }
+                    }
+                }
+                Caption { y: 178px; width: parent.width; text: g.name; }
+            }
+        }
+
         // ---------------- Search bar (glides between layouts) ----------------
         Rectangle {
             x: root.sx; y: root.sy; width: root.sw; height: root.sh;
@@ -1845,7 +1918,7 @@ export component AppWindow inherits Window {
                     Text { text: "Layout"; color: Theme.muted; font-size: 12px; }
                     HorizontalLayout {
                         spacing: 3px;
-                        for t[i] in ["Library", "Shelves", "Monolith", "Ribbon"]: Seg { text: t; active: root.layout == i; clicked => { root.set-layout(i); } }
+                        for t[i] in ["Library", "Shelves", "Monolith", "Ribbon", "Classic"]: Seg { text: t; active: root.layout == i; clicked => { root.set-layout(i); } }
                     }
                     // Theme: Dawn is the dynamic, clock-following default. "Dawn Fixed"
                     // is the same palette frozen as a flat glass; Ember/Terminal/Midnight/
