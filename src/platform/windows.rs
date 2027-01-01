@@ -765,3 +765,27 @@ where
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Uses the real "Tara" startup entry, so it only runs on GitHub's throwaway machines.
+    #[test]
+    fn the_startup_switch_writes_and_removes_its_entry() {
+        if std::env::var_os("GITHUB_ACTIONS").is_none() {
+            return;
+        }
+        set_starts_with_windows(true);
+        assert!(starts_with_windows());
+        let mut buf = [0u16; 1024];
+        let mut bytes = std::mem::size_of_val(&buf) as u32;
+        let out = Some(buf.as_mut_ptr() as *mut c_void);
+        let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Tara"), RRF_RT_REG_SZ, None, out, Some(&mut bytes)) };
+        assert!(read == ERROR_SUCCESS);
+        let saved = String::from_utf16_lossy(&buf[..bytes as usize / 2 - 1]);
+        assert_eq!(saved, format!("\"{}\"", std::env::current_exe().unwrap().display()));
+        set_starts_with_windows(false);
+        assert!(!starts_with_windows());
+    }
+}

@@ -134,6 +134,10 @@ jobs:
           - \`TaraSetup.exe\` — per-user installer (no admin), when present.
           - \`tara.exe\` — the bare executable.
 
+          Coming from 0.1.x: favorites, hidden apps, groups and your look carry over, and the old
+          settings file is kept beside the new one as \`config.before-0.2.json\`. Two icon styles
+          are gone: Frost tint becomes Glass, and Mono becomes Bare.
+
           Built and tested on Windows 11; Windows 10 is intended but not verified.
           Early preview — not yet widely tested on real machines.
           NOTES
