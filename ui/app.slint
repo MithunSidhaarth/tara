@@ -329,40 +329,19 @@ component Seg inherits Rectangle {
     in property <string> text;
     in property <bool> active;
     in property <bool> enabled: true;
-    // Optional look swatch (Theme picker, polish-spec §6.5): a 12px dot in the look's glass
-    // g2 with its rim, shown before the label. Off for every other Seg row (the defaults
-    // keep those rows pixel-identical — the dot is 0px and adds no spacing).
-    in property <bool> swatch: false;
-    in property <color> swatch-fill: transparent;
-    in property <brush> swatch-rim: transparent;
     callback clicked();
     height: 32px;
     border-radius: 9px;
     opacity: root.enabled ? 1.0 : 0.4;
     background: active ? @linear-gradient(180deg, #ffffff55 0%, #ffffff22 100%) : ta.has-hover ? #ffffff14 : transparent;
     animate background { duration: 160ms; }
-    HorizontalLayout {
-        alignment: center;
-        spacing: root.swatch ? 6px : 0px;
-        VerticalLayout {
-            alignment: center;
-            Rectangle {
-                width: root.swatch ? 12px : 0px;
-                height: 12px;
-                border-radius: 6px;
-                background: root.swatch-fill;
-                border-width: root.swatch ? 1px : 0px;
-                border-color: root.swatch-rim;
-            }
-        }
-        Text {
-            text: root.text;
-            color: Theme.text;
-            font-size: 12px;
-            font-weight: root.active ? 600 : 500;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
+    Text {
+        text: root.text;
+        color: Theme.text;
+        font-size: 12px;
+        font-weight: root.active ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
     ta := TouchArea {
         mouse-cursor: root.enabled ? pointer : default;
@@ -1404,16 +1383,13 @@ export component AppWindow inherits Window {
                     // Theme: Dawn is the dynamic, clock-following default. "Dawn Fixed"
                     // is the same palette frozen as a flat glass; Ember/Terminal/Midnight/
                     // Forest are fixed looks (glass + text re-theme). Index matches
-                    // look::name_of. Each Seg shows a §6.5 swatch dot (the look's glass g2
-                    // with its rim); Dawn Fixed shares Dawn's palette, so its dot matches.
+                    // look::name_of. The swatch dots + two-row fit live in LookSeg (next
+                    // commit); this row is plain Segs until then.
                     Text { text: "Theme"; color: Theme.muted; font-size: 12px; }
                     HorizontalLayout {
                         spacing: 3px;
                         for label[i] in ["Dawn", "Dawn Fixed", "Ember", "Terminal", "Midnight", "Forest"]: Seg {
                             text: label;
-                            swatch: true;
-                            swatch-fill: root.look-swatch-fills[i];
-                            swatch-rim: root.look-swatch-rims[i];
                             active: root.look-index == i;
                             clicked => { root.set-look(i); }
                         }
