@@ -768,6 +768,36 @@ component Rim inherits Rectangle {
 }
 
 
+// ---- 3D clock digits (from a34489a's Neon clock) for the Classic drawer header ----
+// The same time drawn several times, stepped back and down and getting darker, then a
+// highlight edge, then the face. Only the face is exposed to screen readers.
+component ClockDigits inherits Text {
+    font-family: "Bricolage Grotesque 96pt ExtraBold";
+    font-weight: 800;
+    font-size: 50px;
+    accessible-role: none;
+}
+
+component DepthClock inherits Rectangle {
+    in property <string> time;
+    property <length> left: self.width - face.preferred-width - 5px;
+    property <length> top: (self.height - face.preferred-height) / 2 - 2px;
+    for k in [6, 5, 4, 3, 2, 1]: ClockDigits {
+        x: root.left + k * 0.6px;
+        y: root.top + k * 0.8px;
+        text: root.time;
+        color: Look.accent.mix(#120102, 0.62 - k * 0.065);
+    }
+    ClockDigits { x: root.left - 0.6px; y: root.top - 0.8px; text: root.time; color: Look.accent.mix(#ffffff, 0.35); }
+    face := ClockDigits {
+        x: root.left; y: root.top;
+        text: root.time;
+        color: @linear-gradient(180deg, Look.accent.brighter(0.38) 0%, Look.accent 60%);
+        accessible-role: text;
+        accessible-label: root.time;
+    }
+}
+
 // ---- Classic "mercury drop" opening (ported from commit e4aa480, 2026-12-17) ----
 // A drop of the accent liquid falls, splats, spreads to the drawer's size, then
 // drains off the bottom in a wave, leaving beads behind. Ported verbatim except
@@ -1209,7 +1239,7 @@ export component AppWindow inherits Window {
     // ---------- where the search bar sits for each layout ----------
     property <length> sx: classic ? root.cdx + 24px : eff-layout == 0 ? (root.width - 580px) / 2 : eff-layout == 1 ? 36px : eff-layout == 2 ? 64px : 108px;
     property <length> sy: classic ? root.cdy + 20px : eff-layout == 0 ? 52px : eff-layout == 1 ? 36px : eff-layout == 2 ? 64px : root.height - 36px - 214px + 20px;
-    property <length> sw: classic ? root.cdw - 48px : eff-layout == 0 ? 580px : eff-layout == 1 ? 400px : eff-layout == 2 ? 552px : 248px;
+    property <length> sw: classic ? root.cdw - 48px - 156px : eff-layout == 0 ? 580px : eff-layout == 1 ? 400px : eff-layout == 2 ? 552px : 248px;
     property <length> sh: classic ? 52px : eff-layout == 2 ? 64px : eff-layout == 1 ? 50px : eff-layout == 3 ? 44px : 52px;
     // Reserved region width (Rust-set = stack column + 48px gutter, 0 when no widgets
     // fit/shown). The app grid shrinks by this so a widget can never overlap the groups
@@ -1757,6 +1787,12 @@ export component AppWindow inherits Window {
                 visible: root.ready;
                 // Classic liquid-glass border (a34489a), re-themed via Look.accent.
                 Rim { x: 0; y: 0; width: parent.width; height: parent.height; r: 34px; }
+            }
+            // 3D clock at the right of the header; the search bar is 156px shorter for it.
+            if root.classic && root.ready: DepthClock {
+                x: root.cdx + root.cdw - 24px - 140px - parent.x; y: root.cdy + 20px - parent.y;
+                width: 140px; height: 52px;
+                time: (Theme.ck-here-hh < 10 ? "0" : "") + Theme.ck-here-hh + ":" + (Theme.ck-here-mm < 10 ? "0" : "") + Theme.ck-here-mm;
             }
             classic-clip := Rectangle {
             x: root.cdx - parent.x; y: root.cdy + 88px - parent.y; width: root.cdw; height: fs.classic-view;
