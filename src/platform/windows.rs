@@ -78,6 +78,10 @@ fn screen_size() -> (u32, u32) {
 
 /// False if another Tara is already running (say, one from startup).
 pub fn single_instance() -> bool {
+    // for screenshots: lets a test copy run beside the real one
+    if std::env::var_os("TARA_TEST").is_some() {
+        return true;
+    }
     unsafe {
         match CreateMutexW(None, false, w!("Local\\TaraDesktopWidgets")) {
             Ok(_) => GetLastError() != ERROR_ALREADY_EXISTS,

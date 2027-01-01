@@ -6,6 +6,7 @@ mod config;
 mod csage;
 mod icons;
 mod layout;
+mod look;
 mod platform;
 mod screentime;
 mod search;
@@ -185,6 +186,8 @@ fn main() -> Result<(), slint::PlatformError> {
     for (_, ui) in w.all() {
         apply_prefs(ui, &cfg);
     }
+    w.overlay.set_looks(model(look::LOOKS.iter().map(|(_, l)| look_info(l)).collect()));
+    w.overlay.set_look_index(look::index_of(&cfg.look) as i32);
     w.overlay.set_name_text(cfg.prompt_name.clone().into());
     w.of("note").set_note_text(cfg.note.clone().into());
     let intro = cfg.welcome && cfg.motion != 2;
@@ -793,9 +796,29 @@ fn update_calendar(ui: &AppWindow, offset: i32) {
 
 // ---------------- the user's look ----------------
 
+fn hex(v: u32) -> slint::Color {
+    slint::Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
 fn parse_hex(s: &str) -> Option<slint::Color> {
     let v = u32::from_str_radix(s.strip_prefix('#')?, 16).ok()?;
-    (s.len() == 7).then(|| slint::Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8))
+    (s.len() == 7).then(|| hex(v))
+}
+
+/// What the picker in Settings draws for a look.
+fn look_info(l: &look::Look) -> LookInfo {
+    LookInfo {
+        name: l.name.into(),
+        blurb: l.blurb.into(),
+        sky1: hex(l.sky[0].0),
+        sky2: hex(l.sky[1].0),
+        sky3: hex(l.sky[2].0),
+        sky_mid: l.sky[1].1,
+        g1: hex(l.g1),
+        g2: hex(l.g2),
+        g3: hex(l.g3),
+        rim: hex(l.rim.0).with_alpha(l.rim.1),
+    }
 }
 
 fn prompt_of(name: &str) -> SharedString {
@@ -805,7 +828,26 @@ fn prompt_of(name: &str) -> SharedString {
 
 fn apply_prefs(ui: &AppWindow, cfg: &Config) {
     let t = ui.global::<T>();
-    t.set_accent(parse_hex(&cfg.accent).unwrap_or(slint::Color::from_rgb_u8(0xff, 0x35, 0x24)));
+    let lk = look::by_name(&cfg.look);
+    let base = lk.anchors();
+    t.set_light(lk.light);
+    t.set_base_body1(hex(base.body[0]));
+    t.set_base_body2(hex(base.body[1]));
+    t.set_base_body3(hex(base.body[2]));
+    t.set_base_card(hex(base.card));
+    t.set_base_panel(hex(base.panel));
+    t.set_base_menu(hex(base.menu));
+    t.set_base_sel(hex(base.sel));
+    t.set_ink(hex(lk.text));
+    t.set_muted(hex(lk.text).with_alpha(lk.muted as f32 / 255.0));
+    t.set_dim(hex(lk.text).with_alpha(lk.dim as f32 / 255.0));
+    t.set_look_accent(hex(lk.accent));
+    t.set_look_accent_text(hex(lk.accent_text));
+    t.set_look_on_accent(hex(lk.on_accent));
+    t.set_paper(hex(lk.paper));
+    t.set_paper2(hex(lk.paper2));
+    t.set_paper_ink(hex(lk.ink));
+    t.set_accent(parse_hex(&cfg.accent).unwrap_or(hex(lk.accent)));
     t.set_glass(cfg.glass.clamp(0.3, 1.0));
     t.set_corners(cfg.corners.clamp(0.0, 32.0));
     t.set_glow(cfg.glow);
@@ -825,7 +867,11 @@ fn apply_prefs(ui: &AppWindow, cfg: &Config) {
 fn read_prefs(ui: &AppWindow, cfg: &mut Config) {
     let t = ui.global::<T>();
     let c = t.get_accent();
-    cfg.accent = format!("#{:02x}{:02x}{:02x}", c.red(), c.green(), c.blue());
+    cfg.accent = if c == t.get_look_accent() {
+        String::new() // not the user's own, so it changes with the look
+    } else {
+        format!("#{:02x}{:02x}{:02x}", c.red(), c.green(), c.blue())
+    };
     cfg.glass = t.get_glass();
     cfg.corners = t.get_corners();
     cfg.glow = t.get_glow();
@@ -1650,6 +1696,19 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
             ui.global::<T>().set_prompt(prompt_of(&text));
         }
         save_soon(st);
+    });
+    on!(on_set_look, |w, st, i: i32| {
+        let Some((name, _)) = look::LOOKS.get(i as usize) else { return };
+        {
+            let mut s = st.borrow_mut();
+            s.cfg.set_look(name);
+            s.cfg.save();
+        }
+        let cfg = st.borrow().cfg.clone();
+        for (_, ui) in w.all() {
+            apply_prefs(ui, &cfg);
+        }
+        w.overlay.set_look_index(i);
     });
     on!(on_set_icons, |w, st, v: i32| {
         for (_, ui) in w.all() {

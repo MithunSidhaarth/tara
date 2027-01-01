@@ -12,7 +12,9 @@ pub struct Config {
     pub icon_style: i32,
     /// 0 Fluid, 1 Calm, 2 Off
     pub motion: i32,
-    /// Accent colour as "#rrggbb".
+    /// The look: a name from look::LOOKS. Anything unknown is Ember.
+    pub look: String,
+    /// The user's own accent as "#rrggbb". Empty means the look's accent.
     pub accent: String,
     /// Opacity of the widget glass, 0.3 to 1.
     pub glass: f32,
@@ -67,7 +69,8 @@ impl Default for Config {
         Self {
             icon_style: 0,
             motion: 0,
-            accent: "#ff3524".into(),
+            look: "ember".into(),
+            accent: String::new(),
             glass: 0.86,
             corners: 20.0,
             glow: true,
@@ -103,6 +106,17 @@ impl Config {
         storage::read(&storage::file("config.json"))
     }
 
+    /// Switches to a look and takes its accent, glass, corners and glow. All four are the
+    /// user's to change afterwards, and what they change is what gets saved.
+    pub fn set_look(&mut self, name: &str) {
+        let l = crate::look::by_name(name);
+        self.look = name.into();
+        self.accent = String::new();
+        self.glass = l.glass;
+        self.corners = l.corners;
+        self.glow = l.glow;
+    }
+
     pub fn save(&self) {
         storage::write(&storage::file("config.json"), self);
     }
@@ -131,4 +145,38 @@ pub fn now_secs() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn look(json: &str) -> (&'static str, String) {
+        let c: Config = serde_json::from_str(json).unwrap();
+        (crate::look::by_name(&c.look).name, c.accent)
+    }
+
+    #[test]
+    fn looks_load_from_old_and_new_configs() {
+        assert_eq!(crate::look::by_name(&Config::default().look).name, "Ember"); // new install
+        // the December app saved an accent and no look: it must look as it did
+        assert_eq!(look(r##"{"accent":"#22d3ee"}"##), ("Ember", "#22d3ee".into()));
+        // v0.1.1 saved a look and no accent: it gets that look's accent
+        assert_eq!(look(r#"{"look":"forest"}"#), ("Forest", String::new()));
+        assert_eq!(look(r#"{"look":"from-the-future"}"#), ("Ember", String::new()));
+    }
+
+    #[test]
+    fn picking_a_look_sets_its_glass_and_keeps_later_changes() {
+        let mut c = Config { accent: "#22d3ee".into(), ..Config::default() };
+        c.set_look("paper");
+        assert_eq!((c.accent.as_str(), c.glass, c.corners, c.glow), ("", 0.93, 22.0, false));
+        c.corners = 4.0;
+        let back: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!((back.look.as_str(), back.corners), ("paper", 4.0));
+        // a new install has Ember's values, as if it had been picked
+        let (mut picked, new) = (Config::default(), Config::default());
+        picked.set_look("ember");
+        assert_eq!((picked.glass, picked.corners, picked.glow), (new.glass, new.corners, new.glow));
+    }
 }
