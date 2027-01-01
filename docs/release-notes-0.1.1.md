@@ -12,6 +12,9 @@ own.
   of the list.
 - **Scrolling Library and Shelves.** When there are more app rows than fit, the
   Library and Shelves layouts scroll instead of clipping.
+- **Scrolling Monolith.** The Monolith layout scrolls its category list and its app
+  grid independently when they outgrow the panel, and long app names elide on the
+  right rather than clipping at the grid edge.
 - **Fits the main screen.** The app grid sizes its columns to the main screen.
 - **Six looks.** A Theme picker in the TARA panel with Dawn, Dawn Fixed, Ember,
   Terminal, Midnight and Forest. Dawn follows the clock through the day; the other
@@ -20,6 +23,12 @@ own.
   [csage](https://github.com/MithunSidhaarth/csage) to show each account's usage. It
   identifies accounts by slot number ("Account 1") and shows any label you add; it
   does not read your email or organisation id. It is off until you turn it on.
+- **Alt + Space hint.** On the first three launches, a hint under the search bar notes
+  that Alt + Space brings Tara back; it stops showing after that.
+
+The scrolling in the Library, Shelves and Monolith layouts has been checked from the
+source and from screenshots, not yet in a running build, so the wheel and Page
+Up/Down behaviour is unverified here.
 
 ## Privacy
 
@@ -34,6 +43,10 @@ browser, which does the networking.
 `tara.exe` is unsigned, so Windows SmartScreen warns on first run ("Windows protected
 your PC"). Choose **More info → Run anyway**, or verify the download against
 `SHA256SUMS.txt` from the release.
+
+This version's installer closes a running Tara before it installs or uninstalls. It
+registers Start-with-Windows under your per-user `Run` key — the same place the in-app
+toggle uses — so the two no longer disagree.
 
 ## Known limits
 
