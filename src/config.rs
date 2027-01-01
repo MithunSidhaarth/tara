@@ -1,9 +1,9 @@
 //! Settings that persist between runs, stored as JSON in
 //! %APPDATA%\Tara\config.json (or ~/.config/Tara/config.json elsewhere).
 
+use crate::storage;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -57,6 +57,9 @@ pub struct Config {
     pub widgets_off: Vec<String>,
     /// The Claude Code usage widget. It needs csage, so it is off until switched on.
     pub csage: bool,
+    /// Settings of another Tara version. Not used here, only carried along on save.
+    #[serde(flatten)]
+    pub other: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Default for Config {
@@ -89,38 +92,18 @@ impl Default for Config {
             widget_pos: HashMap::new(),
             widgets_off: vec!["note".into()],
             csage: false,
+            other: Default::default(),
         }
     }
-}
-
-fn path() -> PathBuf {
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("Tara").join("config.json")
 }
 
 impl Config {
     pub fn load() -> Self {
-        std::fs::read_to_string(path())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        storage::read(&storage::file("config.json"))
     }
 
     pub fn save(&self) {
-        let p = path();
-        if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        // Write beside the file, then swap, so a crash can't leave half a config.
-        if let Ok(s) = serde_json::to_string_pretty(self) {
-            let tmp = p.with_extension("json.tmp");
-            if std::fs::write(&tmp, s).is_ok() {
-                let _ = std::fs::rename(&tmp, &p);
-            }
-        }
+        storage::write(&storage::file("config.json"), self);
     }
 
     pub fn record_launch(&mut self, name: &str) {

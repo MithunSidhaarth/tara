@@ -9,6 +9,7 @@ mod layout;
 mod platform;
 mod screentime;
 mod search;
+mod storage;
 
 use config::Config;
 use layout::Rect;
