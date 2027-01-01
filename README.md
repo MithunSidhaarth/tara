@@ -19,7 +19,8 @@ local match can hand your text to your browser — see [Privacy](#privacy).)
 - **Sorts them into groups** automatically (Development, Study, Creative, Social,
   Games, Web & Files, Office & Media, Utilities). Right-click any app to move it to
   another group or hide it; Tara remembers.
-- **Four layouts**, switched from the **TARA** button (top right):
+- **Four layouts**, switched from the **TARA** button (top right). The grid fits the
+  main screen; Library and Shelves scroll when there are more rows than fit.
   - Library: App Library-style glass groups.
   - Shelves: glass strips down both edges, leaving the middle free.
   - Monolith: one tall frosted column.
@@ -28,6 +29,11 @@ local match can hand your text to your browser — see [Privacy](#privacy).)
   - Glass: glossy coloured plates.
   - Frost tint: clear glass lit by the app's colour.
   - Mono: white symbols.
+- **Six looks** (TARA → Theme): Dawn, Dawn Fixed, Ember, Terminal, Midnight and
+  Forest. Dawn follows the clock; the other five are fixed palettes.
+- **Widgets** (TARA → Widgets), off until you turn them on: Most used, Now playing,
+  Day arc, Focus, Countdown, Month, Clock, System and Claude usage. Reorder them with
+  the ↑ / ↓ arrows; each kind is shown once.
 - **Favorites**: right-click any app and choose Add to Favorites. Favorites is
   always the first group.
 - **Only the apps you use**: Tara reads how often you've opened each app (from
@@ -104,6 +110,12 @@ What it reads and stores, all locally:
   status, your fixed drives (letters and volume labels) and their available and total
   space, once when it opens. Kept in memory only, not saved or sent anywhere. Both
   the Now playing and System widgets are off until you turn them on.
+- **Claude-usage figures** (only when the Claude usage widget is on). Tara reads one
+  local file that [csage](https://github.com/MithunSidhaarth/csage) writes —
+  `%USERPROFILE%\.csage-backup\cache\usage.json` — to show each account's usage. It
+  identifies accounts by slot number ("Account 1") and shows any label you type for a
+  slot; it does not read your email or organisation id. The figures are kept in memory;
+  your labels are saved in config.json. This widget is off until you turn it on.
 
 The one time Tara reaches outside itself is when you press **Enter** on a search that
 matches **no installed app**. Tara then asks Windows to open your **default browser**
