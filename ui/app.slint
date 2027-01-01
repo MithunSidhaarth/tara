@@ -873,6 +873,15 @@ export component AppWindow inherits Window {
         property <length> lib-span: max(0, fs.lib-rows - 1) * fs.row-step + 212px;
         property <length> lib-view: root.height - 186px;
         property <length> lib-scroll-max: max(0px, fs.lib-span - fs.lib-view);
+        // Shelves vertical scroll (polish-spec v3 §4.3 rule; Manager Option A): the two
+        // 400px columns scroll together when their rows outgrow the visible area. Stride
+        // stays 122px and icons are never shrunk (§4.5). No bottom fade: the sky/wallpaper/
+        // live background has no fixed colour to fade into — same reason Library has none.
+        property <length> sh-scroll: 0px;
+        property <int> sh-rows: max(root.shelf-left.length, root.shelf-right.length);
+        property <length> sh-span: max(0, fs.sh-rows - 1) * 122px + 110px;
+        property <length> sh-view: root.height - 140px;
+        property <length> sh-scroll-max: max(0px, fs.sh-span - fs.sh-view);
         key-pressed(e) => {
             if (e.text == Key.Escape) {
                 root.dismiss();
@@ -884,6 +893,14 @@ export component AppWindow inherits Window {
             }
             if (root.eff-layout == 0 && e.text == Key.PageUp) {
                 fs.lib-scroll = clamp(fs.lib-scroll - fs.lib-view + 40px, 0px, fs.lib-scroll-max);
+                return accept;
+            }
+            if (root.eff-layout == 1 && e.text == Key.PageDown) {
+                fs.sh-scroll = clamp(fs.sh-scroll + fs.sh-view - 40px, 0px, fs.sh-scroll-max);
+                return accept;
+            }
+            if (root.eff-layout == 1 && e.text == Key.PageUp) {
+                fs.sh-scroll = clamp(fs.sh-scroll - fs.sh-view + 40px, 0px, fs.sh-scroll-max);
                 return accept;
             }
             reject
@@ -1049,41 +1066,55 @@ export component AppWindow inherits Window {
         }
 
         // ---------------- Shelves ----------------
-        for g[i] in root.shelf-left: Reveal {
-            x: 36px; y: 104px + i * 122px; width: 400px; height: 110px;
-            shown: root.idle && root.eff-layout == 1; order: i;
-            Frost {
-                radius: 24px;
-                Caption { x: 18px; y: 12px; width: 240px; text: g.name; align: left; }
-                Text {
-                    x: parent.width - self.width - 18px; y: 12px;
-                    text: "All " + g.count; color: Theme.muted; font-size: 12px;
-                    TouchArea { mouse-cursor: pointer; clicked => { root.open-folder(g.index, 36px, 104px + i * 122px, 400px, 110px); } }
-                }
-                for a[j] in g.apps: AppIcon {
-                    app: a; size: 56px;
-                    x: 18px + j * ((400px - 36px - 56px) / 4); y: 40px;
-                    clicked(x, y, s) => { root.start-launch(a, x, y, s); }
-                    menu(x, y) => { root.open-menu(a, x, y); }
+        // Clipped, wheel-scrollable viewport for the two columns (§4.3). Clip top 88 sits
+        // just below the search bar; rows start 16px in (visual top 104, unchanged). When
+        // the rows outgrow sh-view the whole pair scrolls; stride stays 122 (§4.5).
+        shelf-clip := Rectangle {
+            x: 0; y: 88px; width: root.width; height: root.height - 124px;
+            clip: true;
+            visible: root.eff-layout == 1;
+            TouchArea {
+                scroll-event(e) => {
+                    fs.sh-scroll = clamp(fs.sh-scroll - e.delta-y, 0px, fs.sh-scroll-max);
+                    accept
                 }
             }
-        }
-        for g[i] in root.shelf-right: Reveal {
-            x: root.width - 436px; y: 104px + i * 122px; width: 400px; height: 110px;
-            shown: root.idle && root.eff-layout == 1; order: i + 1;
-            Frost {
-                radius: 24px;
-                Caption { x: 18px; y: 12px; width: 240px; text: g.name; align: left; }
-                if g.index >= 0: Text {
-                    x: parent.width - self.width - 18px; y: 12px;
-                    text: "All " + g.count; color: Theme.muted; font-size: 12px;
-                    TouchArea { mouse-cursor: pointer; clicked => { root.open-folder(g.index, root.width - 436px, 104px + i * 122px, 400px, 110px); } }
+            for g[i] in root.shelf-left: Reveal {
+                x: 36px; y: 16px - fs.sh-scroll + i * 122px; width: 400px; height: 110px;
+                shown: root.idle && root.eff-layout == 1; order: i;
+                Frost {
+                    radius: 24px;
+                    Caption { x: 18px; y: 12px; width: 240px; text: g.name; align: left; }
+                    Text {
+                        x: parent.width - self.width - 18px; y: 12px;
+                        text: "All " + g.count; color: Theme.muted; font-size: 12px;
+                        TouchArea { mouse-cursor: pointer; clicked => { root.open-folder(g.index, 36px, 104px - fs.sh-scroll + i * 122px, 400px, 110px); } }
+                    }
+                    for a[j] in g.apps: AppIcon {
+                        app: a; size: 56px;
+                        x: 18px + j * ((400px - 36px - 56px) / 4); y: 40px;
+                        clicked(x, y, s) => { root.start-launch(a, x, y, s); }
+                        menu(x, y) => { root.open-menu(a, x, y); }
+                    }
                 }
-                for a[j] in g.apps: AppIcon {
-                    app: a; size: 56px;
-                    x: 18px + j * ((400px - 36px - 56px) / 4); y: 40px;
-                    clicked(x, y, s) => { root.start-launch(a, x, y, s); }
-                    menu(x, y) => { root.open-menu(a, x, y); }
+            }
+            for g[i] in root.shelf-right: Reveal {
+                x: root.width - 436px; y: 16px - fs.sh-scroll + i * 122px; width: 400px; height: 110px;
+                shown: root.idle && root.eff-layout == 1; order: i + 1;
+                Frost {
+                    radius: 24px;
+                    Caption { x: 18px; y: 12px; width: 240px; text: g.name; align: left; }
+                    if g.index >= 0: Text {
+                        x: parent.width - self.width - 18px; y: 12px;
+                        text: "All " + g.count; color: Theme.muted; font-size: 12px;
+                        TouchArea { mouse-cursor: pointer; clicked => { root.open-folder(g.index, root.width - 436px, 104px - fs.sh-scroll + i * 122px, 400px, 110px); } }
+                    }
+                    for a[j] in g.apps: AppIcon {
+                        app: a; size: 56px;
+                        x: 18px + j * ((400px - 36px - 56px) / 4); y: 40px;
+                        clicked(x, y, s) => { root.start-launch(a, x, y, s); }
+                        menu(x, y) => { root.open-menu(a, x, y); }
+                    }
                 }
             }
         }
