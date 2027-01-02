@@ -26,8 +26,8 @@ export component ClockCard inherits Rectangle {
         big := Num {
             deep: true;
             text: root.time;
-            size: root.size == 0 ? 56px : root.size == 2 ? 156px : root.secs ? 132px : 144px;
-            top: root.size == 0 ? 40px : root.size == 2 ? 44px : root.secs ? 49px : 42px;
+            size: root.size == 0 ? 52px : root.size == 2 ? 156px : root.secs ? 132px : 144px;
+            top: root.size == 0 ? 39px : root.size == 2 ? 44px : root.secs ? 49px : 42px;
             room: root.width - 50px - (root.secs ? 34px : 0px);
         }
         if root.secs: Text {
