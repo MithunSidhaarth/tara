@@ -310,7 +310,15 @@ fn main() -> Result<(), slint::PlatformError> {
         );
     }
 
-    slint::run_event_loop_until_quit()
+    let ended = slint::run_event_loop_until_quit();
+    // Slint stops when it can't make a window. If that was the App folders' window, Tara would stop
+    // at every start, so they go off.
+    if ended.is_err() && w.folders.get().is_some_and(|ui| native_handle(ui) == 0) {
+        let mut s = state.borrow_mut();
+        s.cfg.widgets_on.retain(|o| o != "folders");
+        s.cfg.save();
+    }
+    ended
 }
 
 /// Alt+F4 puts the drawer away and does nothing to a widget. Quitting is in Settings, so Tara
