@@ -1114,6 +1114,14 @@ fn by_use(s: &State, keep: impl Fn(&App) -> bool) -> Vec<usize> {
     v.into_iter().map(|(i, _)| i).collect()
 }
 
+/// The Most used card, in the order of the number it shows. Equal numbers keep the order of `by_use`.
+fn most_used(s: &State) -> Vec<usize> {
+    let mut v = by_use(s, |a| launches(&s.cfg, a) > 0);
+    v.sort_by_key(|&i| std::cmp::Reverse(launches(&s.cfg, &s.apps[i])));
+    v.truncate(8);
+    v
+}
+
 fn favorite_indices(s: &State) -> Vec<usize> {
     s.cfg
         .favorites
@@ -1145,7 +1153,7 @@ fn refresh(w: &Wins, state: &Shared) {
     w.of("favs").set_fav_count(favs.len() as i32);
     w.of("favs").set_favorites(model(favs.iter().take(15).map(|&i| item(cfg, i, &s.apps[i])).collect()));
 
-    let top: Vec<usize> = by_use(&s, |a| launches(cfg, a) > 0).into_iter().take(8).collect();
+    let top = most_used(&s);
     let most = top.iter().map(|&i| launches(cfg, &s.apps[i])).max().unwrap_or(1).max(1);
     w.of("used").set_used_rows(model(
         top.iter()
@@ -1694,6 +1702,44 @@ mod tests {
         assert_eq!(rename_group(&mut cfg, "New group", "Trading").as_deref(), Some("Trading"));
         assert_eq!(cfg.overrides["TradingView"], "Trading");
         assert_eq!(cfg.custom_groups, vec!["Trading".to_string()]);
+    }
+
+    #[test]
+    fn most_used_is_in_the_order_of_its_numbers() {
+        // what Windows counted, what Tara counted just now
+        let counts = [("Files", 1, 2), ("Mail", 6, 0), ("Maps", 4, 1), ("Notes", 0, 5), ("Unused", 0, 0), ("Web", 0, 4)];
+        let mut cfg = Config::default();
+        let mut apps = Vec::new();
+        for (name, os_uses, here) in counts {
+            if here > 0 {
+                cfg.usage.insert(name.into(), (here, config::now_secs()));
+            }
+            apps.push(App {
+                name: name.into(),
+                id: String::new(),
+                auto_cat: 0,
+                tint: [0; 3],
+                image: Image::default(),
+                full: false,
+                tags: String::new(),
+                os_uses,
+            });
+        }
+        let s = State {
+            apps,
+            cfg,
+            scanned: true,
+            tab: "all".into(),
+            area: (0, 0, 0, 0),
+            opened_at: Instant::now(),
+            cal_offset: 0,
+            groups: Rc::default(),
+            screen: Default::default(),
+            csage: Default::default(),
+        };
+        let shown: Vec<_> = most_used(&s).iter().map(|&i| (s.apps[i].name.as_str(), launches(&s.cfg, &s.apps[i]))).collect();
+        // Notes and Maps both have 5; the one opened from Tara lately comes first
+        assert_eq!(shown, [("Mail", 6), ("Notes", 5), ("Maps", 5), ("Web", 4), ("Files", 3)]);
     }
 
     #[test]
