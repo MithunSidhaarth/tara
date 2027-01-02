@@ -367,11 +367,9 @@ struct Win {
     /// temporarily on top, because "Show desktop" put the desktop over everything
     raised: bool,
     dragging: bool,
-    /// drawn again after a wake-up or an unlock, and due once more when its timer goes off
-    redraw_due: bool,
 }
 
-/// The id of the one-shot timer behind `redraw_due`.
+/// The id of the one-shot timer that redraws a widget after an unlock, a wake-up or a display change.
 const REDRAW_TIMER: usize = 0x7A7A;
 
 thread_local! {
@@ -459,17 +457,13 @@ unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             return out;
         }
         _ if win.pinned && may_have_lost_its_picture(msg, wp) => {
-            // Draw now, and once more 2 seconds after the last of these messages. They often come
-            // in a bunch, so only the first one draws and the rest just start the 2 seconds again.
-            if !win.redraw_due {
-                let _ = InvalidateRect(h, None, false);
-            }
-            let due = SetTimer(h, REDRAW_TIMER, 2000, None) != 0;
-            update(raw, |w| w.redraw_due = due);
+            // Draw once, 2 seconds after the last of these messages: they often come in a bunch,
+            // and each one starts the 2 seconds again. Not right away, because the display driver
+            // may still be starting, and Slint closes Tara if a draw fails.
+            SetTimer(h, REDRAW_TIMER, 2000, None);
         }
         WM_TIMER if wp.0 == REDRAW_TIMER => {
             let _ = KillTimer(h, REDRAW_TIMER);
-            update(raw, |w| w.redraw_due = false);
             let _ = InvalidateRect(h, None, false);
             return LRESULT(0);
         }
@@ -495,7 +489,7 @@ pub fn adopt(raw: isize, pinned: bool) {
         if prev == 0 {
             return;
         }
-        WINS.with(|m| m.borrow_mut().insert(raw, Win { prev, pinned, raised: false, dragging: false, redraw_due: false }));
+        WINS.with(|m| m.borrow_mut().insert(raw, Win { prev, pinned, raised: false, dragging: false }));
         SetWindowLongPtrW(h, GWLP_WNDPROC, window_proc as *const () as usize as isize);
         let style = GetWindowLongPtrW(h, GWL_STYLE);
         SetWindowLongPtrW(h, GWL_STYLE, frameless(style as u32) as isize);
