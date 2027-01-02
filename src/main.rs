@@ -1768,6 +1768,159 @@ mod tests {
         assert_eq!(prompt_of("kc").as_str(), "kc@os ~ %");
     }
 
+    /// A made-up app icon: a shape on a coloured square, or the shape alone. Goes through the
+    /// same clean-up as a real one.
+    fn made_up_icon(kind: usize) -> (Image, bool, [u8; 3]) {
+        const N: u32 = 128;
+        let (top, bottom, plate) = [
+            ([0x6a, 0x5c, 0xff], [0x35, 0x2a, 0xb8], true),
+            ([0x48, 0xc7, 0x7e], [0x15, 0x7a, 0x4a], true),
+            ([0xff, 0xa6, 0x3d], [0xe0, 0x5f, 0x12], true),
+            ([0x4f, 0xb4, 0xff], [0x12, 0x62, 0xc9], true),
+            ([0xff, 0xc8, 0x3a], [0xff, 0x8f, 0x2a], false),
+            ([0xff, 0x6f, 0x9c], [0xc9, 0x2a, 0x66], true),
+            ([0x3a, 0xd0, 0xc8], [0x14, 0x86, 0x94], false),
+        ][kind % 7];
+        let shape = |x: f32, y: f32| match kind % 7 {
+            0 => (0.24..0.34).contains(&x.hypot(y)) || (x - 0.24).hypot(y + 0.24) < 0.09,
+            1 => (x - 0.16).hypot(y - 0.16) < 0.42 && (x + 0.16).hypot(y + 0.16) < 0.42,
+            2 => y < 0.28 && [(-0.2, 0.0), (0.0, -0.26), (0.2, -0.12)].iter().any(|(c, t)| (x - c).abs() < 0.07 && y > *t),
+            3 => x.abs() * 1.35 + y.abs() < 0.36,
+            4 => x.hypot(y) < 0.30 + 0.16 * (5.0 * x.atan2(-y)).cos(),
+            5 => (x.abs() - 0.13).hypot(y + 0.08) < 0.17 || (y > -0.06 && x.abs() + y * 0.95 < 0.29),
+            _ => x.abs().max(y.abs()) < 0.44 && x.abs() > 0.04 && y.abs() > 0.04,
+        };
+        let mut px = Vec::new();
+        for i in 0..N * N {
+            let (x, y) = ((i % N) as f32, (i / N) as f32);
+            let hit = (0..16).filter(|k| shape((x + (k % 4) as f32 / 4.0) / N as f32 - 0.5, (y + (k / 4) as f32 / 4.0) / N as f32 - 0.5)).count();
+            let (cover, f) = (hit as f32 / 16.0, y / N as f32);
+            for c in 0..3 {
+                let back = top[c] as f32 + (bottom[c] as f32 - top[c] as f32) * f;
+                px.push((if plate { back + (255.0 - back) * cover } else { back * cover }) as u8);
+            }
+            px.push(if plate { 255 } else { (cover * 255.0) as u8 });
+        }
+        let p = icons::prepare(&platform::IconPixels { w: N, h: N, rgba_premul: px }).unwrap();
+        (Image::from_rgba8_premultiplied(SharedPixelBuffer::clone_from_slice(&p.rgba_premul, p.w, p.h)), p.full, p.tint)
+    }
+
+    /// App folders in memory: no window and no graphics card, only made-up apps.
+    /// With TARA_PICTURES=<folder> it also saves a picture of each look.
+    #[test]
+    fn folders_open_apps_and_the_drawer_and_drag_as_one() {
+        use slint::platform::{PointerEventButton, WindowEvent::*};
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
+        use slint::platform::{Platform, WindowAdapter};
+        struct Memory(Rc<MinimalSoftwareWindow>);
+        impl Platform for Memory {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+        const SCALE: f32 = 2.0;
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Memory(window.clone()))).unwrap();
+        window.dispatch_event(ScaleFactorChanged { scale_factor: SCALE });
+        let ui = AppWindow::new().unwrap();
+        ui.set_mode("folders".into());
+        ui.global::<T>().set_still(true);
+        ui.show().unwrap();
+
+        let names = ["Orbit", "Fern", "Tally", "Kite", "Comet", "Pebble", "Mosaic"];
+        let folder = |name: &str, first: usize, count: usize| Folder {
+            key: "fav".into(),
+            name: name.into(),
+            apps: model(
+                (first..first + count)
+                    .map(|i| {
+                        let (icon, full, [r, g, b]) = made_up_icon(i);
+                        AppItem { name: names[i % 7].into(), icon, full, tint: slint::Color::from_rgb_u8(r, g, b), id: i as i32, ..Default::default() }
+                    })
+                    .collect(),
+            ),
+        };
+        let sets = [
+            ("full-3-many-long", vec![folder("Suggestions", 0, 4), folder("Favorites", 4, 3), folder("Study", 1, 7), folder("Semester 6 project and lab work", 3, 5)]),
+            ("one-two", vec![folder("Design", 5, 1), folder("Music", 2, 2)]),
+            ("empty", vec![folder("New group", 0, 0)]),
+        ];
+        let size = || {
+            let (w, h) = (ui.invoke_base_w(1) + 2.0 * PAD, ui.invoke_base_h(1) + 2.0 * PAD);
+            window.set_size(slint::PhysicalSize::new((w * SCALE) as u32, (h * SCALE) as u32));
+            slint::platform::update_timers_and_animations();
+        };
+
+        // what the clicks do, at points inside the glass (logical pixels)
+        let log: Rc<RefCell<Vec<String>>> = Rc::default();
+        let l = log.clone();
+        ui.on_launch(move |id| l.borrow_mut().push(format!("open {id}")));
+        let l = log.clone();
+        ui.on_open_drawer(move |tab| l.borrow_mut().push(format!("drawer {tab}")));
+        let l = log.clone();
+        ui.on_menu_requested(move |id, _, _| l.borrow_mut().push(format!("menu {id}")));
+        let l = log.clone();
+        ui.on_drag_begin(move || l.borrow_mut().push("drag".into()));
+        let l = log.clone();
+        ui.on_drag_end(move || l.borrow_mut().push("drop".into()));
+        let at = |x: f32, y: f32| slint::LogicalPosition::new(x + PAD, y + PAD);
+        let click = |x, y, button| {
+            window.dispatch_event(PointerMoved { position: at(x, y) });
+            window.dispatch_event(PointerPressed { position: at(x, y), button });
+            window.dispatch_event(PointerReleased { position: at(x, y), button });
+        };
+        ui.set_folders(model(sets[0].1.clone()));
+        size();
+        let (left, right) = (PointerEventButton::Left, PointerEventButton::Right);
+        click(50.0, 50.0, left); // the first folder's first app
+        click(50.0, 50.0, right);
+        click(128.0, 128.0, left); // its fourth: four apps, so no small icons
+        click(194.0 + 128.0, 128.0, left); // an empty spot
+        click(128.0, 216.0 + 128.0, left); // the small icons of the third folder
+        window.dispatch_event(PointerMoved { position: at(186.0, 90.0) }); // the gap between two folders
+        window.dispatch_event(PointerPressed { position: at(186.0, 90.0), button: left });
+        window.dispatch_event(PointerMoved { position: at(200.0, 110.0) });
+        window.dispatch_event(PointerReleased { position: at(200.0, 110.0), button: left });
+        assert_eq!(*log.borrow(), ["open 0", "menu 0", "open 3", "drawer fav", "drag", "drop"]);
+        window.dispatch_event(PointerExited);
+
+        let Some(out) = std::env::var_os("TARA_PICTURES").map(std::path::PathBuf::from) else { return };
+        for look in ["ember", "dawn", "paper"] {
+            let l = look::by_name(look);
+            let cfg = Config { look: look.into(), glass: l.glass, corners: l.corners, glow: l.glow, ..Config::default() };
+            apply_prefs(&ui, &cfg);
+            for (set, folders) in &sets {
+                ui.set_folders(model(folders.clone()));
+                size();
+                let slint::PhysicalSize { width: pw, height: ph, .. } = window.size();
+                let mut px = vec![PremultipliedRgbaColor::default(); (pw * ph) as usize];
+                window.request_redraw();
+                assert!(window.draw_if_needed(|r| {
+                    r.render(&mut px, pw as usize);
+                }));
+                let sky = |y: f32| {
+                    let [a, b, c] = l.sky;
+                    let (from, to) = if y < b.1 { (a, b) } else { (b, c) };
+                    let f = (y - from.1) / (to.1 - from.1).max(0.001);
+                    [16, 8, 0].map(|s| {
+                        let (p, q) = ((from.0 >> s & 255) as f32, (to.0 >> s & 255) as f32);
+                        p + (q - p) * f
+                    })
+                };
+                let rgb: Vec<u8> = px
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(i, p)| {
+                        let back = sky((i as u32 / pw) as f32 / ph as f32);
+                        let over = |c: u8, b: f32| (c as f32 + b * (255 - p.alpha) as f32 / 255.0).min(255.0) as u8;
+                        [over(p.red, back[0]), over(p.green, back[1]), over(p.blue, back[2])]
+                    })
+                    .collect();
+                image::save_buffer(out.join(format!("{look}-{set}.png")), &rgb, pw, ph, image::ColorType::Rgb8).unwrap();
+            }
+        }
+    }
+
     #[test]
     fn screen_time_is_off_until_switched_on() {
         assert!(!visible(&Config::default(), "screen"));

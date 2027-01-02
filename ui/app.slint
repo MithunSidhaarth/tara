@@ -13,7 +13,8 @@ import { ScreenTimeCard } from "cards/screen-time.slint";
 import { ClaudeCard } from "cards/claude.slint";
 import { FavoritesCard, MostUsedCard } from "cards/apps.slint";
 import { SunDay, DayArcCard } from "cards/day-arc.slint";
-export { AppItem, UsedRow, Tab, GroupRow, AppRow, CalDay, ScreenDay, ScreenApp, CsageLimit, CsageAccount, LookInfo, NowPlaying, Today, SunDay, T }
+import { Folder, FolderSize, FoldersCard } from "cards/folders.slint";
+export { AppItem, UsedRow, Tab, GroupRow, AppRow, CalDay, ScreenDay, ScreenApp, CsageLimit, CsageAccount, LookInfo, NowPlaying, Today, SunDay, Folder, T }
 
 // A bead of mercury left behind on the glass while the rest drains off.
 component Bead inherits Rectangle {
@@ -314,6 +315,7 @@ export component AppWindow inherits Window {
         if (root.mode == "used") { return pick(size, 220px, 372px, 460px); }
         if (root.mode == "find") { return 460px; }
         if (root.mode == "note") { return 300px; }
+        if (root.mode == "folders") { return FolderSize.width(root.folders.length); }
         return pick(size, 220px, 300px, 372px);
     }
     public pure function base-h(size: int) -> length {
@@ -326,6 +328,7 @@ export component AppWindow inherits Window {
         if (root.mode == "cal") { return pick(size, 124px, 300px, 372px); }
         if (root.mode == "screen") { return pick(size, 140px, 354px, 424px); }
         if (root.mode == "note") { return 220px; }
+        if (root.mode == "folders") { return FolderSize.height(root.folders.length); }
         if (root.mode == "csage") {
             return size > 0 && root.csage-accounts.length > 1
                 ? 54px + root.csage-accounts.length * 68px + (root.csage-more > 0 ? 24px : 0px)
@@ -340,6 +343,8 @@ export component AppWindow inherits Window {
     in property <[AppItem]> favorites;
     in property <int> fav-count;
     in property <[UsedRow]> used-rows;
+    // App folders. Drawn and tested, but src/main.rs gives them no window yet.
+    in property <[Folder]> folders;
     in property <[Tab]> tabs;
     in property <string> tab-key;
     in property <int> tab-at; // where tab-key is in tabs
@@ -580,6 +585,27 @@ export component AppWindow inherits Window {
                 year: root.year-text;
                 week: root.week-text;
                 frac: root.day-frac;
+            }
+        }
+
+        folders-card := Card {
+            base-w: root.base-w(root.card-size);
+            base-h: root.base-h(root.card-size);
+            zoom: root.zoom;
+            bare: true;
+            shown: root.mode == "folders" && root.arrived;
+            drag-begin => { root.drag-begin(); }
+            drag-move(x, y) => { root.drag-move(x, y); }
+            drag-end => { root.drag-end(); }
+            resize-to(w, h) => { root.resize-to(w, h); }
+            resized => { root.resize-end(); }
+            order: 2;
+            if root.mode == "folders": FoldersCard {
+                folders: root.folders;
+                zoom: root.zoom;
+                open(id) => { root.launch-app(id); }
+                menu(a, x, y) => { root.open-menu(a, x, y); }
+                see-all(key) => { root.open-drawer(key); }
             }
         }
 

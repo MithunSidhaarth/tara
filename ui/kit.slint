@@ -312,6 +312,7 @@ export component Card inherits Rectangle {
     in property <length> base-w;
     in property <length> base-h;
     in property <bool> shown: true;
+    in property <bool> bare: false; // no glass of its own: App folders draw one pane each
     in property <int> order: 0;
     out property <bool> dragging: false;
     out property <bool> resizing: false;
@@ -333,15 +334,15 @@ export component Card inherits Rectangle {
     width: base-w * zoom;
     height: base-h * zoom;
     border-radius: T.radius * zoom;
-    background: T.body;
+    background: bare ? transparent : T.body;
     drop-shadow-blur: 13px;
     drop-shadow-offset-y: 5px;
-    drop-shadow-color: #000000b8;
+    drop-shadow-color: bare ? transparent : #000000b8;
     opacity: shown ? 1 : 0;
     visible: self.opacity > 0.01;
     animate opacity { duration: T.d; delay: shown ? T.step * order : 0ms; easing: ease-out; }
     // gloss across the top of the glass
-    Rectangle {
+    if !root.bare: Rectangle {
         x: 0;
         y: 0;
         width: root.width;
@@ -349,7 +350,7 @@ export component Card inherits Rectangle {
         border-radius: root.border-radius;
         background: @linear-gradient(180deg, #ffffff17 0%, #ffffff06 45%, #ffffff00 100%);
     }
-    Rim {
+    if !root.bare: Rim {
         x: 0;
         y: 0;
         width: root.width;
@@ -365,7 +366,7 @@ export component Card inherits Rectangle {
         transform-origin: { x: 0px, y: 0px };
         transform-scale: root.zoom;
         // Nothing here may depend on the mouse position, or every mouse move would redraw the widget.
-        if T.glow: Rectangle {
+        if T.glow && !root.bare: Rectangle {
             border-radius: T.radius;
             background: @linear-gradient(160deg, T.accent.with-alpha(0.14) 0%, T.accent.with-alpha(0) 42%);
         }

@@ -1,0 +1,156 @@
+// App folders: small glass squares of four apps each, with the folder's name underneath.
+// All folders share one window, two to a row, and move together.
+
+import { AppItem, T, Tile, Rim } from "../kit.slint";
+
+export struct Folder {
+    key: string, // the drawer tab it opens: "foryou", "fav" or "g:<group>"
+    name: string,
+    apps: [AppItem], // the first seven; more are never drawn
+}
+
+// The folder grid's measurements at zoom 1. Two folders are exactly as wide as the M clock.
+export global FolderSize {
+    out property <length> glass: 178px;
+    out property <length> icon: 64px;
+    out property <length> edge: 18px;
+    out property <length> between: 14px;
+    out property <length> col: 194px; // glass and the gap beside it
+    out property <length> row: 216px; // glass, name and the gap below it
+    public pure function width(count: int) -> length { return clamp(count, 1, 2) * col - 16px; }
+    public pure function height(count: int) -> length { return max(1, ceil(count / 2)) * row - 12px; }
+}
+
+component FolderTile inherits Rectangle {
+    in property <Folder> folder;
+    callback open(int);
+    callback menu(AppItem, length, length);
+    callback see-all(string);
+    in property <float> zoom;
+    property <bool> more: folder.apps.length > 4;
+    // the icons have no names, so the name line shows the one under the pointer
+    property <string> pointed;
+
+    pane := Rectangle {
+        x: 0;
+        y: 0;
+        width: FolderSize.glass;
+        height: FolderSize.glass;
+        border-radius: T.radius;
+        background: T.body;
+        drop-shadow-blur: 13px;
+        drop-shadow-offset-y: 5px;
+        drop-shadow-color: #000000b8;
+        Rectangle {
+            x: 0;
+            y: 0;
+            height: parent.height * 0.5;
+            border-radius: T.radius;
+            background: @linear-gradient(180deg, #ffffff17 0%, #ffffff06 45%, #ffffff00 100%);
+        }
+        if T.glow: Rectangle {
+            border-radius: T.radius;
+            background: @linear-gradient(160deg, T.accent.with-alpha(0.14) 0%, T.accent.with-alpha(0) 42%);
+        }
+        Rim { x: 0; y: 0; width: parent.width; height: parent.height; r: T.radius; }
+    }
+
+    if folder.apps.length == 0: Text {
+        x: FolderSize.edge;
+        y: 0;
+        width: FolderSize.glass - 2 * FolderSize.edge;
+        height: FolderSize.glass;
+        text: "no apps here yet";
+        font-family: T.mono;
+        font-size: 12px;
+        color: T.dim;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    for a[i] in root.folder.apps: Rectangle {
+        // the last spot is shared by four small icons when there are more than four apps
+        property <bool> small: root.more && i >= 3;
+        property <int> spot: small ? i - 3 : i;
+        property <length> size: small ? 28px : FolderSize.icon;
+        property <length> start: small ? FolderSize.edge + FolderSize.icon + FolderSize.between : FolderSize.edge;
+        property <length> step: small ? 36px : FolderSize.icon + FolderSize.between;
+        visible: i < (root.more ? 7 : 4);
+        x: start + mod(spot, 2) * step;
+        y: start + floor(spot / 2) * step;
+        width: size;
+        height: size;
+        property <bool> hot;
+        Tile { x: 0; y: 0; size: parent.size; app: a; lit: parent.hot; }
+        if !small: TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: a.name;
+            accessible-action-default => { root.open(a.id); }
+            changed has-hover => {
+                parent.hot = self.has-hover;
+                if (self.has-hover) { root.pointed = a.name; } else if (root.pointed == a.name) { root.pointed = ""; }
+            }
+            clicked => { root.open(a.id); }
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                    root.menu(a, self.absolute-position.x + self.mouse-x * root.zoom, self.absolute-position.y + self.mouse-y * root.zoom);
+                }
+            }
+        }
+    }
+    // all four small icons are one button
+    if more: Rectangle {
+        x: FolderSize.edge + FolderSize.icon + FolderSize.between - 5px;
+        y: self.x;
+        width: FolderSize.icon + 10px;
+        height: self.width;
+        border-radius: 14px;
+        background: all.has-hover ? T.hover : transparent;
+        accessible-role: button;
+        accessible-label: "Show all of " + root.folder.name;
+        accessible-action-default => { root.see-all(root.folder.key); }
+        all := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.see-all(root.folder.key); }
+        }
+    }
+
+    // It sits on the wallpaper, which can be any colour: white over a soft dark shadow, like the
+    // names of desktop icons. The shadow is the same text again, a little off to every side.
+    for o in [[-2, 0], [2, 0], [0, -2], [0, 3], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1], [0, 0]]: Text {
+        x: o[0] * 1px;
+        y: FolderSize.glass + 7px + o[1] * 1px;
+        width: FolderSize.glass;
+        height: 19px;
+        text: root.pointed != "" ? root.pointed : root.folder.name;
+        font-family: T.ui;
+        font-size: 13.5px;
+        font-weight: 500;
+        // the last one is the name itself
+        color: o[0] == 0 && o[1] == 0 ? #ffffff : #00000058;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component FoldersCard inherits Rectangle {
+    in property <[Folder]> folders;
+    in property <float> zoom;
+    callback open(int);
+    callback menu(AppItem, length, length);
+    callback see-all(string);
+    for f[i] in root.folders: FolderTile {
+        x: mod(i, 2) * FolderSize.col;
+        y: floor(i / 2) * FolderSize.row;
+        width: FolderSize.glass;
+        height: FolderSize.row - 12px;
+        folder: f;
+        zoom: root.zoom;
+        open(id) => { root.open(id); }
+        menu(a, x, y) => { root.menu(a, x, y); }
+        see-all(key) => { root.see-all(key); }
+    }
+}

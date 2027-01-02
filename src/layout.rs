@@ -83,7 +83,7 @@ impl Item {
 }
 
 /// Top to bottom in each column, and the column each belongs to.
-const HOMES: [(&str, Home); 9] = [
+const HOMES: [(&str, Home); 10] = [
     ("clock", Home::Left),
     ("cal", Home::Left),
     ("screen", Home::Left),
@@ -92,6 +92,7 @@ const HOMES: [(&str, Home); 9] = [
     ("arc", Home::Second),
     ("favs", Home::Right),
     ("used", Home::Right),
+    ("folders", Home::Right),
     ("csage", Home::BesideRight),
 ];
 /// When there isn't room for everything, the first of these gets smaller first.
@@ -349,6 +350,18 @@ mod tests {
                         .any(|c| (if c.from_right { r.x + r.w } else { r.x } - c.x).abs() < 0.5);
                     assert!(on_edge, "{} at {sw}x{sh} is on no column edge: {r:?}", i.id);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn app_folders_fit_beside_the_usual_widgets() {
+        for (sw, sh) in SCREENS {
+            for rows in [1.0, 2.0] {
+                let mut items: Vec<Item> = ["find", "clock", "favs", "used", "cal", "folders"].iter().map(|id| item(id)).collect();
+                items[5].sizes = [(372.0, rows * 216.0 - 12.0); 3]; // two folders, then four
+                let out = arrange(&mut items, sw, sh);
+                check(&items, &out, sw, sh);
             }
         }
     }
