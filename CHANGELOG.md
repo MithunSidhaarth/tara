@@ -2,6 +2,17 @@
 
 All notable changes to Tara. Plain words. Versions before 1.0 are early and may change.
 
+## 0.3.0 (pre-release, unsigned)
+
+### New
+- App folders, off until you turn them on in Settings. Glass squares on the desktop, each with four
+  apps and its name underneath. Click an app to open it. In a folder with more than four, the last
+  spot holds small icons that open the whole group in the drawer.
+- Choose up to six folders: Suggestions, Favorites, or any of your groups. They move together as one widget.
+
+### Fixed
+- Switching a widget on in Settings no longer closes Settings.
+
 ## 0.2.0 (pre-release, unsigned)
 
 A new app. 0.1 showed your apps in one panel; 0.2 puts separate glass widgets on the desktop, with

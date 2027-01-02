@@ -14,6 +14,9 @@ Built in Rust with [Slint](https://slint.dev): one small native program, no brow
 - **Calendar** with today marked and month arrows. Click the month name to jump back.
 - **Favorites**: right-click any app and add it.
 - **Most used**: your top 3 to 8 apps, counted from Windows' own records plus launches from Tara.
+- **App folders** (off by default): up to six glass squares of four apps each,
+  for Suggestions, Favorites or any of your groups. Click an app to open it; the small icons in the
+  last spot open the whole group in the drawer. All folders move as one widget.
 - **Screen time** (off by default): today's total, the last seven days and your top three apps.
   Tara counts only while this widget is on, and not while the PC is locked or you step away. It
   keeps 60 days in `%APPDATA%\Tara\screentime.json`, which never leaves the PC. Settings has a
