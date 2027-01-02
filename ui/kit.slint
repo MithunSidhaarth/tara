@@ -100,8 +100,8 @@ export global T {
     // a part sunk into the glass
     public pure function deep(a: float) -> color { return light ? ink.with-alpha(a * 0.3) : Colors.black.with-alpha(a); }
     // running out
-    out property <color> warn: light ? #8a4b00 : #ffc24d;
-    out property <brush> warn-bar: light ? @linear-gradient(90deg, #a85a00 0%, #8a4b00 100%) : @linear-gradient(90deg, #ff9d2e 0%, #ffd166 100%);
+    out property <color> warn: light ? #7a4200 : #ffc24d;
+    out property <brush> warn-bar: light ? @linear-gradient(90deg, #a85a00 0%, #7a4200 100%) : @linear-gradient(90deg, #ff9d2e 0%, #ffd166 100%);
     // space around each widget, inside its window, for the shadow and glow
     out property <length> pad: 16px;
     // what the glass is mixed from; without its own it follows the accent, also a custom one

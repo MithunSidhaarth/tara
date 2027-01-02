@@ -496,6 +496,15 @@ mod tests {
                 })
                 .fold(f64::INFINITY, f64::min);
             check("hovered row", hovered, 4.5);
+            // `warn` in ui/kit.slint, on a Claude card row, which is T.deep(48 / 255)
+            let (warn, deep, part) = if l.light { (0x7a4200, l.text, 0.3) } else { (0xffc24d, 0x000000, 1.0) };
+            assert!(include_str!("../ui/kit.slint").contains(&format!("#{warn:06x}")));
+            let warned = [0x000000, 0xffffff]
+                .into_iter()
+                .flat_map(|w| surfaces(l, rgb(w)).into_iter().take(3)) // the widget glass
+                .map(|s| contrast(rgb(warn), over(s, rgb(deep), part * 48.0 / 255.0)))
+                .fold(f64::INFINITY, f64::min);
+            check("warning", warned, 4.5);
             check("on accent", contrast(rgb(l.on_accent), rgb(l.accent)), 4.5);
             check("ticket", contrast(rgb(l.ink), rgb(l.paper)), 4.5);
         }
