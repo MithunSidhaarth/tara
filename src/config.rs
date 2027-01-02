@@ -70,6 +70,8 @@ pub struct Config {
     pub widgets_off: Vec<String>,
     /// Widgets that start off and the user switched on.
     pub widgets_on: Vec<String>,
+    /// What the App folders show, in order: "foryou", "fav" or "g:<group>", like the drawer's tabs.
+    pub folders: Vec<String>,
     /// The Claude Code usage widget. It needs csage, so it is off until switched on.
     pub csage: bool,
     /// Settings of another Tara version. Not used here, only carried along on save.
@@ -112,6 +114,7 @@ impl Default for Config {
             // screen time records app names, so the user switches it on
             widgets_off: vec!["note".into(), "screen".into()],
             widgets_on: Vec::new(),
+            folders: vec!["foryou".into(), "fav".into()],
             csage: false,
             other: Default::default(),
         }
@@ -262,6 +265,41 @@ mod tests {
         assert_eq!((c.glass, c.corners, c.note.as_str()), (0.5, 8.0, "buy tape"));
         assert_eq!(c.widget_pos["clock"], (0.1, 0.2));
         assert_eq!(c.widgets_off, ["note"]);
+    }
+
+    #[test]
+    fn upgrading_from_0_2_0_keeps_everything() {
+        let dir = std::env::temp_dir().join(format!("tara-upgrade-{}-020", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("config.json");
+        let json = format!(r##"{{"version":2,{MINE},"look":"harbor","accent":"#22d3ee","glass":0.7,"corners":12.0,"glow":false,
+            "widget_pos":{{"clock":[0.1,0.2],"favs":[0.6,0.05]}},"card_sizes":{{"clock":2}},"widget_zoom":{{"clock":1.2}},
+            "widgets_off":["note"],"widgets_on":["arc"],"city":"Bengaluru"}}"##);
+        std::fs::write(&p, &json).unwrap();
+        let first = Config::load_from(&p);
+        storage::write(&p, &first);
+        let c = Config::load_from(&p);
+        assert_eq!((c.look.as_str(), c.accent.as_str(), c.glass, c.corners, c.glow), ("harbor", "#22d3ee", 0.7, 12.0, false));
+        assert_eq!(c.favorites, ["Notes", "Paint"]);
+        assert_eq!(c.hidden, ["Setup"]);
+        assert_eq!((c.custom_groups.as_slice(), c.overrides["Notes"].as_str()), (["Semester 6".to_string()].as_slice(), "Semester 6"));
+        assert_eq!((c.widget_pos["clock"], c.widget_pos["favs"]), ((0.1, 0.2), (0.6, 0.05)));
+        assert_eq!((c.card_sizes["clock"], c.widget_zoom["clock"]), (2, 1.2));
+        assert_eq!((c.widgets_off.as_slice(), c.widgets_on.as_slice()), (["note".to_string()].as_slice(), ["arc".to_string()].as_slice()));
+        assert!(!p.with_extension("before-0.2.json").exists()); // nothing had to be converted
+    }
+
+    #[test]
+    fn a_0_2_0_file_loads_unchanged_with_folders_off() {
+        // everything 0.2.0 saves, which has no "folders"
+        let mut old = serde_json::to_value(Config { version: VERSION, widgets_on: vec!["arc".into()], ..Config::default() }).unwrap();
+        old.as_object_mut().unwrap().remove("folders");
+        let c: Config = serde_json::from_value(old.clone()).unwrap();
+        assert!(!c.widgets_on.iter().any(|w| w == "folders"));
+        assert_eq!(c.folders, ["foryou", "fav"]); // ready for when they are switched on
+        let mut again = serde_json::to_value(&c).unwrap();
+        again.as_object_mut().unwrap().remove("folders");
+        assert_eq!(again, old);
     }
 
     #[test]

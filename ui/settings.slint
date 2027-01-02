@@ -3,6 +3,7 @@
 
 import { T, LookInfo, Reveal, Ring, Seg, Btn, Slider, Section, LookPicker, Row, ToggleRow } from "kit.slint";
 import { CityPicker } from "cards/day-arc.slint";
+import { FolderChoice, FolderPicker } from "cards/folders.slint";
 
 // Small grey text under a heading.
 component Help inherits Text {
@@ -233,6 +234,10 @@ export component Settings inherits Rectangle {
     in property <bool> show-screen;
     in property <bool> show-favs;
     in property <bool> show-used;
+    in property <bool> show-folders;
+    in property <[FolderChoice]> folder-choices;
+    in property <int> folders-chosen;
+    in property <int> folders-most;
     in property <bool> show-now;
     in property <bool> show-arc;
     in property <bool> show-note;
@@ -246,6 +251,7 @@ export component Settings inherits Rectangle {
     callback set-motion(int);
     callback set-city(int);
     callback toggle-widget(string);
+    callback toggle-folder(string);
     callback toggle-startup();
     callback clear-screen-time();
     callback reset-widgets();
@@ -418,6 +424,22 @@ export component Settings inherits Rectangle {
             }
             ToggleRow { text: "Favorites"; on: root.show-favs; flip => { root.toggle-widget("favs"); } }
             ToggleRow { text: "Most used"; on: root.show-used; flip => { root.toggle-widget("used"); } }
+            ToggleRow {
+                text: "App folders";
+                note: "Glass squares of four apps each. They move together.";
+                on: root.show-folders;
+                flip => { root.toggle-widget("folders"); }
+            }
+            if root.show-folders: VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                FolderPicker {
+                    choices: root.folder-choices;
+                    chosen: root.folders-chosen;
+                    most: root.folders-most;
+                    toggled(key) => { root.toggle-folder(key); }
+                }
+            }
             ToggleRow { text: "Now playing"; on: root.show-now; flip => { root.toggle-widget("now"); } }
             ToggleRow {
                 text: "Day arc";

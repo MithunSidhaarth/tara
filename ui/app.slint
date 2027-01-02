@@ -13,8 +13,8 @@ import { ScreenTimeCard } from "cards/screen-time.slint";
 import { ClaudeCard } from "cards/claude.slint";
 import { FavoritesCard, MostUsedCard } from "cards/apps.slint";
 import { SunDay, DayArcCard } from "cards/day-arc.slint";
-import { Folder, FolderSize, FoldersCard } from "cards/folders.slint";
-export { AppItem, UsedRow, Tab, GroupRow, AppRow, CalDay, ScreenDay, ScreenApp, CsageLimit, CsageAccount, LookInfo, NowPlaying, Today, SunDay, Folder, T }
+import { Folder, FolderChoice, FolderSize, FoldersCard } from "cards/folders.slint";
+export { AppItem, UsedRow, Tab, GroupRow, AppRow, CalDay, ScreenDay, ScreenApp, CsageLimit, CsageAccount, LookInfo, NowPlaying, Today, SunDay, Folder, FolderChoice, T }
 
 // A bead of mercury left behind on the glass while the rest drains off.
 component Bead inherits Rectangle {
@@ -343,8 +343,12 @@ export component AppWindow inherits Window {
     in property <[AppItem]> favorites;
     in property <int> fav-count;
     in property <[UsedRow]> used-rows;
-    // App folders. Drawn and tested, but src/main.rs gives them no window yet.
     in property <[Folder]> folders;
+    in property <bool> show-folders: false;
+    in property <[FolderChoice]> folder-choices;
+    in property <int> folders-chosen;
+    in property <int> folders-most;
+    callback toggle-folder(string);
     in property <[Tab]> tabs;
     in property <string> tab-key;
     in property <int> tab-at; // where tab-key is in tabs
@@ -1393,6 +1397,10 @@ export component AppWindow inherits Window {
                     show-screen: root.show-screen;
                     show-favs: root.show-favs;
                     show-used: root.show-used;
+                    show-folders: root.show-folders;
+                    folder-choices: root.folder-choices;
+                    folders-chosen: root.folders-chosen;
+                    folders-most: root.folders-most;
                     show-now: root.show-now;
                     show-arc: root.show-arc;
                     show-note: root.show-note;
@@ -1405,6 +1413,7 @@ export component AppWindow inherits Window {
                     set-motion(i) => { root.set-motion(i); }
                     set-city(i) => { root.set-city(i); }
                     toggle-widget(id) => { root.toggle-widget(id); }
+                    toggle-folder(key) => { root.toggle-folder(key); }
                     name-edited(s) => { root.name-edited(s); }
                     toggle-startup => { root.toggle-startup(); }
                     clear-screen-time => { root.clear-screen-time(); }

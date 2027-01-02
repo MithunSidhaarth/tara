@@ -1,13 +1,16 @@
 // App folders: small glass squares of four apps each, with the folder's name underneath.
 // All folders share one window, two to a row, and move together.
 
-import { AppItem, T, Tile, Rim } from "../kit.slint";
+import { AppItem, T, Tile, Rim, Ring, Label, Reveal } from "../kit.slint";
 
 export struct Folder {
     key: string, // the drawer tab it opens: "foryou", "fav" or "g:<group>"
     name: string,
     apps: [AppItem], // the first seven; more are never drawn
 }
+
+// One line of the picker in Settings.
+export struct FolderChoice { key: string, name: string, on: bool }
 
 // The folder grid's measurements at zoom 1. Two folders are exactly as wide as the M clock.
 export global FolderSize {
@@ -21,15 +24,47 @@ export global FolderSize {
     public pure function height(count: int) -> length { return max(1, ceil(count / 2)) * row - 12px; }
 }
 
+// A spot in a folder: the mouse, the keyboard (Tab, then Enter or Space) and screen readers.
+component Spot inherits Rectangle {
+    in property <string> label;
+    in property <length> round;
+    in property <float> zoom; // how much the widget is scaled
+    out property <bool> hot: ta.has-hover;
+    out property <bool> keyed: fs.has-focus;
+    callback clicked();
+    callback menu(length, length);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.menu(self.absolute-position.x + self.mouse-x * root.zoom, self.absolute-position.y + self.mouse-y * root.zoom);
+            }
+        }
+    }
+    Ring { on: root.keyed; round: root.round; gap: 1px; }
+}
+
 component FolderTile inherits Rectangle {
     in property <Folder> folder;
+    in property <float> zoom;
     callback open(int);
     callback menu(AppItem, length, length);
     callback see-all(string);
-    in property <float> zoom;
     property <bool> more: folder.apps.length > 4;
-    // the icons have no names, so the name line shows the one under the pointer
+    // the icons have no names, so the name line shows the one under the pointer or the keyboard
     property <string> pointed;
+    property <string> keyed;
 
     pane := Rectangle {
         x: 0;
@@ -83,56 +118,64 @@ component FolderTile inherits Rectangle {
         height: size;
         property <bool> hot;
         Tile { x: 0; y: 0; size: parent.size; app: a; lit: parent.hot; }
-        if !small: TouchArea {
-            mouse-cursor: pointer;
-            accessible-role: button;
-            accessible-label: a.name;
-            accessible-action-default => { root.open(a.id); }
-            changed has-hover => {
-                parent.hot = self.has-hover;
-                if (self.has-hover) { root.pointed = a.name; } else if (root.pointed == a.name) { root.pointed = ""; }
-            }
+        if !small: Spot {
+            label: a.name;
+            zoom: root.zoom;
+            round: parent.size * 0.24;
             clicked => { root.open(a.id); }
-            pointer-event(e) => {
-                if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                    root.menu(a, self.absolute-position.x + self.mouse-x * root.zoom, self.absolute-position.y + self.mouse-y * root.zoom);
-                }
+            menu(x, y) => { root.menu(a, x, y); }
+            changed hot => {
+                parent.hot = self.hot;
+                if (self.hot) { root.pointed = a.name; } else if (root.pointed == a.name) { root.pointed = ""; }
+            }
+            changed keyed => {
+                if (self.keyed) { root.keyed = a.name; } else if (root.keyed == a.name) { root.keyed = ""; }
             }
         }
     }
     // all four small icons are one button
-    if more: Rectangle {
+    if more: all := Spot {
+        property <string> hint: "Show all";
         x: FolderSize.edge + FolderSize.icon + FolderSize.between - 5px;
         y: self.x;
         width: FolderSize.icon + 10px;
         height: self.width;
         border-radius: 14px;
-        background: all.has-hover ? T.hover : transparent;
-        accessible-role: button;
-        accessible-label: "Show all of " + root.folder.name;
-        accessible-action-default => { root.see-all(root.folder.key); }
-        all := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.see-all(root.folder.key); }
+        background: all.hot ? T.hover : transparent;
+        label: "Show all apps in " + root.folder.name;
+        round: 14px;
+        clicked => { root.see-all(root.folder.key); }
+        changed hot => {
+            if (self.hot) { root.pointed = self.hint; } else if (root.pointed == self.hint) { root.pointed = ""; }
+        }
+        changed keyed => {
+            if (self.keyed) { root.keyed = self.hint; } else if (root.keyed == self.hint) { root.keyed = ""; }
         }
     }
 
-    // It sits on the wallpaper, which can be any colour: white over a soft dark shadow, like the
-    // names of desktop icons. The shadow is the same text again, a little off to every side.
-    for o in [[-2, 0], [2, 0], [0, -2], [0, 3], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1], [0, 0]]: Text {
-        x: o[0] * 1px;
-        y: FolderSize.glass + 7px + o[1] * 1px;
-        width: FolderSize.glass;
-        height: 19px;
-        text: root.pointed != "" ? root.pointed : root.folder.name;
-        font-family: T.ui;
-        font-size: 13.5px;
-        font-weight: 500;
-        // the last one is the name itself
-        color: o[0] == 0 && o[1] == 0 ? #ffffff : #00000058;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
+    // It sits on the wallpaper, which can be any colour. White on this dark pill can be read on
+    // all of them: 4.5:1 even on pure white.
+    Rectangle {
+        x: (FolderSize.glass - self.width) / 2;
+        y: FolderSize.glass + 6px;
+        width: min(FolderSize.glass, name.preferred-width + 18px);
+        height: 21px;
+        border-radius: 10.5px;
+        background: #0000009a;
+        name := Text {
+            x: 9px;
+            y: 0;
+            width: parent.width - 18px;
+            height: parent.height;
+            text: root.pointed != "" ? root.pointed : root.keyed != "" ? root.keyed : root.folder.name;
+            font-family: T.ui;
+            font-size: 13.5px;
+            font-weight: 500;
+            color: #ffffff;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
 }
 
@@ -153,4 +196,70 @@ export component FoldersCard inherits Rectangle {
         menu(a, x, y) => { root.menu(a, x, y); }
         see-all(key) => { root.see-all(key); }
     }
+}
+
+// Settings: tick the folders to show. Arrow keys move, Enter or Space ticks.
+export component FolderPicker inherits VerticalLayout {
+    in property <[FolderChoice]> choices;
+    in property <int> chosen;
+    in property <int> most;
+    callback toggled(string);
+    function flip(i: int) {
+        if (root.choices[i].on || root.chosen < root.most) {
+            root.toggled(root.choices[i].key);
+        }
+    }
+    spacing: 8px;
+    grid := FocusScope {
+        property <int> at;
+        function go(i: int) {
+            self.at = clamp(i, 0, root.choices.length - 1);
+            Reveal.at(self.absolute-position.y + floor(self.at / 3) * 34px, 30px);
+        }
+        height: ceil(root.choices.length / 3) * 34px;
+        focus-on-click: false;
+        focus-gained => { self.go(self.at); }
+        accessible-role: list;
+        accessible-label: "Folders to show";
+        accessible-delegate-focus: self.at;
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow) { self.go(self.at + 1); return accept; }
+            if (e.text == Key.LeftArrow) { self.go(self.at - 1); return accept; }
+            if (e.text == Key.DownArrow) { self.go(self.at + 3); return accept; }
+            if (e.text == Key.UpArrow) { self.go(self.at - 3); return accept; }
+            if (e.text == " " || e.text == Key.Return) { root.flip(self.at); return accept; }
+            reject
+        }
+        for c[i] in root.choices: Rectangle {
+            property <bool> can: c.on || root.chosen < root.most;
+            x: mod(i, 3) * parent.width / 3;
+            y: floor(i / 3) * 34px;
+            width: parent.width / 3 - 4px;
+            height: 30px;
+            border-radius: 9px;
+            background: c.on ? T.accent : ta.has-hover && can ? T.hover : T.well;
+            accessible-role: checkbox;
+            accessible-label: c.name;
+            accessible-checkable: true;
+            accessible-checked: c.on;
+            accessible-enabled: can;
+            accessible-action-default => { root.flip(i); }
+            Text {
+                x: 8px;
+                width: parent.width - 16px;
+                text: c.name;
+                color: c.on ? T.on-accent : parent.can ? T.ink : T.dim;
+                font-family: T.mono;
+                font-size: 11.5px;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            ta := TouchArea {
+                mouse-cursor: parent.can ? MouseCursor.pointer : MouseCursor.default;
+                clicked => { root.flip(i); }
+            }
+            Ring { on: grid.has-focus && i == grid.at; round: 9px; gap: 0px; }
+        }
+    }
+    Label { text: root.chosen + " of " + root.most + " folders chosen. They show in the order you pick them."; }
 }

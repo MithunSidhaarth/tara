@@ -357,11 +357,31 @@ mod tests {
     #[test]
     fn app_folders_fit_beside_the_usual_widgets() {
         for (sw, sh) in SCREENS {
-            for rows in [1.0, 2.0] {
+            for rows in [1.0, 2.0, 3.0] {
                 let mut items: Vec<Item> = ["find", "clock", "favs", "used", "cal", "folders"].iter().map(|id| item(id)).collect();
-                items[5].sizes = [(372.0, rows * 216.0 - 12.0); 3]; // two folders, then four
+                items[5].sizes = [(372.0, rows * 216.0 - 12.0); 3]; // two folders, four, six
                 let out = arrange(&mut items, sw, sh);
                 check(&items, &out, sw, sh);
+            }
+        }
+    }
+
+    #[test]
+    fn app_folders_fit_beside_widgets_the_user_placed() {
+        for (sw, sh) in SCREENS {
+            let mut items: Vec<Item> = ["find", "clock", "favs", "used", "cal"].iter().map(|id| item(id)).collect();
+            let home = arrange(&mut items, sw, sh);
+            for (i, r) in items.iter_mut().zip(&home) {
+                i.spot = Some((r.x, r.y));
+                i.own_size = true;
+            }
+            items.push(item("folders"));
+            for rows in [1.0, 2.0, 3.0] {
+                items[5].sizes = [(372.0, rows * 216.0 - 12.0); 3];
+                let mut now = items.clone();
+                let out = arrange(&mut now, sw, sh);
+                check(&now, &out, sw, sh);
+                assert_eq!(out[..5], home[..], "the others stay where the user put them");
             }
         }
     }

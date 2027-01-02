@@ -17,7 +17,7 @@ mod sun;
 use config::Config;
 use layout::Rect;
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -60,7 +60,10 @@ type Shared = Rc<RefCell<State>>;
 /// menu, intro) covers the screen, so it is only shown while one of those is up.
 struct Wins {
     overlay: AppWindow,
-    widgets: Vec<(&'static str, AppWindow)>,
+    always: Vec<(&'static str, AppWindow)>,
+    /// App folders. Even a hidden window takes about 13 MB of graphics memory, so this one is
+    /// only made once the user switches it on. See `widgets_changed`.
+    folders: OnceCell<AppWindow>,
     /// where each widget is, in logical pixels from the top-left of the work area
     spots: RefCell<HashMap<&'static str, (f32, f32)>>,
     /// the windows that are showing right now
@@ -74,14 +77,18 @@ struct Wins {
 type Ui = Rc<Wins>;
 
 impl Wins {
+    fn widgets(&self) -> impl Iterator<Item = (&'static str, &AppWindow)> {
+        self.always.iter().map(|(id, ui)| (*id, ui)).chain(self.folders.get().map(|ui| ("folders", ui)))
+    }
+
     /// The window of a widget, or the overlay for "overlay".
     fn of(&self, id: &str) -> &AppWindow {
-        self.widgets.iter().find(|(w, _)| *w == id).map_or(&self.overlay, |(_, ui)| ui)
+        self.widgets().find(|(w, _)| *w == id).map_or(&self.overlay, |(_, ui)| ui)
     }
 
     fn all(&self) -> Vec<(&'static str, &AppWindow)> {
         let mut v = vec![("overlay", &self.overlay)];
-        v.extend(self.widgets.iter().map(|(id, ui)| (*id, ui)));
+        v.extend(self.widgets());
         v
     }
 
@@ -111,7 +118,7 @@ impl Wins {
 
     /// Display scaling. Known exactly once a window exists, estimated until then.
     fn scale(&self) -> f32 {
-        match self.widgets.iter().find(|(_, ui)| native_handle(ui) != 0) {
+        match self.widgets().find(|(_, ui)| native_handle(ui) != 0) {
             Some((_, ui)) => ui.window().scale_factor(),
             None => platform::system_scale(),
         }
@@ -163,18 +170,22 @@ fn main() -> Result<(), slint::PlatformError> {
     let _ = selector.select();
 
     let mut widgets = Vec::new();
-    for id in WIDGETS {
+    for id in WIDGETS.into_iter().filter(|id| *id != "folders") {
         widgets.push((id, new_window(id)?));
     }
     let w: Ui = Rc::new(Wins {
         overlay: new_window("overlay")?,
-        widgets,
+        always: widgets,
+        folders: OnceCell::new(),
         spots: RefCell::new(HashMap::new()),
         shown: RefCell::new(HashSet::new()),
         native_drag: Cell::new(false),
         menu_at: Cell::new(None),
     });
 
+    if visible(&cfg, "folders") {
+        let _ = w.folders.set(new_window("folders")?);
+    }
     for (_, ui) in w.all() {
         apply_prefs(ui, &cfg);
     }
@@ -186,7 +197,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let intro = cfg.welcome && cfg.motion != 2;
     if intro {
         w.overlay.set_intro(1);
-        for (_, ui) in &w.widgets {
+        for (_, ui) in w.widgets() {
             ui.set_arrived(false);
         }
     }
@@ -274,7 +285,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(w) = weak.upgrade() else { return };
             adopt_windows(&w);
             close_if_left(&w, &state);
-            if !placed.get() && w.widgets.iter().any(|(_, ui)| native_handle(ui) != 0) {
+            if !placed.get() && w.widgets().any(|(_, ui)| native_handle(ui) != 0) {
                 placed.set(true);
                 place_widgets(&w, &state); // again, now that the real display scale is known
             }
@@ -284,14 +295,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     for (id, ui) in w.all() {
-        // Alt+F4 puts the drawer away. Quitting is in Settings, so Tara can't end up running invisibly.
-        let weak = Rc::downgrade(&w);
-        ui.window().on_close_requested(move || {
-            if let (Some(w), "overlay") = (weak.upgrade(), id) {
-                close_drawer(&w);
-            }
-            slint::CloseRequestResponse::KeepWindowShown
-        });
+        keep_open(&w, id, ui);
     }
     {
         let weak = w.overlay.as_weak();
@@ -307,6 +311,54 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     slint::run_event_loop_until_quit()
+}
+
+/// Alt+F4 puts the drawer away and does nothing to a widget. Quitting is in Settings, so Tara
+/// can't end up running invisibly.
+fn keep_open(w: &Ui, id: &'static str, ui: &AppWindow) {
+    let weak = Rc::downgrade(w);
+    ui.window().on_close_requested(move || {
+        if let (Some(w), "overlay") = (weak.upgrade(), id) {
+            close_drawer(&w);
+        }
+        slint::CloseRequestResponse::KeepWindowShown
+    });
+}
+
+/// After a switch in Settings: saves, and shows what is on now. Makes the App folders window if
+/// they have just been switched on; it gets everything the other windows got when Tara started.
+fn widgets_changed(w: &Ui, state: &Shared) {
+    if w.folders.get().is_none() && visible(&state.borrow().cfg, "folders") {
+        match new_window("folders") {
+            Ok(ui) => {
+                apply_prefs(&ui, &state.borrow().cfg);
+                wire_window(w, state, "folders", &ui);
+                keep_open(w, "folders", &ui);
+                let _ = w.folders.set(ui);
+                // Windows makes the real window a moment later. Shown before that, it would take
+                // the keyboard from Settings (see `set_shown`)
+                let (weak, st) = (Rc::downgrade(w), state.clone());
+                let mut tries = 0;
+                poll(Duration::from_millis(15), move || {
+                    let Some(w) = weak.upgrade() else { return true };
+                    tries += 1;
+                    if native_handle(w.of("folders")) == 0 && tries < 100 {
+                        return false;
+                    }
+                    place_widgets(&w, &st);
+                    show_widgets(&w, &st);
+                    true
+                });
+                save_and_refresh(w, state);
+                w.overlay.set_show_folders(true); // the switch moves right away
+                return;
+            }
+            // the switch goes back to off
+            Err(_) => state.borrow_mut().cfg.widgets_on.retain(|o| o != "folders"),
+        }
+    }
+    save_and_refresh(w, state);
+    show_widgets(w, state);
 }
 
 /// Calls `f` every `every` until it returns true.
@@ -837,13 +889,15 @@ fn save_soon(state: &Shared) {
 // ---------------- widgets on the desktop ----------------
 
 /// In the order they claim their spot.
-const WIDGETS: [&str; 10] = ["find", "clock", "favs", "used", "cal", "screen", "note", "csage", "now", "arc"];
+const WIDGETS: [&str; 11] = ["find", "clock", "favs", "used", "cal", "screen", "note", "csage", "now", "arc", "folders"];
 
 fn visible(cfg: &Config, id: &str) -> bool {
     match id {
         "find" => true,
         "csage" => cfg.csage,
         "now" | "arc" => cfg.widgets_on.iter().any(|w| w == id),
+        // switched on but with no folder chosen there is nothing to show
+        "folders" => cfg.widgets_on.iter().any(|w| w == id) && !folder_keys(cfg).is_empty(),
         _ => !cfg.widgets_off.iter().any(|w| w == id),
     }
 }
@@ -863,6 +917,7 @@ fn show_widgets(w: &Wins, state: &Shared) {
     ui.set_show_screen(visible(&cfg, "screen"));
     ui.set_show_csage(visible(&cfg, "csage"));
     ui.set_show_arc(visible(&cfg, "arc"));
+    ui.set_show_folders(cfg.widgets_on.iter().any(|w| w == "folders"));
     let now = visible(&cfg, "now");
     ui.set_show_now(now);
     w.of("now").set_show_now(now);
@@ -1136,6 +1191,104 @@ fn favorite_indices(s: &State) -> Vec<usize> {
         .collect()
 }
 
+/// The most App folders there can be: three rows of two.
+const MAX_FOLDERS: usize = 6;
+
+/// The App folders to show. Skips a group that no longer exists, and anything past the limit.
+fn folder_keys(cfg: &Config) -> Vec<String> {
+    let groups = ordered_groups(cfg);
+    let mut out: Vec<String> = Vec::new();
+    for k in &cfg.folders {
+        let known = match k.strip_prefix("g:") {
+            Some(g) => groups.iter().any(|o| o == g),
+            None => k == "foryou" || k == "fav",
+        };
+        if known && !out.contains(k) && out.len() < MAX_FOLDERS {
+            out.push(k.clone());
+        }
+    }
+    out
+}
+
+fn folder_name(cfg: &Config, key: &str) -> String {
+    match key {
+        "foryou" => "Suggestions".into(),
+        "fav" => "Favorites".into(),
+        k => display_name(cfg, k.strip_prefix("g:").unwrap_or(k)),
+    }
+}
+
+/// The apps in a folder, best first. Hidden and uninstalled apps are never in it.
+fn folder_apps(s: &State, key: &str) -> Vec<usize> {
+    match key {
+        "foryou" => by_use(s, |a| used(&s.cfg, a)),
+        "fav" => favorite_indices(s), // the user's own order
+        k => {
+            let order = ordered_groups(&s.cfg);
+            by_use(s, |a| k.strip_prefix("g:") == Some(&group_of(&s.cfg, a, &order)))
+        }
+    }
+}
+
+/// Switches a folder on (last in line) or off. At the limit, only off.
+fn toggle_folder(cfg: &mut Config, key: &str) {
+    cfg.folders = folder_keys(cfg);
+    match cfg.folders.iter().position(|k| k == key) {
+        Some(p) => drop(cfg.folders.remove(p)),
+        None => {
+            cfg.folders.push(key.to_string());
+            cfg.folders = folder_keys(cfg); // drops one that is unknown or too many
+        }
+    }
+}
+
+fn delete_group(cfg: &mut Config, key: &str) -> bool {
+    if !cfg.custom_groups.iter().any(|c| c == key) {
+        return false;
+    }
+    cfg.custom_groups.retain(|c| c != key);
+    cfg.overrides.retain(|_, v| v != key);
+    cfg.group_order.retain(|o| o != key);
+    cfg.folders.retain(|f| f.strip_prefix("g:") != Some(key));
+    true
+}
+
+fn show_folders(w: &Wins, s: &State) {
+    let cfg = &s.cfg;
+    let keys = folder_keys(cfg);
+    let apps: Vec<Vec<AppItem>> =
+        keys.iter().map(|k| folder_apps(s, k).into_iter().take(7).map(|i| item(cfg, i, &s.apps[i])).collect()).collect();
+    // left alone when nothing changed, so the keyboard stays where it is
+    let have = w.folders.get().map(|ui| ui.get_folders()).unwrap_or_default();
+    let unchanged = have.row_count() == keys.len()
+        && have.iter().zip(keys.iter().zip(&apps)).all(|(h, (k, a))| h.key == k.as_str() && h.name == folder_name(cfg, k).as_str() && same(&h.apps, a));
+    if let (Some(ui), false) = (w.folders.get(), unchanged) {
+        ui.set_folders(model(
+            keys.iter()
+                .zip(apps)
+                .map(|(k, a)| Folder { key: k.into(), name: folder_name(cfg, k).into(), apps: model(a) })
+                .collect(),
+        ));
+    }
+
+    // the picker in Settings. Tara's own groups are only offered when they have apps
+    let groups = ordered_groups(cfg).into_iter().map(|g| format!("g:{g}"));
+    let choices: Vec<FolderChoice> = ["foryou".to_string(), "fav".to_string()]
+        .into_iter()
+        .chain(groups)
+        .map(|k| (keys.contains(&k), k))
+        .filter(|(on, k)| {
+            let own = k.strip_prefix("g:").is_none_or(|g| cfg.custom_groups.iter().any(|c| c == g));
+            *on || own || !folder_apps(s, k).is_empty()
+        })
+        .map(|(on, k)| FolderChoice { name: folder_name(cfg, &k).into(), key: k.into(), on })
+        .collect();
+    let ui = &w.overlay;
+    ui.set_folder_choices(model(choices));
+    ui.set_folders_chosen(keys.len() as i32);
+    ui.set_folders_most(MAX_FOLDERS as i32);
+}
+
 /// Rebuilds every list the UI shows from the apps and settings.
 fn refresh(w: &Wins, state: &Shared) {
     let ui = &w.overlay;
@@ -1174,6 +1327,8 @@ fn refresh(w: &Wins, state: &Shared) {
             })
             .collect(),
     ));
+
+    show_folders(w, &s);
 
     // drawer sidebar
     let for_you = by_use(&s, |a| used(cfg, a));
@@ -1360,6 +1515,9 @@ fn rename_group(cfg: &mut Config, key: &str, text: &str) -> Option<String> {
         for v in cfg.overrides.values_mut().filter(|v| *v == key) {
             *v = text.to_string();
         }
+        for f in cfg.folders.iter_mut().filter(|f| f.strip_prefix("g:") == Some(key)) {
+            *f = format!("g:{text}");
+        }
         Some(text.to_string())
     } else {
         cfg.renames.insert(key.to_string(), text.to_string());
@@ -1426,7 +1584,7 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
         }
         let step = w.overlay.get_intro();
         if step >= 2 {
-            for (_, ui) in &w.widgets {
+            for (_, ui) in w.widgets() {
                 ui.set_arrived(true);
             }
         }
@@ -1539,16 +1697,10 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
         save_and_refresh(&w, st);
     });
     on!(on_group_delete, |w, st, key: SharedString| {
-        {
-            let mut s = st.borrow_mut();
-            if !s.cfg.custom_groups.iter().any(|c| c == key.as_str()) {
-                return;
-            }
-            s.cfg.custom_groups.retain(|c| c != key.as_str());
-            s.cfg.overrides.retain(|_, v| v != key.as_str());
-            s.cfg.group_order.retain(|o| o != key.as_str());
+        if !delete_group(&mut st.borrow_mut().cfg, &key) {
+            return;
         }
-        save_and_refresh(&w, st);
+        widgets_changed(&w, st); // it may have been the last App folder
     });
     on!(on_group_move, |w, st, key: SharedString, dir: i32| {
         {
@@ -1568,14 +1720,14 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
         // a slider is moving in Settings: preview on the widgets, save when it's let go
         let mut preview = st.borrow().cfg.clone();
         read_prefs(&w.overlay, &mut preview);
-        for (_, ui) in &w.widgets {
+        for (_, ui) in w.widgets() {
             apply_prefs(ui, &preview);
         }
     });
     on!(on_prefs_changed, |w, st| {
         read_prefs(&w.overlay, &mut st.borrow_mut().cfg);
         let cfg = st.borrow().cfg.clone();
-        for (_, ui) in &w.widgets {
+        for (_, ui) in w.widgets() {
             apply_prefs(ui, &cfg);
         }
         let clock = w.of("clock");
@@ -1634,7 +1786,7 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
             let mut s = st.borrow_mut();
             if widget == "csage" {
                 s.cfg.csage = !s.cfg.csage;
-            } else if matches!(widget.as_str(), "now" | "arc") {
+            } else if matches!(widget.as_str(), "now" | "arc" | "folders") {
                 let on = &mut s.cfg.widgets_on;
                 match on.iter().position(|o| o == widget.as_str()) {
                     Some(p) => drop(on.remove(p)),
@@ -1647,8 +1799,11 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
             }
         }
         read_csage(&w, st);
-        save_and_refresh(&w, st);
-        show_widgets(&w, st);
+        widgets_changed(&w, st);
+    });
+    on!(on_toggle_folder, |w, st, key: SharedString| {
+        toggle_folder(&mut st.borrow_mut().cfg, &key);
+        widgets_changed(&w, st);
     });
     on!(on_toggle_startup, |w, _st| {
         platform::set_starts_with_windows(!platform::starts_with_windows());
@@ -1673,7 +1828,7 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
     });
     on!(on_replay, |w, st| {
         close_drawer(&w);
-        for (_, ui) in &w.widgets {
+        for (_, ui) in w.widgets() {
             ui.set_arrived(false);
         }
         w.overlay.set_frame(0);
@@ -1691,6 +1846,113 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Tara's state with these apps installed: name, and how often Windows says it was opened.
+    fn state_of(cfg: Config, apps: &[(&str, u32)]) -> State {
+        State {
+            apps: apps
+                .iter()
+                .map(|(name, os_uses)| App {
+                    name: name.to_string(),
+                    id: String::new(),
+                    auto_cat: 0,
+                    tint: [0; 3],
+                    image: Image::default(),
+                    full: false,
+                    tags: String::new(),
+                    os_uses: *os_uses,
+                })
+                .collect(),
+            cfg,
+            scanned: true,
+            tab: "all".into(),
+            area: (0, 0, 0, 0),
+            opened_at: Instant::now(),
+            cal_offset: 0,
+            groups: Rc::default(),
+            screen: Default::default(),
+            csage: Default::default(),
+        }
+    }
+
+    fn in_folder(s: &State, key: &str) -> Vec<String> {
+        folder_apps(s, key).into_iter().map(|i| s.apps[i].name.clone()).collect()
+    }
+
+    /// A group of the user's own with two apps in it, shown as a folder.
+    fn with_lab() -> Config {
+        let mut cfg = Config::default();
+        cfg.custom_groups.push("Lab".into());
+        for a in ["Mail", "Maps"] {
+            cfg.overrides.insert(a.into(), "Lab".into());
+        }
+        cfg.folders = vec!["foryou".into(), "g:Lab".into()];
+        cfg.widgets_on.push("folders".into());
+        cfg
+    }
+
+    #[test]
+    fn folders_are_off_until_switched_on() {
+        assert!(!visible(&Config::default(), "folders"));
+        let mut cfg = with_lab();
+        assert!(visible(&cfg, "folders"));
+        cfg.folders.clear(); // on, but none chosen
+        assert!(!visible(&cfg, "folders"));
+    }
+
+    #[test]
+    fn folders_follow_a_renamed_group() {
+        let mut cfg = with_lab();
+        rename_group(&mut cfg, "Lab", "Project").unwrap();
+        assert_eq!(folder_keys(&cfg), ["foryou", "g:Project"]);
+        assert_eq!(in_folder(&state_of(cfg, &[("Mail", 1), ("Maps", 5)]), "g:Project"), ["Maps", "Mail"]);
+        // Tara's own groups keep their key and only change their name
+        let mut cfg = Config { folders: vec!["g:Games".into()], ..Config::default() };
+        rename_group(&mut cfg, "Games", "Fun").unwrap();
+        assert_eq!((folder_keys(&cfg), folder_name(&cfg, "g:Games")), (vec!["g:Games".to_string()], "Fun".to_string()));
+    }
+
+    #[test]
+    fn a_deleted_group_takes_its_folder_along() {
+        let mut cfg = with_lab();
+        assert!(delete_group(&mut cfg, "Lab"));
+        assert_eq!(cfg.folders, ["foryou"]);
+        // a new group of the same name is not put back on the desktop
+        cfg.custom_groups.push("Lab".into());
+        assert_eq!(folder_keys(&cfg), ["foryou"]);
+        assert!(!delete_group(&mut cfg, "Games")); // one of Tara's own stays
+    }
+
+    #[test]
+    fn hidden_and_uninstalled_apps_leave_their_folders() {
+        let mut cfg = with_lab();
+        cfg.favorites = vec!["Notes".into(), "Gone".into(), "Mail".into(), "Maps".into()];
+        cfg.hidden.push("Maps".into());
+        let s = state_of(cfg, &[("Mail", 1), ("Maps", 5), ("Notes", 9)]);
+        assert_eq!(in_folder(&s, "g:Lab"), ["Mail"]);
+        assert_eq!(in_folder(&s, "foryou"), ["Notes", "Mail"]);
+        assert_eq!(in_folder(&s, "fav"), ["Notes", "Mail"]); // the user's order
+        // an emptied folder stays where the user put it
+        let s = state_of(with_lab(), &[("Notes", 9)]);
+        assert!(in_folder(&s, "g:Lab").is_empty());
+        assert_eq!(folder_keys(&s.cfg), ["foryou", "g:Lab"]);
+    }
+
+    #[test]
+    fn there_is_a_limit_to_folders() {
+        let mut cfg = Config::default();
+        for g in categorize::all_names() {
+            toggle_folder(&mut cfg, &format!("g:{g}"));
+        }
+        assert_eq!(cfg.folders.len(), MAX_FOLDERS);
+        toggle_folder(&mut cfg, "foryou");
+        assert_eq!(cfg.folders[0], "fav");
+        toggle_folder(&mut cfg, "g:No such group");
+        assert_eq!(cfg.folders.len(), MAX_FOLDERS - 1);
+        // a file edited by hand
+        cfg.folders = ["fav", "fav", "junk", "g:No such group", "foryou"].map(String::from).to_vec();
+        assert_eq!(folder_keys(&cfg), ["fav", "foryou"]);
+    }
 
     #[test]
     fn renaming_a_builtin_group_keeps_its_key() {
@@ -1714,34 +1976,10 @@ mod tests {
         // what Windows counted, what Tara counted just now
         let counts = [("Files", 1, 2), ("Mail", 6, 0), ("Maps", 4, 1), ("Notes", 0, 5), ("Unused", 0, 0), ("Web", 0, 4)];
         let mut cfg = Config::default();
-        let mut apps = Vec::new();
-        for (name, os_uses, here) in counts {
-            if here > 0 {
-                cfg.usage.insert(name.into(), (here, config::now_secs()));
-            }
-            apps.push(App {
-                name: name.into(),
-                id: String::new(),
-                auto_cat: 0,
-                tint: [0; 3],
-                image: Image::default(),
-                full: false,
-                tags: String::new(),
-                os_uses,
-            });
+        for (name, _, here) in counts.iter().filter(|c| c.2 > 0) {
+            cfg.usage.insert(name.to_string(), (*here, config::now_secs()));
         }
-        let s = State {
-            apps,
-            cfg,
-            scanned: true,
-            tab: "all".into(),
-            area: (0, 0, 0, 0),
-            opened_at: Instant::now(),
-            cal_offset: 0,
-            groups: Rc::default(),
-            screen: Default::default(),
-            csage: Default::default(),
-        };
+        let s = state_of(cfg, &counts.map(|(name, os_uses, _)| (name, os_uses)));
         let shown: Vec<_> = most_used(&s).iter().map(|&i| (s.apps[i].name.as_str(), launches(&s.cfg, &s.apps[i]))).collect();
         // Notes and Maps both have 5; the one opened from Tara lately comes first
         assert_eq!(shown, [("Mail", 6), ("Notes", 5), ("Maps", 5), ("Web", 4), ("Files", 3)]);
@@ -1889,7 +2127,97 @@ mod tests {
         assert_eq!(*log.borrow(), ["open 0", "menu 0", "open 3", "drawer fav", "drag", "drop"]);
         window.dispatch_event(PointerExited);
 
+        // the small icons open their own group, whatever kind of folder it is
+        log.borrow_mut().clear();
+        let keyed = |key: &str, first| Folder { key: key.into(), ..folder(key, first, 7) };
+        ui.set_folders(model(vec![keyed("foryou", 0), keyed("fav", 1), keyed("g:Study", 2)]));
+        size();
+        click(128.0, 128.0, left);
+        click(194.0 + 128.0, 128.0, left);
+        click(128.0, 216.0 + 128.0, left);
+        assert_eq!(*log.borrow(), ["drawer foryou", "drawer fav", "drawer g:Study"]);
+        window.dispatch_event(PointerExited);
+        ui.set_folders(model(sets[0].1.clone()));
+        size();
+
+        // and the keyboard: Tab goes from icon to icon, Enter opens
+        log.borrow_mut().clear();
+        let key = |k: slint::SharedString| {
+            window.dispatch_event(KeyPressed { text: k.clone() });
+            window.dispatch_event(KeyReleased { text: k });
+            slint::platform::update_timers_and_animations();
+        };
+        let (tab, enter) = (|| slint::platform::Key::Tab.into(), || slint::platform::Key::Return.into());
+        window.dispatch_event(WindowActiveChanged(true));
+        for _ in 0..2 {
+            key(tab());
+        }
+        key(enter());
+        for _ in 0..9 {
+            key(tab()); // past the 4 and the 3 of the first folders, to "show all" of the third
+        }
+        key(enter());
+        assert_eq!(*log.borrow(), ["open 1", "drawer fav"]);
+
+        // The names have no glass behind them, only whatever wallpaper there is. On white, the
+        // worst one, what touches the letters must still be dark enough to read them.
+        let draw = || {
+            let slint::PhysicalSize { width: pw, height: ph, .. } = window.size();
+            let mut px = vec![PremultipliedRgbaColor::default(); (pw * ph) as usize];
+            window.request_redraw();
+            assert!(window.draw_if_needed(|r| {
+                r.render(&mut px, pw as usize);
+            }));
+            (px, pw as usize)
+        };
+        let (px, pw) = draw();
+        let rows = ((PAD + 186.0) * SCALE) as usize..((PAD + 202.0) * SCALE) as usize;
+        let letter = |i: usize| px[i].red > 250;
+        let (mut sum, mut n) = (0.0, 0.0);
+        for i in rows.flat_map(|y| y * pw + 3..(y + 1) * pw - 3) {
+            let clear = [i - 1, i, i + 1, i - pw, i + pw].iter().all(|&j| px[j].red < 8);
+            let beside = [i - 3, i + 3, i - 3 * pw, i + 3 * pw].iter().any(|&j| letter(j));
+            if clear && beside {
+                let v = (255 - px[i].alpha) as f32 / 255.0; // white showing through
+                sum += if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+                n += 1.0;
+            }
+        }
+        let contrast = 1.05 / (sum / n + 0.05);
+        assert!(n > 200.0 && contrast >= 4.5, "names on white: {contrast:.2} over {n} pixels");
+
         let Some(out) = std::env::var_os("TARA_PICTURES").map(std::path::PathBuf::from) else { return };
+        let save = |name: &str, px: &[PremultipliedRgbaColor], pw: u32, back: &dyn Fn(u32, u32) -> [f32; 3]| {
+            let rgb: Vec<u8> = px
+                .iter()
+                .enumerate()
+                .flat_map(|(i, p)| {
+                    let b = back(i as u32 % pw, i as u32 / pw);
+                    let over = |c: u8, b: f32| (c as f32 + b * (255 - p.alpha) as f32 / 255.0).min(255.0) as u8;
+                    [over(p.red, b[0]), over(p.green, b[1]), over(p.blue, b[2])]
+                })
+                .collect();
+            image::save_buffer(out.join(format!("{name}.png")), &rgb, pw, px.len() as u32 / pw, image::ColorType::Rgb8).unwrap();
+        };
+        // the name of the icon that has the keyboard, and its ring
+        let (px, pw) = draw();
+        save("ember-keyboard", &px, pw as u32, &|_, _| [0.0; 3]);
+        // every look on a light, a dark and a busy wallpaper, at 100% scaling
+        window.dispatch_event(ScaleFactorChanged { scale_factor: 1.0 });
+        ui.set_folders(model(sets[0].1[2..].to_vec()));
+        window.set_size(slint::PhysicalSize::new(404, 236));
+        for (id, l) in look::LOOKS.iter() {
+            apply_prefs(&ui, &Config { look: id.to_string(), glass: l.glass, corners: l.corners, glow: l.glow, ..Config::default() });
+            slint::platform::update_timers_and_animations();
+            let (px, pw) = draw();
+            save(&format!("names-{id}-light"), &px, pw as u32, &|_, _| [255.0; 3]);
+            save(&format!("names-{id}-dark"), &px, pw as u32, &|_, _| [12.0; 3]);
+            save(&format!("names-{id}-busy"), &px, pw as u32, &|x, y| {
+                let k = (x / 5 * 7 + y / 4 * 13 + (x / 9) * (y / 7)) % 9;
+                [[250.0, 250.0, 245.0], [30.0, 90.0, 40.0], [240.0, 190.0, 60.0]][(k % 3) as usize].map(|c: f32| c * (1.0 - k as f32 * 0.05))
+            });
+        }
+        window.dispatch_event(ScaleFactorChanged { scale_factor: SCALE });
         for look in ["ember", "dawn", "paper"] {
             let l = look::by_name(look);
             let cfg = Config { look: look.into(), glass: l.glass, corners: l.corners, glow: l.glow, ..Config::default() };
@@ -1897,12 +2225,8 @@ mod tests {
             for (set, folders) in &sets {
                 ui.set_folders(model(folders.clone()));
                 size();
-                let slint::PhysicalSize { width: pw, height: ph, .. } = window.size();
-                let mut px = vec![PremultipliedRgbaColor::default(); (pw * ph) as usize];
-                window.request_redraw();
-                assert!(window.draw_if_needed(|r| {
-                    r.render(&mut px, pw as usize);
-                }));
+                let (px, pw) = draw();
+                let (pw, ph) = (pw as u32, (px.len() / pw) as u32);
                 let sky = |y: f32| {
                     let [a, b, c] = l.sky;
                     let (from, to) = if y < b.1 { (a, b) } else { (b, c) };
@@ -1912,17 +2236,35 @@ mod tests {
                         p + (q - p) * f
                     })
                 };
-                let rgb: Vec<u8> = px
-                    .iter()
-                    .enumerate()
-                    .flat_map(|(i, p)| {
-                        let back = sky((i as u32 / pw) as f32 / ph as f32);
-                        let over = |c: u8, b: f32| (c as f32 + b * (255 - p.alpha) as f32 / 255.0).min(255.0) as u8;
-                        [over(p.red, back[0]), over(p.green, back[1]), over(p.blue, back[2])]
-                    })
-                    .collect();
-                image::save_buffer(out.join(format!("{look}-{set}.png")), &rgb, pw, ph, image::ColorType::Rgb8).unwrap();
+                save(&format!("{look}-{set}"), &px, pw, &|_, y| sky(y as f32 / ph as f32));
             }
+        }
+        // the picker in Settings
+        ui.set_mode("overlay".into());
+        ui.set_looks(model(look::LOOKS.iter().map(|(_, l)| look_info(l)).collect()));
+        ui.set_area_w(1100.0);
+        ui.set_area_h(700.0);
+        ui.global::<T>().set_motion(2); // no opening animation
+        ui.set_drawer_open(true);
+        ui.set_drawer_go(true);
+        ui.set_view(2);
+        ui.set_drawer_title("SETTINGS".into());
+        ui.set_show_folders(true);
+        ui.set_folders_most(MAX_FOLDERS as i32);
+        ui.set_folders_chosen(MAX_FOLDERS as i32);
+        let names = ["Suggestions", "Favorites", "Study", "Semester 6 project and lab work", "Games", "Design", "Music", "Work", "New group"];
+        ui.set_folder_choices(model(names.iter().enumerate().map(|(i, n)| FolderChoice { key: (*n).into(), name: (*n).into(), on: i < MAX_FOLDERS }).collect()));
+        window.set_size(slint::PhysicalSize::new(1100 * SCALE as u32, 700 * SCALE as u32));
+        for look in ["ember", "paper"] {
+            let l = look::by_name(look);
+            apply_prefs(&ui, &Config { look: look.into(), glass: l.glass, corners: l.corners, glow: l.glow, ..Config::default() });
+            slint::platform::update_timers_and_animations();
+            draw();
+            let position = slint::LogicalPosition::new(700.0, 400.0);
+            window.dispatch_event(PointerScrolled { position, delta_x: 0.0, delta_y: -560.0 });
+            slint::platform::update_timers_and_animations();
+            let (px, pw) = draw();
+            save(&format!("settings-{look}"), &px, pw as u32, &|_, _| [40.0; 3]);
         }
     }
 
