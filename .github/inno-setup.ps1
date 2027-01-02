@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 $version = '6.7.3'
 $sha256 = '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732'
 
-if (-not $env:RUNNER_TEMP) { throw 'This installs Inno Setup, so it only runs on GitHub Actions' }
+if ($env:GITHUB_ACTIONS -ne 'true' -or -not $env:RUNNER_TEMP) { throw 'This installs Inno Setup, so it only runs on GitHub Actions' }
 $setup = "$env:RUNNER_TEMP\innosetup-$version.exe"
 $dir = "$env:RUNNER_TEMP\innosetup-$version"
 $tag = 'is-' + $version.Replace('.', '_')
