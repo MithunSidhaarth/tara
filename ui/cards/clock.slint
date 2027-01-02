@@ -22,7 +22,7 @@ export component ClockCard inherits Rectangle {
     // Neon
     if T.clock-style == 0: Rectangle {
         Head { text: "~/" + root.day; }
-        if root.size > 0: RightCap { y: 16px; right: root.end; text: root.when; color: T.accent-text; font-weight: 500; }
+        if root.size > 0: RightCap { y: 17px; right: root.end; text: root.when; color: T.accent-text; font-weight: 500; }
         big := Num {
             deep: true;
             text: root.time;

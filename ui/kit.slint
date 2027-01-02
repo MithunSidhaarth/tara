@@ -214,9 +214,9 @@ export component AppCell inherits Rectangle {
         y: 9px + root.lift;
     }
     Text {
-        x: 4px;
+        x: (root.width - self.width) / 2;
         y: root.icon + (root.one-line ? 13px : 16px);
-        width: root.width - 8px;
+        width: root.width - (root.one-line ? 4px : 8px);
         height: root.text-size * (root.one-line ? 1.5 : 2.8);
         text: root.app.name;
         color: T.ink;

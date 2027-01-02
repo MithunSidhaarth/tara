@@ -17,9 +17,9 @@ export component FavoritesCard inherits Rectangle {
     if apps.length == 0: Empty { text: "Nothing pinned yet.\nRight-click any app and add it to favorites."; }
     for a[i] in root.apps: AppCell {
         visible: i < root.cols * root.rows;
-        x: 10px + mod(i, root.cols) * 88px;
+        x: 22px + mod(i, root.cols) * self.width;
         y: 35px + floor(i / root.cols) * 96px;
-        width: 88px;
+        width: (root.width - 44px) / root.cols;
         height: 78px;
         icon: 44px;
         text-size: 11.5px;

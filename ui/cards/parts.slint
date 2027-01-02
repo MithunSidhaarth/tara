@@ -64,6 +64,8 @@ export component Num inherits Rectangle {
     property <length> fs: min(size, size * (room / max(1px, probe.preferred-width)));
     out property <length> ink-right: left + probe.preferred-width * (fs / size);
     // Anton's digits start 0.02 em into their box and 0.311 em below its top
+    // the clock's layers are drawn for 144 px digits and shrink with them
+    property <float> d: deep ? fs / 144px : 1;
     property <length> tx: left - fs * 0.02;
     property <length> ty: top - fs * 0.311;
     x: 0;
@@ -78,8 +80,8 @@ export component Num inherits Rectangle {
     }
     if deep && T.glow: Rectangle {
         for o in [[-3, 0], [3, 0], [0, -3], [0, 3]]: Text {
-            x: root.tx + o[0] * 1px;
-            y: root.ty + o[1] * 1px;
+            x: root.tx + o[0] * 1px * root.d;
+            y: root.ty + o[1] * 1px * root.d;
             text: root.text;
             font-family: T.display;
             font-size: root.fs;
@@ -88,16 +90,16 @@ export component Num inherits Rectangle {
     }
     // depth: the same digits stacked back and down, getting darker
     for k in root.deep ? [7, 6, 5, 4, 3, 2, 1] : [4, 3, 2, 1]: Text {
-        x: root.tx + k * (root.deep ? 0.75px : 0.7px);
-        y: root.ty + k * (root.deep ? 1px : 0.9px);
+        x: root.tx + k * root.d * (root.deep ? 0.75px : 0.7px);
+        y: root.ty + k * root.d * (root.deep ? 1px : 0.9px);
         text: root.text;
         font-family: T.display;
         font-size: root.fs;
         color: T.accent.mix(#120102, root.deep ? 0.62 - k * 0.065 : 0.58 - k * 0.09);
     }
     if deep: Text {
-        x: root.tx - 0.8px;
-        y: root.ty - 1px;
+        x: root.tx - 0.8px * root.d;
+        y: root.ty - 1px * root.d;
         text: root.text;
         font-family: T.display;
         font-size: root.fs;
