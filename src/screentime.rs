@@ -40,10 +40,19 @@ impl Log {
         }
     }
 
-    /// Forgets every day, on disk too.
-    pub fn clear(&mut self) {
-        self.days.clear();
-        storage::remove(&storage::file("screentime.json"));
+    /// Forgets every day, on disk too. False if the disk didn't let go of it; then nothing is
+    /// forgotten here either, so the widget never looks cleared when it isn't.
+    #[must_use]
+    pub fn clear(&mut self) -> bool {
+        self.clear_at(&storage::file("screentime.json"))
+    }
+
+    fn clear_at(&mut self, p: &std::path::Path) -> bool {
+        let gone = storage::remove(p);
+        if gone {
+            self.days.clear();
+        }
+        gone
     }
 
     pub fn add(&mut self, day: NaiveDate, secs: u64, app: Option<&str>) {
@@ -138,6 +147,44 @@ mod tests {
         log.add(NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(), 10, None);
         log.add(day(17), 10, None);
         assert_eq!(log.days.len(), 1);
+    }
+
+    /// A screentime.json with this content in its own folder.
+    fn sample(name: &str, content: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("tara-screen-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("screentime.json");
+        std::fs::write(&p, content).unwrap();
+        p
+    }
+
+    #[test]
+    fn a_bad_day_hides_only_itself() {
+        let p = sample("bad-day", r#"{"days":{"2026-12-15":{"total":60},"2026-12-16":{"total":"lots"},"2026-12-17":{"total":120}}}"#);
+        let log: Log = storage::read(&p);
+        assert_eq!((log.total(day(15)), log.total(day(16)), log.total(day(17))), (60, 0, 120));
+        assert!(p.with_extension("bad.json").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn clearing_says_so_when_it_did_not_work() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let p = sample("held", r#"{"days":{"2026-12-17":{"total":60}}}"#);
+        let mut log: Log = storage::read(&p);
+        // another program has the file and shares nothing
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&p).unwrap();
+        assert!(!log.clear_at(&p));
+        assert_eq!(log.total(day(17)), 60);
+        drop(held);
+        // it lets others read and write, but not delete: the file is emptied
+        let held = std::fs::OpenOptions::new().read(true).share_mode(3).open(&p).unwrap();
+        assert!(log.clear_at(&p));
+        assert_eq!((log.total(day(17)), storage::read::<Log>(&p).total(day(17))), (0, 0));
+        drop(held);
+        assert!(log.clear_at(&p));
+        assert!(!p.exists());
     }
 
     #[test]

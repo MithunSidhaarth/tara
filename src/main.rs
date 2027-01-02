@@ -536,6 +536,8 @@ fn fit_overlay(w: &Wins, state: &Shared) {
 fn show_overlay(w: &Ui, state: &Shared) {
     fit_overlay(w, state);
     state.borrow_mut().opened_at = Instant::now();
+    // Task Manager can change this while Tara runs
+    w.overlay.set_startup(platform::starts_with_windows());
     w.set_shown("overlay", true);
     let weak = Rc::downgrade(w);
     let mut tries = 0;
@@ -1611,8 +1613,11 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
         w.overlay.set_startup(platform::starts_with_windows());
     });
     on!(on_clear_screen_time, |w, st| {
-        st.borrow_mut().screen.clear();
+        let cleared = st.borrow_mut().screen.clear();
         show_screen_time(&w, st);
+        if !cleared {
+            platform::message("Your screen time could not be deleted, because another program is using the file. Close that program and try again.");
+        }
     });
     on!(on_reset_widgets, |w, st| {
         {
