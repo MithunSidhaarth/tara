@@ -31,16 +31,7 @@ jobs:
       - name: Build the installer
         shell: pwsh
         run: |
-          function Find-Iscc {
-            Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue |
-              Select-Object -First 1 -ExpandProperty FullName
-          }
-          $iscc = Find-Iscc
-          if (-not $iscc) {
-            choco install innosetup -y --no-progress
-            $iscc = Find-Iscc
-          }
-          if (-not $iscc) { throw "Inno Setup could not be found or installed" }
+          $iscc = ./.github/inno-setup.ps1
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"').Matches[0].Groups[1].Value
           & $iscc "/DAppVersion=$version" installer\tara.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -58,6 +49,9 @@ jobs:
           New-Item -ItemType Directory -Force $data, "$menu\Startup" | Out-Null
           '{"favorites":["Sample"]}' | Out-File "$data\config.json" -Encoding ascii
           '{"days":{}}' | Out-File "$data\screentime.json" -Encoding ascii
+
+          # the tests before this made the key; start without it, so 'ticked' shows that setup can make it
+          if (Test-Path $run) { Remove-Item $run -Recurse }
 
           # startup off by default, on when ticked, and carried over from the old shortcut
           foreach ($case in 'plain', 'ticked', 'old shortcut') {

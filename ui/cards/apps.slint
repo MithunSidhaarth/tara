@@ -58,10 +58,10 @@ export component MostUsedCard inherits Rectangle {
             text: r.rank;
             font-family: T.display;
             font-size: 19px;
-            color: i == 0 ? T.accent-text : T.dim;
+            color: T.quiet(i == 0 ? T.accent-text : T.dim, ta.has-hover);
         }
         Tile { x: root.small ? 12px : 42px; y: 6px; size: 32px; app: r.app; lit: ta.has-hover; }
-        times := RightCap { y: 0; height: parent.height; vertical-alignment: center; right: parent.width - 12px; text: r.count; font-size: 11px; color: T.muted; }
+        times := RightCap { y: 0; height: parent.height; vertical-alignment: center; right: parent.width - 12px; text: r.count; font-size: 11px; color: T.quiet(T.muted, ta.has-hover); }
         Text {
             x: parent.name-x;
             y: root.small ? 12px : 5px;

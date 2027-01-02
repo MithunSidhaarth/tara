@@ -3,7 +3,7 @@
 
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{Map, Value};
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -22,20 +22,38 @@ pub fn file(name: &str) -> PathBuf {
 }
 
 /// Copies `p` to its ".bad.json" (or other) neighbour. If that fails, `p` is left alone from now on.
-pub fn back_up(p: &Path, ext: &str) {
+pub fn back_up(p: &Path, ext: impl AsRef<std::ffi::OsStr>) {
     if std::fs::copy(p, p.with_extension(ext)).is_err() {
         KEEP.lock().unwrap().push(p.into());
     }
 }
 
+/// The names for copies of a file that could not be read: ".bad.json", ".bad-2.json" and so on.
+fn bad_copies(p: &Path) -> Vec<PathBuf> {
+    (1..=5).map(|i| p.with_extension(if i == 1 { "bad.json".into() } else { format!("bad-{i}.json") })).collect()
+}
+
+/// Keeps a copy of a file that could not be read. The first copies always stay, because they
+/// hold what the user really had. Once all five names are taken, only the last one is replaced.
+fn keep_bad(p: &Path) {
+    let now = std::fs::read(p).ok();
+    let copies = bad_copies(p);
+    // the same file again, for example when nothing was saved since the last start
+    if now.is_some() && copies.iter().any(|c| std::fs::read(c).ok() == now) {
+        return;
+    }
+    let free = copies.iter().position(|c| !c.exists()).unwrap_or(copies.len() - 1);
+    back_up(p, if free == 0 { "bad.json".into() } else { format!("bad-{}.json", free + 1) });
+}
+
 /// Reads a file. No file means defaults. A value that makes no sense falls back to its own
-/// default and the rest is kept; the file as it was stays beside it as ".bad.json".
+/// default and the rest is kept; a copy of the file as it was stays beside it (see `keep_bad`).
 pub fn read<T: DeserializeOwned + Default>(p: &Path) -> T {
     let bytes = match std::fs::read(p) {
         Ok(b) => b,
         Err(e) if e.kind() == ErrorKind::NotFound => return T::default(),
         Err(_) => {
-            back_up(p, "bad.json");
+            keep_bad(p);
             return T::default();
         }
     };
@@ -44,24 +62,42 @@ pub fn read<T: DeserializeOwned + Default>(p: &Path) -> T {
     if let Ok(v) = serde_json::from_slice(json) {
         return v;
     }
-    back_up(p, "bad.json");
+    keep_bad(p);
     let Ok(mut map) = serde_json::from_slice::<Map<String, Value>>(json) else { return T::default() };
+    let fits = |k: &str, v: Value| serde_json::from_value::<T>(Value::Object(Map::from_iter([(k.to_string(), v)]))).is_ok();
     map.retain(|k, v| {
-        let alone = Map::from_iter([(k.clone(), v.clone())]);
-        serde_json::from_value::<T>(Value::Object(alone)).is_ok()
+        if fits(k, v.clone()) {
+            return true;
+        }
+        // a list of things by name, such as the days of screen time: drop only the bad ones
+        let Some(inside) = v.as_object_mut() else { return false };
+        inside.retain(|name, one| fits(k, Value::Object(Map::from_iter([(name.clone(), one.clone())]))));
+        fits(k, v.clone())
     });
     serde_json::from_value(Value::Object(map)).unwrap_or_default()
 }
 
 /// Deletes a file and the copies Tara made of it, because the user asked for it to be gone.
-pub fn remove(p: &Path) {
-    for f in [p.into(), p.with_extension("bad.json"), p.with_extension("json.tmp")] {
-        let _ = std::fs::remove_file(f);
+/// What another program keeps open is emptied instead. False if something is still there.
+#[must_use]
+pub fn remove(p: &Path) -> bool {
+    let mut gone = true;
+    for f in bad_copies(p).into_iter().chain([p.with_extension("json.tmp"), p.into()]) {
+        let ok = match std::fs::remove_file(&f) {
+            Ok(()) => true,
+            Err(e) if e.kind() == ErrorKind::NotFound => true,
+            Err(_) => std::fs::write(&f, "{}").is_ok(),
+        };
+        gone &= ok;
     }
-    KEEP.lock().unwrap().retain(|k| k != p);
+    if gone {
+        KEEP.lock().unwrap().retain(|k| k != p);
+    }
+    gone
 }
 
-/// Writes beside the file, then swaps, so a crash can't leave half a file.
+/// Writes beside the file, then swaps, so a crash can't leave half a file. It waits until the new
+/// file is really on the disk first; otherwise a power cut after the swap could leave it empty.
 pub fn write<T: Serialize>(p: &Path, value: &T) {
     if KEEP.lock().unwrap().iter().any(|k| k == p) {
         return;
@@ -71,7 +107,11 @@ pub fn write<T: Serialize>(p: &Path, value: &T) {
     }
     if let Ok(s) = serde_json::to_string_pretty(value) {
         let tmp = p.with_extension("json.tmp");
-        if std::fs::write(&tmp, s).is_ok() {
+        let on_disk = std::fs::File::create(&tmp).and_then(|mut f| {
+            f.write_all(s.as_bytes())?;
+            f.sync_all()
+        });
+        if on_disk.is_ok() {
             let _ = std::fs::rename(&tmp, p);
         }
     }
@@ -128,6 +168,28 @@ mod tests {
     }
 
     #[test]
+    fn a_second_accident_keeps_the_first_copy() {
+        let p = sample("twice", b"");
+        for i in 1..=8 {
+            std::fs::write(&p, format!("broken {i}")).unwrap();
+            // reading the same broken file twice makes one copy
+            let _: Config = read(&p);
+            let _: Config = read(&p);
+        }
+        let kept: Vec<String> = bad_copies(&p).iter().map(|c| std::fs::read_to_string(c).unwrap()).collect();
+        assert_eq!(kept, ["broken 1", "broken 2", "broken 3", "broken 4", "broken 8"]);
+        assert_eq!(std::fs::read_dir(p.parent().unwrap()).unwrap().count(), 6);
+    }
+
+    #[test]
+    fn a_save_replaces_the_file_and_leaves_no_temporary_one() {
+        let p = sample("save", b"{}");
+        write(&p, &Config { note: "buy tape".into(), ..Config::default() });
+        assert_eq!(read::<Config>(&p).note, "buy tape");
+        assert!(!p.with_extension("json.tmp").exists());
+    }
+
+    #[test]
     fn a_byte_order_mark_is_fine() {
         let cfg: Config = read(&sample("bom", b"\xef\xbb\xbf{\"favorites\":[\"Notes\"]}"));
         assert_eq!(cfg.favorites, ["Notes"]);
@@ -137,15 +199,18 @@ mod tests {
     fn removing_takes_the_copies_along() {
         let p = sample("remove", b"not json");
         let _: Config = read(&p);
-        remove(&p);
+        std::fs::write(p.with_extension("bad-2.json"), "older").unwrap();
+        assert!(remove(&p));
         assert_eq!(std::fs::read_dir(p.parent().unwrap()).unwrap().count(), 0);
     }
 
     #[test]
     fn what_cannot_be_backed_up_is_not_overwritten() {
         let p = sample("locked", b"not json");
-        // a folder in the way makes the copy fail
-        std::fs::create_dir_all(p.with_extension("bad.json")).unwrap();
+        // folders in the way make the copy fail
+        for c in bad_copies(&p) {
+            std::fs::create_dir_all(c).unwrap();
+        }
         let cfg: Config = read(&p);
         write(&p, &cfg);
         assert_eq!(std::fs::read(&p).unwrap(), b"not json");

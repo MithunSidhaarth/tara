@@ -5,7 +5,7 @@ import {
     AppItem, UsedRow, Tab, GroupRow, AppRow, CalDay, ScreenDay, ScreenApp, CsageLimit, CsageAccount, LookInfo, T, Tile, AppCell, Rim, Card, Head, IconBtn, TabRow, Btn, Section, Para, MenuRow, LimitBar
 } from "kit.slint";
 import { Settings } from "settings.slint";
-import { AboutSlint } from "std-widgets.slint";
+import { AboutSlint, Palette } from "std-widgets.slint";
 import { NowPlaying, NowPlayingCard } from "cards/now-playing.slint";
 import { ClockCard } from "cards/clock.slint";
 import { Today, CalendarCard } from "cards/calendar.slint";
@@ -342,6 +342,7 @@ export component AppWindow inherits Window {
     in property <[UsedRow]> used-rows;
     in property <[Tab]> tabs;
     in property <string> tab-key;
+    in property <int> tab-at; // where tab-key is in tabs
     in property <int> view; // 0 apps, 1 customize, 2 settings, 3 about
     in property <int> tab-serial;
     in property <string> drawer-title;
@@ -536,7 +537,7 @@ export component AppWindow inherits Window {
                 }
                 return reject;
             }
-            if (root.drawer-open && root.view == 0 && !root.menu-open) {
+            if (root.drawer-open && root.view == 0 && !root.menu-open && !pages.has-focus) {
                 if (e.text == Key.DownArrow) {
                     root.move-sel(root.grid-cols);
                     return accept;
@@ -955,53 +956,90 @@ export component AppWindow inherits Window {
                     background: T.line;
                 }
 
-                // sidebar
-                Flickable {
-                    x: 10px;
-                    y: 74px;
-                    width: root.side - 20px;
-                    height: root.dh - 74px - 34px - 131px;
-                    content-height: root.tabs.length * 39px;
-                    for t[i] in root.tabs: TabRow {
-                        x: 0;
-                        y: i * 39px;
-                        width: root.side - 20px;
-                        text: t.name;
-                        sup: t.count;
-                        active: root.tab-key == t.key && !(root.query != "" && root.view == 0);
-                        clicked => { root.select-tab(t.key); }
+                // sidebar: one stop for Tab, then the arrow keys go through the pages
+                pages := FocusScope {
+                    x: 0;
+                    y: 0;
+                    width: root.side;
+                    height: root.dh;
+                    focus-on-click: false;
+                    accessible-role: tab-list;
+                    accessible-label: "Pages";
+                    accessible-delegate-focus: self.at;
+                    // the page that is open: the tabs, then Customize, Settings and About
+                    property <int> at: root.view > 0 ? root.tabs.length + root.view - 1 : root.tab-at;
+                    function go(i: int) {
+                        if (i < 0 || i > root.tabs.length + 2 || i == self.at) {
+                            return;
+                        }
+                        if (i < root.tabs.length) {
+                            tab-area.content-y = clamp(tab-area.content-y, min(0px, tab-area.height - (i + 1) * 39px), -i * 39px);
+                            root.select-tab(root.tabs[i].key);
+                        } else {
+                            root.select-tab(i == root.tabs.length ? "customize" : i == root.tabs.length + 1 ? "settings" : "about");
+                        }
+                        // opening a page puts the keyboard in the search box
+                        self.focus();
                     }
-                }
-                Rectangle {
-                    x: 18px;
-                    y: root.dh - 34px - 129px;
-                    width: root.side - 36px;
-                    height: 1px;
-                    background: T.line;
-                }
-                TabRow {
-                    x: 10px;
-                    y: root.dh - 34px - 121px;
-                    width: root.side - 20px;
-                    text: "Customize";
-                    active: root.view == 1;
-                    clicked => { root.select-tab("customize"); }
-                }
-                TabRow {
-                    x: 10px;
-                    y: root.dh - 34px - 82px;
-                    width: root.side - 20px;
-                    text: "Settings";
-                    active: root.view == 2;
-                    clicked => { root.select-tab("settings"); }
-                }
-                TabRow {
-                    x: 10px;
-                    y: root.dh - 34px - 43px;
-                    width: root.side - 20px;
-                    text: "About";
-                    active: root.view == 3;
-                    clicked => { root.select-tab("about"); }
+                    key-pressed(e) => {
+                        if (e.text == Key.DownArrow) { self.go(self.at + 1); return accept; }
+                        if (e.text == Key.UpArrow) { self.go(self.at - 1); return accept; }
+                        if (e.text == Key.Home) { self.go(0); return accept; }
+                        if (e.text == Key.End) { self.go(root.tabs.length + 2); return accept; }
+                        if (e.text == " " || e.text == Key.Return) { root.focus-input(); return accept; }
+                        reject
+                    }
+                    tab-area := Flickable {
+                        x: 10px;
+                        y: 74px;
+                        width: root.side - 20px;
+                        height: root.dh - 74px - 34px - 131px;
+                        content-height: root.tabs.length * 39px;
+                        for t[i] in root.tabs: TabRow {
+                            x: 0;
+                            y: i * 39px;
+                            width: root.side - 20px;
+                            text: t.name;
+                            sup: t.count;
+                            keyed: pages.has-focus && i == pages.at;
+                            active: root.tab-key == t.key && !(root.query != "" && root.view == 0);
+                            clicked => { root.select-tab(t.key); }
+                        }
+                    }
+                    Rectangle {
+                        x: 18px;
+                        y: root.dh - 34px - 129px;
+                        width: root.side - 36px;
+                        height: 1px;
+                        background: T.line;
+                    }
+                    TabRow {
+                        x: 10px;
+                        y: root.dh - 34px - 121px;
+                        width: root.side - 20px;
+                        text: "Customize";
+                        keyed: pages.has-focus && pages.at == root.tabs.length;
+                        active: root.view == 1;
+                        clicked => { root.select-tab("customize"); }
+                    }
+                    TabRow {
+                        x: 10px;
+                        y: root.dh - 34px - 82px;
+                        width: root.side - 20px;
+                        text: "Settings";
+                        keyed: pages.has-focus && pages.at == root.tabs.length + 1;
+                        active: root.view == 2;
+                        clicked => { root.select-tab("settings"); }
+                    }
+                    TabRow {
+                        x: 10px;
+                        y: root.dh - 34px - 43px;
+                        width: root.side - 20px;
+                        text: "About";
+                        keyed: pages.has-focus && pages.at == root.tabs.length + 2;
+                        active: root.view == 3;
+                        clicked => { root.select-tab("about"); }
+                    }
                 }
                 Rectangle {
                     x: root.side;
@@ -1212,7 +1250,7 @@ export component AppWindow inherits Window {
                                 height: parent.height;
                                 vertical-alignment: center;
                                 text: r.app.name;
-                                color: r.app.hidden ? T.dim : T.ink;
+                                color: r.app.hidden ? T.quiet(T.dim, ar-ta.has-hover) : T.ink;
                                 font-family: T.ui;
                                 font-size: 13px;
                                 font-weight: 500;
@@ -1277,6 +1315,8 @@ export component AppWindow inherits Window {
                     width: root.dw - root.side - 2px;
                     height: root.dh - 135px - 35px;
                     clip: true;
+                    // the badge takes its colours from here; on its own it follows Windows, not the look
+                    init => { Palette.color-scheme = T.light ? ColorScheme.light : ColorScheme.dark; }
                     Flickable {
                         content-height: about-col.preferred-height + 28px;
                         about-col := VerticalLayout {
@@ -1301,7 +1341,13 @@ export component AppWindow inherits Window {
                             Section { text: "// licences"; }
                             Para { text: "Tara is released under the MIT licence. It is built with Slint, used under the Slint Royalty-free License 2.0. The fonts are Anton, Host Grotesk and JetBrains Mono, under the SIL Open Font License 1.1."; }
                             Para { text: "The installer puts every licence text in Tara's licenses folder."; }
-                            AboutSlint { }
+                            HorizontalLayout {
+                                alignment: start;
+                                AboutSlint {
+                                    width: 200px;
+                                    height: 140px;
+                                }
+                            }
                         }
                     }
                 }

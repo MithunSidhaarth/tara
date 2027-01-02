@@ -139,7 +139,8 @@ begin
        mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
   begin
     DeleteFile(Data + '.json');
-    DeleteFile(Data + '.bad.json');
+    // .bad.json, .bad-2.json and so on: copies Tara kept of a damaged record
+    DelTree(Data + '.bad*.json', False, True, False);
     DeleteFile(Data + '.json.tmp');
   end;
 end;

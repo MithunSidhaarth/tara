@@ -13,7 +13,7 @@ component Weekday inherits Text {
     text: ["m", "t", "w", "t", "f", "s", "s"][i];
     font-family: T.mono;
     font-size: 11px;
-    color: i >= 5 ? T.accent-text : T.dim;
+    color: i >= 5 ? T.weekend : T.dim;
 }
 
 component DayCell inherits Rectangle {

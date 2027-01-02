@@ -149,7 +149,8 @@ impl Config {
         // 0.1.0 saw what is now Dawn.
         let look = if self.other.contains_key("csage_hide_names") { self.look.clone() } else { "dawn".into() };
         self.set_look(if look == "dawn-fixed" { "dawn" } else { &look });
-        // 1 was "Frost tint" there and is "Neon" here
+        // 1 was "Frost tint" there and is "Neon" here. Frost tint is gone, so those users get Glass,
+        // the style nearest to it. 2 was "Mono" (white icons), also gone, and is "Bare" here.
         if self.icon_style == 1 {
             self.icon_style = 0;
         }

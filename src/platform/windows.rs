@@ -25,7 +25,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::System::Registry::{
     RegCloseKey, RegDeleteKeyValueW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW, HKEY, HKEY_CURRENT_USER, KEY_READ,
-    REG_SZ, RRF_RT_REG_SZ,
+    REG_BINARY, REG_ROUTINE_FLAGS, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ,
 };
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
@@ -47,7 +47,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, DefWindowProcW, EnumChildWindows, FindWindowExW, FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow,
-    GetMessageW, GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
+    GetMessageW, MessageBoxW, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, GWLP_WNDPROC, GWL_EXSTYLE, GWL_STYLE,
     GW_HWNDPREV, HTCAPTION, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, MSG, SM_CXSCREEN, SM_CYSCREEN,
     SPI_GETWORKAREA, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
@@ -289,9 +289,36 @@ pub fn launch(id: &str) {
 /// The installer and the uninstaller use this same entry, so there is only ever one.
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 
-/// Whether Windows starts Tara when the user signs in.
+/// Where Windows notes what the user switched off in Task Manager's list of startup apps.
+const APPROVED_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");
+
+/// The "Tara" value under one of those two keys, as raw bytes.
+fn startup_value(key: PCWSTR, kind: REG_ROUTINE_FLAGS) -> Option<Vec<u8>> {
+    let mut buf = vec![0u8; 4096];
+    let mut len = buf.len() as u32;
+    let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, key, w!("Tara"), kind, None, Some(buf.as_mut_ptr() as *mut c_void), Some(&mut len)) };
+    buf.truncate(len as usize);
+    (read == ERROR_SUCCESS).then_some(buf)
+}
+
+/// What the startup entry says when it starts this copy of Tara.
+/// Quoted, because the path can have spaces in it.
+fn startup_command() -> Option<String> {
+    Some(format!("\"{}\"", std::env::current_exe().ok()?.display()))
+}
+
+/// An odd first byte means off there. Tara only reads this: it is the user's choice.
+fn off_in_task_manager() -> bool {
+    startup_value(APPROVED_KEY, RRF_RT_REG_BINARY).is_some_and(|v| v.first().is_some_and(|b| b & 1 == 1))
+}
+
+/// Whether Windows really starts this copy of Tara when the user signs in.
 pub fn starts_with_windows() -> bool {
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Tara"), RRF_RT_REG_SZ, None, None, None) == ERROR_SUCCESS }
+    let Some(bytes) = startup_value(RUN_KEY, RRF_RT_REG_SZ) else { return false };
+    let wide: Vec<u16> = bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+    let saved = String::from_utf16_lossy(&wide);
+    let this = startup_command().is_some_and(|c| saved.trim_end_matches('\0').eq_ignore_ascii_case(&c));
+    this && !off_in_task_manager()
 }
 
 /// Switches that on or off for this user only. A copy running on test settings leaves it alone.
@@ -304,12 +331,22 @@ pub fn set_starts_with_windows(on: bool) {
             let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Tara"));
             return;
         }
-        let Ok(exe) = std::env::current_exe() else { return };
-        // quoted, because the path can have spaces in it
-        let value = HSTRING::from(format!("\"{}\"", exe.display()));
+        let Some(command) = startup_command() else { return };
+        let value = HSTRING::from(command);
         let bytes = (value.len() as u32 + 1) * 2;
         let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Tara"), REG_SZ.0, Some(value.as_ptr() as *const c_void), bytes);
     }
+    if off_in_task_manager() {
+        message("Tara is switched off in Task Manager, so Windows won't start it. Open Task Manager, choose Startup apps, and enable Tara there.");
+    }
+}
+
+/// Shows a message in a window of its own. On its own thread, so Tara keeps running behind it.
+pub fn message(text: &str) {
+    let text = HSTRING::from(text);
+    std::thread::spawn(move || unsafe {
+        MessageBoxW(HWND::default(), &text, w!("Tara"), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+    });
 }
 
 fn hwnd(raw: isize) -> HWND {
@@ -764,4 +801,41 @@ where
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Uses the real "Tara" startup entry, so it only runs on GitHub's throwaway machines.
+    #[test]
+    fn the_startup_switch_shows_what_windows_will_do() {
+        if std::env::var_os("GITHUB_ACTIONS").is_none() {
+            return;
+        }
+        let put = |key: PCWSTR, kind: u32, bytes: &[u8]| {
+            let r = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key, w!("Tara"), kind, Some(bytes.as_ptr() as *const c_void), bytes.len() as u32) };
+            assert!(r == ERROR_SUCCESS);
+        };
+        set_starts_with_windows(true);
+        assert!(starts_with_windows());
+
+        // switched off in Task Manager, then on again
+        put(APPROVED_KEY, REG_BINARY.0, &[3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
+        assert!(!starts_with_windows());
+        put(APPROVED_KEY, REG_BINARY.0, &[2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(starts_with_windows());
+
+        // the entry starts some other copy
+        let other: Vec<u8> = "\"C:\\Elsewhere\\tara.exe\"\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        put(RUN_KEY, REG_SZ.0, &other);
+        assert!(!starts_with_windows());
+
+        set_starts_with_windows(true);
+        assert!(starts_with_windows());
+        set_starts_with_windows(false);
+        assert!(!starts_with_windows());
+        assert!(startup_value(RUN_KEY, RRF_RT_REG_SZ).is_none());
+        unsafe { assert!(RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED_KEY, w!("Tara")) == ERROR_SUCCESS) };
+    }
 }

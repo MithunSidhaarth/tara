@@ -547,6 +547,8 @@ fn fit_overlay(w: &Wins, state: &Shared) {
 fn show_overlay(w: &Ui, state: &Shared) {
     fit_overlay(w, state);
     state.borrow_mut().opened_at = Instant::now();
+    // Task Manager can change this while Tara runs
+    w.overlay.set_startup(platform::starts_with_windows());
     w.set_shown("overlay", true);
     let weak = Rc::downgrade(w);
     let mut tries = 0;
@@ -758,6 +760,7 @@ fn apply_prefs(ui: &AppWindow, cfg: &Config) {
     let t = ui.global::<T>();
     let lk = look::by_name(&cfg.look);
     let base = lk.anchors();
+    t.set_december(lk.name == "Ember");
     t.set_light(lk.light);
     t.set_base_body1(hex(base.body[0]));
     t.set_base_body2(hex(base.body[1]));
@@ -1173,6 +1176,7 @@ fn refresh(w: &Wins, state: &Shared) {
             tabs.push(Tab { key: format!("g:{g}").into(), name: display_name(cfg, g).into(), count: count as i32 });
         }
     }
+    ui.set_tab_at(tabs.iter().position(|t| t.key == s.tab.as_str()).unwrap_or(0) as i32);
     ui.set_tabs(model(tabs));
     ui.set_tab_key(s.tab.clone().into());
 
@@ -1639,8 +1643,11 @@ fn wire_window(wins: &Ui, state: &Shared, id: &'static str, ui: &AppWindow) {
         w.overlay.set_startup(platform::starts_with_windows());
     });
     on!(on_clear_screen_time, |w, st| {
-        st.borrow_mut().screen.clear();
+        let cleared = st.borrow_mut().screen.clear();
         show_screen_time(&w, st);
+        if !cleared {
+            platform::message("Your screen time could not be deleted, because another program is using the file. Close that program and try again.");
+        }
     });
     on!(on_reset_widgets, |w, st| {
         {

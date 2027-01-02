@@ -27,6 +27,8 @@ pub struct Look {
     pub tint: Option<u32>,
     /// How dark the middle and bottom of the glass get: shares of `base`.
     pub steps: (f32, f32),
+    /// The same for the drawer.
+    pub panel: f32,
     pub text: u32,
     /// Opacity of `text` for quieter and for tiny text, 0..0xff.
     pub muted: u8,
@@ -86,7 +88,7 @@ impl Look {
         Anchors {
             body: [self.base, scaled(self.steps.0), scaled(self.steps.1)],
             card: scaled(0.27),
-            panel: scaled(0.2),
+            panel: scaled(self.panel),
             menu: scaled(0.22),
             sel: scaled(0.42),
         }
@@ -110,6 +112,7 @@ pub const LOOKS: [(&str, Look); 10] = [
             base: 0x1a1012,
             tint: None,
             steps: (0.4, 0.12),
+            panel: 0.2,
             text: 0xf3e9e0,
             muted: 0xc4,
             dim: 0xa8,
@@ -128,7 +131,7 @@ pub const LOOKS: [(&str, Look); 10] = [
         "dawn",
         Look {
             name: "Dawn",
-            blurb: "Soft morning glass that follows the clock.",
+            blurb: "Soft morning glass with a peach glow.",
             light: false,
             sky: [(0x3d63b8, 0.0), (0x7da0d8, 0.55), (0xf1c7a6, 1.0)],
             g1: 0x3b3040,
@@ -138,6 +141,7 @@ pub const LOOKS: [(&str, Look); 10] = [
             base: 0x2b2434,
             tint: None,
             steps: (0.4, 0.12),
+            panel: 0.2,
             text: 0xfff4ee,
             muted: 0xc4,
             dim: 0xb7,
@@ -166,6 +170,7 @@ pub const LOOKS: [(&str, Look); 10] = [
             base: 0x0d1c12,
             tint: None,
             steps: (0.4, 0.12),
+            panel: 0.2,
             text: 0xc8f5cf,
             muted: 0xc8,
             dim: 0xc8,
@@ -194,6 +199,7 @@ pub const LOOKS: [(&str, Look); 10] = [
             base: 0x151f38,
             tint: None,
             steps: (0.4, 0.12),
+            panel: 0.2,
             text: 0xeef3ff,
             muted: 0xc4,
             dim: 0xae,
@@ -222,6 +228,7 @@ pub const LOOKS: [(&str, Look); 10] = [
             base: 0xfdfaf2,
             tint: None,
             steps: (0.4, 0.12),
+            panel: 0.2,
             text: 0x1d1a14,
             muted: 0xc4,
             dim: 0xaf,
@@ -250,6 +257,7 @@ pub const LOOKS: [(&str, Look); 10] = [
             base: 0x243320,
             tint: Some(0x7a9a4a),
             steps: (0.5, 0.2),
+            panel: 0.2,
             text: 0xeef5e4,
             muted: 0xc4,
             dim: 0xc0,
@@ -278,6 +286,7 @@ pub const LOOKS: [(&str, Look); 10] = [
             base: 0x12486b,
             tint: Some(0x2f9ad8),
             steps: (0.6, 0.3),
+            panel: 0.35,
             text: 0xeef8ff,
             muted: 0xde,
             dim: 0xde,
@@ -306,6 +315,7 @@ pub const LOOKS: [(&str, Look); 10] = [
             base: 0x341526,
             tint: Some(0xc23a6b),
             steps: (0.5, 0.2),
+            panel: 0.2,
             text: 0xfff0ee,
             muted: 0xc4,
             dim: 0xa1,
@@ -334,6 +344,7 @@ pub const LOOKS: [(&str, Look); 10] = [
             base: 0x26282c,
             tint: None,
             steps: (0.4, 0.12),
+            panel: 0.2,
             text: 0xf4f5f7,
             muted: 0xca,
             dim: 0xca,
@@ -362,6 +373,7 @@ pub const LOOKS: [(&str, Look); 10] = [
             base: 0x000000,
             tint: Some(0x000000),
             steps: (0.4, 0.12),
+            panel: 0.2,
             text: 0xffffff,
             muted: 0xc4,
             dim: 0x88,
@@ -443,10 +455,13 @@ mod tests {
     /// KNOWN lists what misses and how far, so it stays visible and can't get worse.
     #[test]
     fn every_look_reads_on_its_glass() {
-        const KNOWN: [(&str, &str, f64); 2] = [
+        const KNOWN: [(&str, &str, f64); 4] = [
             // Ember's red is the approved December colour; 2.97 only over a white wallpaper
             ("ember", "accent", 2.95),
             ("ember", "accent text", 2.95),
+            // December's own, kept as they were: its fainter weekend letters, and no change on hover
+            ("ember", "weekend", 2.21),
+            ("ember", "hovered row", 4.38),
         ];
         let mut bad = Vec::new();
         for (id, l) in &LOOKS {
@@ -469,10 +484,34 @@ mod tests {
             check("dim", worst(l.text, l.dim), 4.5);
             check("accent text", worst(l.accent_text, 0xff), 4.5);
             check("accent", worst(l.accent, 0xff), 3.0);
+            // `weekend` and `quiet` in ui/kit.slint
+            let december = *id == "ember";
+            check("weekend", worst(l.accent_text, if december { 0xbf } else { 0xff }), 4.5);
+            let lit = if l.light { l.text } else { 0xffffff };
+            let hovered = all
+                .iter()
+                .map(|&s| {
+                    let row = over(s, rgb(lit), 13.0 / 255.0);
+                    contrast(over(row, rgb(l.text), if december { l.dim as f64 / 255.0 } else { 1.0 }), row)
+                })
+                .fold(f64::INFINITY, f64::min);
+            check("hovered row", hovered, 4.5);
+            // `warn` in ui/kit.slint, on a Claude card row, which is T.deep(48 / 255)
+            let (warn, deep, part) = if l.light { (0x7a4200, l.text, 0.3) } else { (0xffc24d, 0x000000, 1.0) };
+            assert!(include_str!("../ui/kit.slint").contains(&format!("#{warn:06x}")));
+            let warned = [0x000000, 0xffffff]
+                .into_iter()
+                .flat_map(|w| surfaces(l, rgb(w)).into_iter().take(3)) // the widget glass
+                .map(|s| contrast(rgb(warn), over(s, rgb(deep), part * 48.0 / 255.0)))
+                .fold(f64::INFINITY, f64::min);
+            check("warning", warned, 4.5);
             check("on accent", contrast(rgb(l.on_accent), rgb(l.accent)), 4.5);
             check("ticket", contrast(rgb(l.ink), rgb(l.paper)), 4.5);
         }
         assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+        // fading accent text anywhere else would slip past the checks above
+        let ui = concat!(include_str!("../ui/app.slint"), include_str!("../ui/settings.slint"));
+        assert!(!ui.contains("accent-text.with-alpha"));
     }
 
     /// The CEO approved these on the real December app.

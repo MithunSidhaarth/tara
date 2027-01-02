@@ -46,6 +46,7 @@ export global T {
     in-out property <color> accent: #ff3524;
 
     // The look, set from src/look.rs. The defaults are Ember, the December design.
+    in property <bool> december: true;          // Ember: stays exactly the 17 December design
     in property <bool> light: false;            // Paper: dark text on light glass
     in property <color> base-body1: #1a1012;    // what the glass is made of, before the tint
     in property <color> base-body2: #0a0506;
@@ -87,15 +88,20 @@ export global T {
     out property <duration> step: motion == 2 ? 0ms : motion == 1 ? 40ms : 90ms;
 
     out property <length> radius: corners * 1px;
-    // accent as small text; a colour the user picked is used as it is
-    out property <color> accent-text: accent == look-accent ? look-accent-text : accent;
+    // accent as small text. A colour the user picked is used as it is on dark glass; on light glass
+    // the pale ones would vanish, so there it is ink
+    out property <color> accent-text: accent == look-accent ? look-accent-text : light ? ink : accent;
+    // the calendar's weekend letters
+    out property <color> weekend: december ? accent-text.with-alpha(0.75) : accent-text;
+    // quiet text on a row that lights up under the pointer, which costs it contrast
+    public pure function quiet(c: color, hovered: bool) -> color { return hovered && !december ? ink : c; }
     // a raised or outlined part of the glass: white on dark glass, ink on light
     public pure function lit(a: float) -> color { return light ? ink.with-alpha(a) : Colors.white.with-alpha(a); }
     // a part sunk into the glass
     public pure function deep(a: float) -> color { return light ? ink.with-alpha(a * 0.3) : Colors.black.with-alpha(a); }
     // running out
-    out property <color> warn: light ? #8a4b00 : #ffc24d;
-    out property <brush> warn-bar: light ? @linear-gradient(90deg, #a85a00 0%, #8a4b00 100%) : @linear-gradient(90deg, #ff9d2e 0%, #ffd166 100%);
+    out property <color> warn: light ? #7a4200 : #ffc24d;
+    out property <brush> warn-bar: light ? @linear-gradient(90deg, #a85a00 0%, #7a4200 100%) : @linear-gradient(90deg, #ff9d2e 0%, #ffd166 100%);
     // space around each widget, inside its window, for the shadow and glow
     out property <length> pad: 16px;
     // what the glass is mixed from; without its own it follows the accent, also a custom one
@@ -482,9 +488,10 @@ export component IconBtn inherits Rectangle {
         : @linear-gradient(180deg, T.lit(26 / 255) 0%, T.lit(6 / 255) 100%);
     border-width: 1px;
     border-color: @linear-gradient(160deg, T.lit(56 / 255) 0%, T.lit(8 / 255) 55%, T.accent.with-alpha(0.35) 100%);
-    drop-shadow-blur: 5px;
-    drop-shadow-offset-y: 2px;
-    drop-shadow-color: #00000090;
+    // the button is see-through, so a dark shadow would grey it out on light glass
+    drop-shadow-blur: T.light ? 3px : 5px;
+    drop-shadow-offset-y: T.light ? 1px : 2px;
+    drop-shadow-color: T.light ? #3c28121f : #00000090;
     opacity: active ? 1 : 0.25;
     animate background { duration: T.quick; }
     Path {
@@ -506,12 +513,34 @@ export component IconBtn inherits Rectangle {
     }
 }
 
+// Every control gets one: a ring around it while it has the keyboard.
+export component Ring inherits Rectangle {
+    in property <bool> on;
+    in property <length> round: 10px;
+    in property <length> gap: 2px;
+    if root.on: Rectangle {
+        x: -root.gap - 2px;
+        y: -root.gap - 2px;
+        width: root.width + 2 * root.gap + 4px;
+        height: root.height + 2 * root.gap + 4px;
+        border-radius: root.round + root.gap + 2px;
+        border-width: 2px;
+        border-color: T.accent;
+    }
+}
+
 export component TabRow inherits Rectangle {
     in property <string> text;
     in property <string> sup;
     in property <bool> active;
+    in property <bool> keyed; // the keyboard is on it
     callback clicked();
     height: 36px;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
     border-radius: 10px;
     background: active ? T.sel : ta.has-hover ? T.hover : transparent;
     animate background { duration: T.quick; }
@@ -545,12 +574,14 @@ export component TabRow inherits Rectangle {
         text: root.sup;
         font-family: T.mono;
         font-size: 11px;
-        color: root.active ? T.accent-text : T.dim;
+        color: root.active ? T.accent-text : T.quiet(T.dim, ta.has-hover);
     }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+    // inside the row: the list around it clips
+    Ring { on: root.keyed; round: 10px; gap: -2px; }
 }
 
 // Tells the page being scrolled where the control with the keyboard is, so it can bring it into view.
@@ -562,22 +593,6 @@ export global Reveal {
         top = y;
         tall = h;
         count += 1;
-    }
-}
-
-// Every control gets one: a ring around it while it has the keyboard.
-export component Ring inherits Rectangle {
-    in property <bool> on;
-    in property <length> round: 10px;
-    in property <length> gap: 2px;
-    if root.on: Rectangle {
-        x: -root.gap - 2px;
-        y: -root.gap - 2px;
-        width: root.width + 2 * root.gap + 4px;
-        height: root.height + 2 * root.gap + 4px;
-        border-radius: root.round + root.gap + 2px;
-        border-width: 2px;
-        border-color: T.accent;
     }
 }
 
@@ -629,7 +644,7 @@ export component Seg inherits Rectangle {
                     padding-right: 13px;
                     Text {
                         text: o;
-                        color: i == root.value ? T.on-accent : T.muted;
+                        color: i == root.value ? T.on-accent : T.quiet(T.muted, ta.has-hover);
                         font-family: T.mono;
                         font-size: 12px;
                         font-weight: i == root.value ? 500 : 400;
