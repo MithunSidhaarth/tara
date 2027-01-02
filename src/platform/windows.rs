@@ -25,7 +25,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::System::Registry::{
     RegCloseKey, RegDeleteKeyValueW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW, HKEY, HKEY_CURRENT_USER, KEY_READ,
-    REG_BINARY, REG_ROUTINE_FLAGS, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ,
+    REG_ROUTINE_FLAGS, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ,
 };
 use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
@@ -806,6 +806,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::System::Registry::REG_BINARY;
 
     /// Uses the real "Tara" startup entry, so it only runs on GitHub's throwaway machines.
     #[test]
