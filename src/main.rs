@@ -94,7 +94,12 @@ impl Wins {
             return;
         }
         let ui = self.of(id);
-        let done = if on { ui.show() } else { ui.hide() };
+        let done = match (on, id) {
+            (true, "overlay") => ui.show(),
+            // a widget switched on in Settings must not take the keyboard from it
+            (true, _) => platform::keep_active(|| ui.show()),
+            (false, _) => ui.hide(),
+        };
         if done.is_ok() {
             if on {
                 self.shown.borrow_mut().insert(id);

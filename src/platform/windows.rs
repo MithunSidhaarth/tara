@@ -41,7 +41,7 @@ use windows::Win32::UI::HiDpi::{
     GetDpiForSystem, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetLastInputInfo, RegisterHotKey, ReleaseCapture, LASTINPUTINFO, MOD_ALT, MOD_NOREPEAT, MOD_SHIFT, VK_SPACE,
+    GetActiveWindow, GetLastInputInfo, RegisterHotKey, ReleaseCapture, SetActiveWindow, LASTINPUTINFO, MOD_ALT, MOD_NOREPEAT, MOD_SHIFT, VK_SPACE,
 };
 use windows::Win32::UI::Shell::{
     BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, IShellItemImageFactory,
@@ -478,6 +478,19 @@ unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
     CallWindowProcW(prev, h, msg, wp, lp)
 }
 
+/// Runs `f`, and gives the keyboard back to the Tara window that had it if `f` took it away.
+/// Showing a window does that, and the drawer closes when it is no longer in front.
+pub fn keep_active<R>(f: impl FnOnce() -> R) -> R {
+    let before = unsafe { GetActiveWindow() };
+    let out = f();
+    unsafe {
+        if !before.is_invalid() && GetActiveWindow() != before && IsWindowVisible(before).as_bool() {
+            let _ = SetActiveWindow(before);
+        }
+    }
+    out
+}
+
 /// Takes charge of one of Tara's windows. Safe to call again for a window already done.
 pub fn adopt(raw: isize, pinned: bool) {
     if raw == 0 || info(raw).is_some() {
@@ -851,6 +864,39 @@ mod tests {
         assert!(!asks(WM_POWERBROADCAST, 4)); // going to sleep
         assert!(!asks(WM_PAINT, 0));
     }
+
+    /// Settings closes when it is no longer in front, so a widget that is switched on there must
+    /// not become the active window. Uses two tiny plain windows outside the screen.
+    #[test]
+    fn a_widget_that_is_shown_leaves_the_keyboard_where_it_is() {
+        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, ShowWindow, SW_HIDE, SW_SHOW};
+        unsafe {
+            let make = || {
+                CreateWindowExW(Default::default(), w!("STATIC"), w!("test"), WS_POPUP, -3000, -3000, 8, 8, None, None, None, None).unwrap()
+            };
+            let (settings, widget) = (make(), make());
+            let show = |kept: bool| {
+                let _ = ShowWindow(widget, SW_HIDE);
+                let _ = ShowWindow(settings, SW_SHOW);
+                let _ = SetActiveWindow(settings);
+                assert!(GetActiveWindow() == settings);
+                if kept {
+                    let _ = keep_active(|| ShowWindow(widget, SW_SHOW));
+                } else {
+                    let _ = ShowWindow(widget, SW_SHOW);
+                }
+                assert!(IsWindowVisible(widget).as_bool());
+                GetActiveWindow()
+            };
+            assert!(show(false) == widget, "Windows itself activates it, or this test shows nothing");
+            assert!(show(true) == settings);
+            adopt(widget.0 as isize, true);
+            assert!(show(true) == settings); // and when it is switched off and on again
+            let _ = DestroyWindow(widget);
+            let _ = DestroyWindow(settings);
+        }
+    }
+
     use windows::Win32::System::Registry::REG_BINARY;
 
     /// Uses the real "Tara" startup entry, so it only runs on GitHub's throwaway machines.

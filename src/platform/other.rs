@@ -73,6 +73,10 @@ pub fn activity() -> super::Activity {
 pub fn system_scale() -> f32 {
     1.0
 }
+pub fn keep_active<R>(f: impl FnOnce() -> R) -> R {
+    f()
+}
+
 pub fn adopt(_raw: isize, _pinned: bool) {}
 pub fn keep_on_desktop() {}
 pub fn starts_with_windows() -> bool {
