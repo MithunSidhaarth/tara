@@ -13,7 +13,7 @@ Built in Rust with [Slint](https://slint.dev): one small native program, no brow
 - **Clock** in three styles: Neon, Terminal or Clean. 12 or 24 hour, seconds optional.
 - **Calendar** with today marked and month arrows. Click the month name to jump back.
 - **Favorites**: right-click any app and add it.
-- **Most used**: your top 3, 5 or 8, counted from Windows' own records plus launches from Tara.
+- **Most used**: your top 3 to 8 apps, counted from Windows' own records plus launches from Tara.
 - **Screen time** (off by default): today's total, the last seven days and your top three apps.
   Tara counts only while this widget is on, and not while the PC is locked or you step away. It
   keeps 60 days in `%APPDATA%\Tara\screentime.json`, which never leaves the PC. Settings has a
@@ -22,10 +22,15 @@ Built in Rust with [Slint](https://slint.dev): one small native program, no brow
 - **Claude Code usage** (off by default): each account's 5 hour and weekly limits, as
   [csage](https://github.com/MithunSidhaarth/csage) last saved them on this PC. Tara reads that
   one file. It never runs csage, never switches accounts and never shows an email address.
+- **Now playing** (off by default): the track Windows says is playing, and on the large size the
+  previous, play and next buttons. Titles are only shown on the card, not saved. While the card is
+  off, nothing is read.
+- **Day arc** (off by default): sunrise, sunset and where the sun is now. Pick your city from the
+  list in Settings. The times are worked out on your PC, without looking up your location.
 - **Prompt bar**: click it for the app drawer.
 
-Drag a widget by any empty part to move it. Drag its bottom-right corner to resize it.
-Widgets never land on top of each other, and they remember where you left them.
+Drag a widget by any empty part to move it. Drag its bottom-right corner to resize it:
+bigger cards show more. Widgets make room for each other, and they remember where you left them.
 
 ## The app drawer
 
@@ -40,6 +45,8 @@ Widgets never land on top of each other, and they remember where you left them.
 
 Open the drawer and pick **Settings**:
 
+- ten looks: Ember (the default, red on black), Dawn, Terminal, Midnight, Paper, Forest, Harbor,
+  Sunset, Graphite and High contrast
 - accent color (presets, or any hue)
 - glass opacity, corner roundness, glow
 - icon style: Glass, Neon or Bare
@@ -95,11 +102,17 @@ The installer script is `installer/tara.iss` (Inno Setup 6).
 
 | Path | What's in it |
 | --- | --- |
-| `ui/app.slint` | Widgets, drawer, settings and animation |
+| `ui/app.slint` | The windows, the drawer and animation |
+| `ui/cards/` | One file per widget |
+| `ui/settings.slint` | The Settings page |
+| `ui/kit.slint` | Shared parts: glass, buttons, colors |
 | `src/main.rs` | Start-up, data, callbacks |
+| `src/look.rs` | The ten looks |
 | `src/layout.rs` | Widget placement without overlaps |
 | `src/icons.rs` | Icon trimming, rounding and colors |
 | `src/screentime.rs` | Screen time counting |
+| `src/media.rs` | Now playing, from Windows' media controls |
+| `src/sun.rs` | Sunrise and sunset, and the city list |
 | `src/csage.rs` | Reading the limits csage saved |
 | `src/config.rs`, `src/storage.rs` | Settings, and carrying older ones over |
 | `src/platform/windows.rs` | App list, icons, launching, desktop windows, hotkey |
