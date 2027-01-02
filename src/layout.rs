@@ -201,7 +201,7 @@ fn slots(items: &[Item], sw: f32, sh: f32) -> Vec<Option<Rect>> {
 
 /// Gives every widget a place, and makes the ones the user hasn't sized smaller if that is
 /// what it takes. Returns each item's rectangle; its size and zoom are changed in place.
-/// A spot the user chose is only ever moved to bring it back on screen.
+/// A spot the user chose only gives way to the edge of the screen, or to a placed widget before it.
 pub fn arrange(items: &mut [Item], sw: f32, sh: f32) -> Vec<Rect> {
     let wanted = items.to_vec();
     let mut best = slots(items, sw, sh);
@@ -227,7 +227,7 @@ pub fn arrange(items: &mut [Item], sw: f32, sh: f32) -> Vec<Rect> {
     for (i, item) in items.iter().enumerate() {
         if let Some((x, y)) = item.spot {
             let (w, h) = item.wh();
-            out[i] = nearest_free(Rect { x, y, w, h }, &[], sw, sh); // only back on screen
+            out[i] = nearest_free(Rect { x, y, w, h }, &taken, sw, sh);
             taken.push(out[i]);
         }
     }
@@ -401,6 +401,50 @@ mod tests {
         items[9].spot = Some((3000.0, 40.0));
         let out = arrange(&mut items, 2048.0, 1280.0);
         assert!(out[9].x + out[9].w <= 2048.0);
+    }
+
+    /// A spot after being saved and read back: it is stored as a fraction of the screen.
+    fn saved((x, y): (f32, f32), from: (f32, f32), to: (f32, f32)) -> Option<(f32, f32)> {
+        Some((x / from.0 * to.0, y / from.1 * to.1))
+    }
+
+    #[test]
+    fn a_placed_widget_that_grows_pushes_the_next_one_aside() {
+        for (sw, sh) in [(1920.0, 1032.0), (1536.0, 816.0), (1366.0, 720.0)] {
+            let mut items = vec![item("favs"), item("used")];
+            items[0].sizes = [(372.0, 126.0); 3]; // one row of favorites
+            items[0].spot = Some((600.0, 40.0));
+            items[1].spot = Some((600.0, 184.0));
+            let out = arrange(&mut items, sw, sh);
+            assert_eq!((out[1].x, out[1].y), (600.0, 184.0));
+            items[0].sizes = [(372.0, 222.0); 3]; // a fifth favorite starts a second row
+            let out = arrange(&mut items, sw, sh);
+            assert_eq!((out[0].x, out[0].y), (600.0, 40.0));
+            check(&items, &out, sw, sh);
+        }
+    }
+
+    #[test]
+    fn a_placed_layout_survives_a_smaller_screen_and_comes_back() {
+        let big = (1920.0, 1032.0);
+        let mut items: Vec<Item> = ["find", "clock", "favs", "used", "cal"].iter().map(|id| item(id)).collect();
+        let home = arrange(&mut items, big.0, big.1);
+        for small in [(1536.0, 816.0), (1366.0, 720.0), (1280.0, 672.0)] {
+            for (i, r) in items.iter_mut().zip(&home) {
+                i.spot = saved((r.x, r.y), big, small);
+                i.own_size = true;
+            }
+            let out = arrange(&mut items, small.0, small.1);
+            check(&items, &out, small.0, small.1);
+            // the spot itself is left alone, so the big screen gets its layout back
+            for (i, r) in items.iter_mut().zip(&home) {
+                assert_eq!(i.spot, saved((r.x, r.y), big, small));
+                i.spot = saved((r.x, r.y), big, big);
+            }
+            for (a, b) in arrange(&mut items, big.0, big.1).iter().zip(&home) {
+                assert!((a.x - b.x).abs() < 0.1 && (a.y - b.y).abs() < 0.1, "{a:?} was {b:?}");
+            }
+        }
     }
 
     #[test]
