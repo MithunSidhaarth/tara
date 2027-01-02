@@ -56,6 +56,7 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.accounts.is_empty()
     }

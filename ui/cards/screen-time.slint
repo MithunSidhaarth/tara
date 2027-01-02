@@ -1,0 +1,112 @@
+// Screen time: S today's total, M adds the last seven days and the top two apps,
+// L a third app. Nothing is recorded while this card is off (src/main.rs, track_screen_time).
+
+import { ScreenDay, ScreenApp, T, Tile, Head } from "../kit.slint";
+import { Empty, Bar, Cap, RightCap, Num, Link } from "parts.slint";
+
+export component ScreenTimeCard inherits Rectangle {
+    in property <int> size;
+    in property <string> total;
+    in property <string> note;
+    in property <[ScreenDay]> days;
+    in property <[ScreenApp]> apps;
+    in property <bool> blank; // nothing recorded, today or before
+    callback clear();
+    callback turn-off();
+    property <bool> asked;
+    property <length> end: self.width - 22px;
+    property <length> bar-top: size == 2 ? 152px : 134px;
+    property <length> bar-h: size == 2 ? 92px : 76px;
+    property <length> rule: bar-top + bar-h + (size == 2 ? 34px : 32px);
+
+    Head { text: "~/screen-time"; }
+    if root.size > 0 && root.blank: Link { x: root.end - self.width; y: 17px; text: "turn off"; clicked => { root.turn-off(); } }
+    if root.size > 0 && !root.blank && !root.asked: Link { x: root.end - self.width; y: 17px; text: "clear"; clicked => { root.asked = true; } }
+    if root.size > 0 && !root.blank && root.asked: Rectangle {
+        keep := Link { x: root.end - self.width; y: 17px; text: "keep"; clicked => { root.asked = false; } }
+        Link {
+            x: keep.x - self.width - 14px;
+            y: 17px;
+            text: "clear all";
+            color: T.accent-text;
+            clicked => { root.asked = false; root.clear(); }
+        }
+    }
+    // an unanswered question goes away by itself
+    Timer { interval: 8s; running: root.asked; triggered => { root.asked = false; } }
+
+    Num {
+        text: root.total;
+        size: root.size == 0 ? 54px : root.size == 2 ? 76px : 62px;
+        top: root.size == 0 ? 46px : 44px;
+        room: root.width - 48px;
+    }
+    Cap {
+        x: 22px;
+        y: root.size == 0 ? 104px : root.size == 2 ? 121px : 107px;
+        width: root.width - 44px;
+        color: T.muted;
+        text: root.blank ? "No data yet." : root.size == 0 ? "today so far" : root.note;
+    }
+    if root.size > 0 && root.blank: Rectangle {
+        y: 90px;
+        height: root.height - 90px;
+        Empty { text: "Your top apps\nshow up here."; }
+    }
+    if root.size > 0 && !root.blank: Rectangle {
+        // the last seven days, today on the right
+        for d[i] in root.days: Rectangle {
+            x: 22px + i * (root.width - 64px) / 6;
+            y: root.bar-top;
+            width: 20px;
+            height: root.bar-h;
+            border-radius: 7px;
+            background: T.deep(96 / 255);
+            border-width: 1px;
+            border-color: T.lit(18 / 255);
+            Rectangle {
+                x: 0;
+                y: parent.height - self.height;
+                width: parent.width;
+                height: d.frac > 0 ? max(9px, parent.height * d.frac) : 0px;
+                border-radius: 7px;
+                background: d.today ? T.metal
+                    : @linear-gradient(180deg, T.accent.with-alpha(0.55) 0%, T.accent.with-alpha(0.22) 100%);
+            }
+            Text {
+                x: 0;
+                y: parent.height + 5px;
+                width: parent.width;
+                horizontal-alignment: center;
+                text: d.label;
+                font-family: T.mono;
+                font-size: 11px;
+                font-weight: d.today ? 500 : 400;
+                color: d.today ? T.accent-text : T.dim;
+            }
+        }
+        Rectangle { x: 22px; y: root.rule; width: root.width - 44px; height: 1px; background: T.lit(18 / 255); }
+        if root.apps.length == 0: Cap { x: 22px; y: root.rule + 34px; width: root.width - 44px; horizontal-alignment: center; text: "No apps yet today."; }
+        for r[i] in root.apps: Rectangle {
+            visible: i < (root.size == 2 ? 3 : 2);
+            x: 22px;
+            y: root.rule + 12px + i * 36px;
+            width: root.width - 44px;
+            height: 32px;
+            Tile { x: 0; y: 3px; size: 26px; app: r.app; }
+            time := RightCap { y: 1px; right: parent.width; text: r.time; font-size: 11px; color: T.muted; }
+            Text {
+                x: 36px;
+                y: 1px;
+                width: time.x - 44px;
+                text: r.app.name;
+                color: T.ink;
+                font-family: T.ui;
+                font-size: 12.5px;
+                font-weight: 500;
+                overflow: elide;
+            }
+            Bar { x: 36px; y: 22px; width: parent.width - 36px; frac: r.frac; }
+        }
+    }
+}

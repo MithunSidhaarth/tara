@@ -2,8 +2,6 @@
 //! `windows.rs` is the real implementation; `other.rs` is a small stand-in so the
 //! UI can be developed and checked on Linux/macOS with demo apps.
 
-use std::path::PathBuf;
-
 /// An icon as 32-bit RGBA with premultiplied alpha.
 pub struct IconPixels {
     pub w: u32,
@@ -17,6 +15,15 @@ pub struct RawApp {
     /// What we pass back to `launch` (AUMID or file path on Windows).
     pub id: String,
     pub icon: Option<IconPixels>,
+}
+
+/// What the user is doing right now, as far as screen time is concerned.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub enum Activity {
+    /// Locked, or no keyboard or mouse for a while.
+    Away,
+    /// At the computer. Holds the name of the app in front, when there is one.
+    Active(Option<String>),
 }
 
 #[cfg(windows)]
@@ -40,9 +47,4 @@ pub fn is_junk(name: &str, id: &str) -> bool {
     ];
     const BAD_EXT: [&str; 8] = [".url", ".chm", ".txt", ".pdf", ".html", ".htm", ".rtf", ".ini"];
     BAD_WORDS.iter().any(|w| n.contains(w)) || BAD_EXT.iter().any(|e| i.ends_with(e))
-}
-
-#[allow(dead_code)]
-pub fn wallpaper_fallback() -> Option<PathBuf> {
-    None
 }

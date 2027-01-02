@@ -1,244 +1,174 @@
 //! Settings that persist between runs, stored as JSON in
-//! %APPDATA%\Tara\config.json (or ~/.config/tara/config.json elsewhere).
+//! %APPDATA%\Tara\config.json (or ~/.config/Tara/config.json elsewhere).
 
+use crate::storage;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::Path;
 
-/// The widget kinds, indexed the same way the UI dispatches them (0..8).
-pub const WIDGET_KINDS: [&str; 9] = [
-    "most_used",
-    "now_playing",
-    "day_arc",
-    "focus",
-    "countdown",
-    "month",
-    "clock",
-    "system",
-    "claude_usage",
-];
-
-/// kind index (0..8) -> stored name. Out-of-range falls back to "most_used".
-pub fn widget_kind_name(i: i32) -> String {
-    WIDGET_KINDS
-        .get(i.max(0) as usize)
-        .copied()
-        .unwrap_or("most_used")
-        .to_string()
-}
-
-/// stored name -> kind index (0..8). Unknown falls back to 0.
-pub fn widget_kind_index(name: &str) -> i32 {
-    WIDGET_KINDS.iter().position(|k| *k == name).unwrap_or(0) as i32
-}
-
-/// One widget shown in the host region. `size`: 0 small, 1 medium, 2 large.
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct WidgetSlot {
-    pub kind: String,
-    pub size: u8,
-}
+/// Goes up when a saved file needs changing before this Tara can use it. See `upgrade`.
+const VERSION: u32 = 2;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Config {
-    /// 0 Library, 1 Shelves, 2 Monolith, 3 Ribbon
-    pub layout: i32,
-    /// 0 Glass, 1 Frost tint, 2 Mono
+    /// The VERSION that wrote the file. 0 is any Tara before 0.2.
+    pub version: u32,
+    /// 0 Glass, 1 Neon, 2 Bare
     pub icon_style: i32,
     /// 0 Fluid, 1 Calm, 2 Off
     pub motion: i32,
-    /// Play the welcome animation when Tara starts.
+    /// The look: a name from look::LOOKS. Anything unknown is Ember.
+    pub look: String,
+    /// The user's own accent as "#rrggbb". Empty means the look's accent.
+    pub accent: String,
+    /// Opacity of the widget glass, 0.3 to 1.
+    pub glass: f32,
+    /// Corner radius of the widgets, 0 to 32.
+    pub corners: f32,
+    pub glow: bool,
+    /// Widgets can't be moved or resized.
+    pub locked: bool,
+    /// 0 Neon, 1 Terminal, 2 Clean
+    pub clock_style: i32,
+    pub clock_12h: bool,
+    pub clock_seconds: bool,
+    pub fav_cols: i32,
+    pub used_rows: i32,
+    /// Icon size in the drawer: 0 Small, 1 Medium, 2 Large
+    pub icon_size: i32,
+    /// The name in the prompt: "<name>@os ~ %". Empty means "tara".
+    pub prompt_name: String,
+    /// Text of the sticky note widget.
+    pub note: String,
+    /// Widget id -> how much the user scaled it.
+    pub widget_zoom: HashMap<String, f32>,
+    /// Widget id -> 0 S, 1 M, 2 L. Missing is M, the size every widget had before.
+    /// (Not "widget_size": v0.1.1 saved a number under that name.)
+    pub card_sizes: HashMap<String, i32>,
+    /// The Day arc's city, a name from sun::CITIES. Empty until the user picks one.
+    pub city: String,
+    /// Play the intro when Tara starts.
     pub welcome: bool,
-    /// "desktop": lives on the desktop under your windows.
-    /// "overlay": hidden until the hotkey is pressed.
-    pub mode: String,
-    /// App name -> category the user moved it to.
+    /// App name -> group the user moved it to.
     pub overrides: HashMap<String, String>,
     /// App names the user hid.
     pub hidden: Vec<String>,
-    /// App name -> (launch count, last launch unix seconds) for "Next up" and ranking.
+    /// App name -> (launch count, last launch unix seconds).
     pub usage: HashMap<String, (u32, u64)>,
     /// Apps the user starred, in the order they were added.
     pub favorites: Vec<String>,
-    /// Only show apps you actually use (plus favorites); the rest stay in search
-    /// and in "Everything else".
-    pub focus: bool,
-    /// "sky" (day/night sky that follows the clock), "wallpaper" (your desktop
-    /// picture, frosted) or "live" (see-through: whatever runs on the desktop shows).
-    pub background: String,
     /// Groups the user created.
     pub custom_groups: Vec<String>,
     /// Built-in group name -> the name the user gave it.
     pub renames: HashMap<String, String>,
     /// Group names in the order the user arranged them.
     pub group_order: Vec<String>,
-    /// Show the widget host (Most used etc.). Off by default — a clean install
-    /// shows no widgets until the user turns them on in Look.
-    pub widgets: bool,
-    /// Widgets shown in the host region, top→bottom. Replaces the single
-    /// widget_kind/widget_size below (kept for one-version migration into this list).
-    pub widgets_list: Vec<WidgetSlot>,
-    /// DEPRECATED (migrated into widgets_list; kept one version so an in-place
-    /// upgrade doesn't lose the user's chosen widget/size). 0 small, 1 med, 2 large.
-    pub widget_size: i32,
-    /// DEPRECATED: which single widget was shown. Migrated into widgets_list.
-    pub widget_kind: i32,
-    /// Now playing: blank the track title/artist (privacy on a shared screen).
-    /// Only this preference is stored — the track data itself is never written.
-    pub np_hide_titles: bool,
-    /// Countdown widget: what the user is counting to. Date is ISO "YYYY-MM-DD"
-    /// (empty = no date set).
-    pub countdown_name: String,
-    pub countdown_date: String,
-    /// Clock widget: a second time zone set BY HAND (no tz database, so DST never
-    /// moves it — the user edits the offset). zone=false means none configured.
-    pub clock_zone: bool,
-    pub clock_name: String,
-    /// Minutes from UTC, 15-min steps, −720..+840.
-    pub clock_offset: i32,
-    /// Clock face: false = digital rolling digits, true = 64px analog face.
-    pub clock_analog: bool,
-    /// The active fixed look: "dawn" (the dynamic, clock-following default), "ember" or
-    /// "terminal". Unknown values fall back to Dawn. Later versions add more looks.
-    pub look: String,
-    /// Claude-usage (csage) widget: the user's own label for each account, keyed by
-    /// slot number (e.g. "1" -> "College"). Their words, stored locally — never an
-    /// email or anything read from csage's cache.
-    pub csage_labels: HashMap<String, String>,
-    /// Hide the labels and show "Account N" instead. Default ON (privacy on a shared
-    /// screen): a clean install never shows a name you might have typed.
-    pub csage_hide_names: bool,
-    /// Browser the first-use chooser picked, as an absolute path to its `.exe`
-    /// (Aki or any browser). None = not chosen yet; the hand-off falls back to the
-    /// OS default browser. Only the path is stored — never anything the user typed.
-    pub browser: Option<String>,
-    /// Start Tara when Windows starts (per-user HKCU Run entry; no admin). Off by
-    /// default — a fresh install never adds itself to startup until the user asks.
-    pub startup: bool,
-    /// How many times the "Alt + Space brings Tara back" hint has been shown. The hint
-    /// appears the first few launches (while this is < 3) so a new user learns how to
-    /// re-summon Tara after it drops behind their windows, then never again.
-    pub altspace_hint_count: u8,
+    /// Widget id -> top-left corner the user dragged it to, as a fraction of the screen.
+    pub widget_pos: HashMap<String, (f32, f32)>,
+    /// Widgets the user switched off.
+    pub widgets_off: Vec<String>,
+    /// Widgets that start off and the user switched on.
+    pub widgets_on: Vec<String>,
+    /// The Claude Code usage widget. It needs csage, so it is off until switched on.
+    pub csage: bool,
+    /// Settings of another Tara version. Not used here, only carried along on save.
+    #[serde(flatten)]
+    pub other: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            layout: 0,
+            version: 0,
             icon_style: 0,
             motion: 0,
+            look: "ember".into(),
+            accent: String::new(),
+            glass: 0.86,
+            corners: 20.0,
+            glow: true,
+            locked: false,
+            clock_style: 0,
+            clock_12h: false,
+            clock_seconds: false,
+            fav_cols: 4,
+            used_rows: 5,
+            icon_size: 1,
+            prompt_name: String::new(),
+            note: String::new(),
+            widget_zoom: HashMap::new(),
+            card_sizes: HashMap::new(),
+            city: String::new(),
             welcome: true,
-            mode: "desktop".into(),
             overrides: HashMap::new(),
             hidden: Vec::new(),
             usage: HashMap::new(),
             favorites: Vec::new(),
-            focus: true,
-            background: "sky".into(),
             custom_groups: Vec::new(),
             renames: HashMap::new(),
             group_order: Vec::new(),
-            widgets: false,
-            widgets_list: Vec::new(),
-            widget_size: 1,
-            widget_kind: 0,
-            np_hide_titles: false,
-            countdown_name: String::new(),
-            countdown_date: String::new(),
-            clock_zone: false,
-            clock_name: String::new(),
-            clock_offset: 0,
-            clock_analog: false,
-            look: "dawn".into(),
-            csage_labels: HashMap::new(),
-            csage_hide_names: true,
-            browser: None,
-            startup: false,
-            altspace_hint_count: 0,
+            widget_pos: HashMap::new(),
+            // screen time records app names, so the user switches it on
+            widgets_off: vec!["note".into(), "screen".into()],
+            widgets_on: Vec::new(),
+            csage: false,
+            other: Default::default(),
         }
     }
-}
-
-fn path() -> PathBuf {
-    // Throwaway/scratch override: run against a disposable dir without touching the
-    // real profile. When set, this is the ONLY place Tara writes (config.json, its
-    // .tmp and a .bad.json on corruption); everything else Tara does is read-only.
-    if let Some(dir) = std::env::var_os("TARA_CONFIG_DIR") {
-        return PathBuf::from(dir).join("config.json");
-    }
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("Tara").join("config.json")
 }
 
 impl Config {
     pub fn load() -> Self {
-        let p = path();
-        // No file yet = first run; that's a normal default, not corruption.
-        let mut cfg = match std::fs::read_to_string(&p) {
-            Ok(s) => match serde_json::from_str::<Config>(&s) {
-                Ok(cfg) => cfg,
-                // A corrupt file must NOT be silently overwritten with defaults (that
-                // would wipe favorites, hidden apps, groups and usage history). Keep a
-                // copy at config.bad.json so it can be recovered, then start fresh.
-                Err(_) => {
-                    let _ = std::fs::rename(&p, p.with_extension("bad.json"));
-                    Self::default()
+        Self::load_from(&storage::file("config.json"))
+    }
+
+    fn load_from(p: &Path) -> Self {
+        let mut cfg: Self = storage::read(p);
+        if cfg.version < VERSION {
+            if p.exists() {
+                // the file as the older Tara left it, in case someone goes back; the first one stays
+                if !p.with_extension("before-0.2.json").exists() {
+                    storage::back_up(p, "before-0.2.json");
                 }
-            },
-            Err(_) => Self::default(),
-        };
-        cfg.migrate_widgets();
+                cfg.upgrade();
+            }
+            cfg.version = VERSION;
+        }
         cfg
     }
 
-    /// One-version migration: an old config (or a fresh default) has no widgets_list,
-    /// so seed it with the single widget the user had (widget_kind/widget_size). A
-    /// fresh default seeds [{most_used, medium}] so turning widgets on shows something.
-    /// Idempotent — a non-empty list is left untouched.
-    pub fn migrate_widgets(&mut self) {
-        if self.widgets_list.is_empty() {
-            self.widgets_list.push(WidgetSlot {
-                kind: widget_kind_name(self.widget_kind),
-                size: self.widget_size.clamp(0, 2) as u8,
-            });
+    /// 0.1.0 and 0.1.1 were a different app that kept its settings in the same file.
+    /// Favorites, hidden apps, groups and counts mean the same in both and need nothing.
+    fn upgrade(&mut self) {
+        // Both always saved "layout"; the December builds never had it.
+        if !self.other.contains_key("layout") {
+            return;
+        }
+        // Only 0.1.1 had looks, and it saved "csage_hide_names" along with them. Everyone on
+        // 0.1.0 saw what is now Dawn.
+        let look = if self.other.contains_key("csage_hide_names") { self.look.clone() } else { "dawn".into() };
+        self.set_look(if look == "dawn-fixed" { "dawn" } else { &look });
+        // 1 was "Frost tint" there and is "Neon" here. Frost tint is gone, so those users get Glass,
+        // the style nearest to it. 2 was "Mono" (white icons), also gone, and is "Bare" here.
+        if self.icon_style == 1 {
+            self.icon_style = 0;
         }
     }
 
-    /// Move the widget of `kind` one slot toward the front (delta < 0) or the
-    /// back (delta >= 0) of widgets_list, which is the on-screen stack order.
-    /// No-op (returns false) at the ends or if the kind isn't on.
-    pub fn move_widget(&mut self, kind: &str, delta: i32) -> bool {
-        let i = match self.widgets_list.iter().position(|w| w.kind == kind) {
-            Some(i) => i,
-            None => return false,
-        };
-        let j = i as i32 + if delta < 0 { -1 } else { 1 };
-        if j < 0 || j as usize >= self.widgets_list.len() {
-            return false;
-        }
-        self.widgets_list.swap(i, j as usize);
-        true
+    /// Switches to a look and takes its accent, glass, corners and glow. All four are the
+    /// user's to change afterwards, and what they change is what gets saved.
+    pub fn set_look(&mut self, name: &str) {
+        let l = crate::look::by_name(name);
+        self.look = name.into();
+        self.accent = String::new();
+        self.glass = l.glass;
+        self.corners = l.corners;
+        self.glow = l.glow;
     }
 
     pub fn save(&self) {
-        let p = path();
-        if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if let Ok(s) = serde_json::to_string_pretty(self) {
-            // Write to a temp file then rename over the real one. rename is atomic on
-            // the same volume, so a crash/power-loss mid-write can never leave a
-            // truncated config.json — a reader always sees either the old or new whole
-            // file. (Plain fs::write truncates-then-writes: not crash-safe.)
-            let tmp = p.with_extension("json.tmp");
-            if std::fs::write(&tmp, s).is_ok() {
-                let _ = std::fs::rename(&tmp, &p);
-            }
-        }
+        storage::write(&storage::file("config.json"), self);
     }
 
     pub fn record_launch(&mut self, name: &str) {
@@ -246,18 +176,6 @@ impl Config {
         let e = self.usage.entry(name.to_string()).or_insert((0, now));
         e.0 += 1;
         e.1 = now;
-    }
-
-    /// Should the "Alt + Space brings Tara back" hint show on this launch? True for the
-    /// first few launches only; each true answer counts one more toward the cap, so the
-    /// hint fades out once the user has seen it a handful of times. The caller saves.
-    pub fn note_altspace_hint(&mut self) -> bool {
-        if self.altspace_hint_count < 3 {
-            self.altspace_hint_count += 1;
-            true
-        } else {
-            false
-        }
     }
 
     /// Frequency weighted by recency (halves every 7 days).
@@ -283,71 +201,98 @@ pub fn now_secs() -> u64 {
 mod tests {
     use super::*;
 
+    fn look(json: &str) -> (&'static str, String) {
+        let c: Config = serde_json::from_str(json).unwrap();
+        (crate::look::by_name(&c.look).name, c.accent)
+    }
+
+    /// Loads a made-up file in its own folder, saves it, and loads it again.
+    fn upgraded(name: &str, json: &str) -> Config {
+        let dir = std::env::temp_dir().join(format!("tara-upgrade-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("config.json");
+        std::fs::write(&p, json).unwrap();
+        let first = Config::load_from(&p);
+        storage::write(&p, &first);
+        assert_eq!(std::fs::read_to_string(p.with_extension("before-0.2.json")).unwrap(), json);
+        // the second start changes nothing more
+        let second = Config::load_from(&p);
+        assert_eq!(serde_json::to_value(&first).unwrap(), serde_json::to_value(&second).unwrap());
+        assert_eq!(std::fs::read_to_string(p.with_extension("before-0.2.json")).unwrap(), json);
+        // what the user made is still there, whatever version wrote it
+        assert_eq!(second.favorites, ["Notes", "Paint"]);
+        assert_eq!(second.hidden, ["Setup"]);
+        assert_eq!(second.custom_groups, ["Semester 6"]);
+        assert_eq!(second.overrides["Notes"], "Semester 6");
+        assert_eq!(second.usage["Notes"], (3, 1_790_000_000));
+        second
+    }
+
+    const MINE: &str = r#""favorites":["Notes","Paint"],"hidden":["Setup"],"custom_groups":["Semester 6"],
+        "overrides":{"Notes":"Semester 6"},"usage":{"Notes":[3,1790000000]},"renames":{},"group_order":[]"#;
+    const V010: &str = r#""layout":2,"icon_style":1,"motion":1,"welcome":true,"mode":"desktop","focus":true,"background":"sky",
+        "widgets":true,"widgets_list":[{"kind":"countdown","size":1}],"widget_size":1,"widget_kind":0,"np_hide_titles":false,
+        "countdown_name":"Fest","countdown_date":"2027-03-01","clock_zone":false,"clock_name":"","clock_offset":0,
+        "clock_analog":false,"browser":null,"startup":false"#;
+
     #[test]
-    fn migrates_old_single_widget_into_list() {
-        // An old config has no widgets_list, just the single widget_kind/widget_size.
-        let mut cfg: Config =
-            serde_json::from_str(r#"{"widget_kind":4,"widget_size":0}"#).unwrap();
-        assert!(cfg.widgets_list.is_empty());
-        cfg.migrate_widgets();
-        assert_eq!(cfg.widgets_list.len(), 1);
-        assert_eq!(cfg.widgets_list[0].kind, "countdown"); // kind 4
-        assert_eq!(cfg.widgets_list[0].size, 0);
-        // idempotent: migrating again must not duplicate the entry
-        cfg.migrate_widgets();
-        assert_eq!(cfg.widgets_list.len(), 1);
+    fn a_0_1_0_file_keeps_its_contents_and_turns_dawn() {
+        let c = upgraded("010", &format!("{{{MINE},{V010}}}"));
+        assert_eq!((c.look.as_str(), c.accent.as_str(), c.icon_style, c.motion), ("dawn", "", 0, 1));
+        assert_eq!(c.glass, crate::look::by_name("dawn").glass);
+        assert_eq!(c.other["countdown_name"], "Fest");
+        assert!(c.widgets_off.contains(&"screen".to_string()));
     }
 
     #[test]
-    fn keeps_an_existing_list() {
-        let mut cfg: Config = serde_json::from_str(
-            r#"{"widgets_list":[{"kind":"month","size":2}],"widget_kind":0}"#,
-        )
-        .unwrap();
-        cfg.migrate_widgets();
-        assert_eq!(cfg.widgets_list.len(), 1);
-        assert_eq!(cfg.widgets_list[0].kind, "month");
-        assert_eq!(cfg.widgets_list[0].size, 2);
+    fn a_0_1_1_file_keeps_its_look() {
+        for (saved, now) in [("forest", "forest"), ("ember", "ember"), ("dawn-fixed", "dawn"), ("dawn", "dawn")] {
+            let c = upgraded(saved, &format!(r#"{{{MINE},{V010},"look":"{saved}","csage_labels":{{}},"csage_hide_names":true,"altspace_hint_count":3}}"#));
+            assert_eq!((c.look.as_str(), c.accent.as_str()), (now, ""));
+            assert_eq!(c.corners, crate::look::by_name(now).corners);
+        }
     }
 
     #[test]
-    fn fresh_default_seeds_most_used() {
-        let mut cfg = Config::default();
-        cfg.migrate_widgets();
-        assert_eq!(cfg.widgets_list.len(), 1);
-        assert_eq!(cfg.widgets_list[0].kind, "most_used");
+    fn a_december_file_stays_as_it_was() {
+        let c = upgraded("december", &format!(r##"{{{MINE},"icon_style":1,"accent":"#22d3ee","glass":0.5,"corners":8.0,"note":"buy tape",
+            "widgets_off":["note"],"widget_pos":{{"clock":[0.1,0.2]}},"csage":false}}"##));
+        assert_eq!((c.look.as_str(), c.accent.as_str(), c.icon_style), ("ember", "#22d3ee", 1));
+        assert_eq!((c.glass, c.corners, c.note.as_str()), (0.5, 8.0, "buy tape"));
+        assert_eq!(c.widget_pos["clock"], (0.1, 0.2));
+        assert_eq!(c.widgets_off, ["note"]);
     }
 
     #[test]
-    fn move_widget_reorders_and_clamps_at_the_ends() {
-        let mut cfg = Config::default();
-        cfg.widgets_list = ["clock", "month", "day_arc"]
-            .iter()
-            .map(|k| WidgetSlot { kind: k.to_string(), size: 1 })
-            .collect();
-        // Move "month" up one slot (toward the front).
-        assert!(cfg.move_widget("month", -1));
-        assert_eq!(cfg.widgets_list[0].kind, "month");
-        assert_eq!(cfg.widgets_list[1].kind, "clock");
-        // The front item can't move up; the back item can't move down.
-        assert!(!cfg.move_widget("month", -1));
-        assert!(!cfg.move_widget("day_arc", 1));
-        // A kind that isn't on the list never moves.
-        assert!(!cfg.move_widget("focus", -1));
-        // Move "clock" down one slot (toward the back).
-        assert!(cfg.move_widget("clock", 1));
-        assert_eq!(cfg.widgets_list[2].kind, "clock");
+    fn a_new_install_gets_ember_and_no_backup() {
+        let dir = std::env::temp_dir().join(format!("tara-upgrade-{}-new", std::process::id()));
+        let c = Config::load_from(&dir.join("config.json"));
+        assert_eq!((c.version, c.look.as_str()), (VERSION, "ember"));
+        assert!(!dir.exists());
     }
 
     #[test]
-    fn altspace_hint_shows_a_few_times_then_stops() {
-        let mut cfg = Config::default();
-        // Shown for the first three launches...
-        assert!(cfg.note_altspace_hint());
-        assert!(cfg.note_altspace_hint());
-        assert!(cfg.note_altspace_hint());
-        // ...and never again.
-        assert!(!cfg.note_altspace_hint());
-        assert_eq!(cfg.altspace_hint_count, 3);
+    fn looks_load_from_old_and_new_configs() {
+        assert_eq!(crate::look::by_name(&Config::default().look).name, "Ember"); // new install
+        // the December app saved an accent and no look: it must look as it did
+        assert_eq!(look(r##"{"accent":"#22d3ee"}"##), ("Ember", "#22d3ee".into()));
+        // v0.1.1 saved a look and no accent: it gets that look's accent
+        assert_eq!(look(r#"{"look":"forest"}"#), ("Forest", String::new()));
+        assert_eq!(look(r#"{"look":"from-the-future"}"#), ("Ember", String::new()));
+    }
+
+    #[test]
+    fn picking_a_look_sets_its_glass_and_keeps_later_changes() {
+        let mut c = Config { accent: "#22d3ee".into(), ..Config::default() };
+        c.set_look("paper");
+        assert_eq!((c.accent.as_str(), c.glass, c.corners, c.glow), ("", 0.93, 22.0, false));
+        c.corners = 4.0;
+        let back: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!((back.look.as_str(), back.corners), ("paper", 4.0));
+        // a new install has Ember's values, as if it had been picked
+        let (mut picked, new) = (Config::default(), Config::default());
+        picked.set_look("ember");
+        assert_eq!((picked.glass, picked.corners, picked.glow), (new.glass, new.corners, new.glow));
     }
 }

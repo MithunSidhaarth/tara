@@ -2,13 +2,8 @@
 //! Returns a fixed list of demo apps with simple generated icons.
 
 use super::{IconPixels, RawApp};
-use std::path::PathBuf;
 
 pub fn init_process() {}
-
-pub fn screen_size() -> (u32, u32) {
-    (1440, 900)
-}
 
 pub fn scan_apps() -> Vec<RawApp> {
     const DEMO: [(&str, [u8; 3]); 40] = [
@@ -69,24 +64,34 @@ pub fn launch(id: &str) {
     println!("Tara (demo): would launch {id}");
 }
 
-pub fn open_url_default(url: &str) {
-    println!("Tara (demo): would open {url} in the default browser");
-}
-
-pub fn set_run_at_startup(enable: bool, value: &str) -> bool {
-    println!("Tara (demo): would {} autostart = {value}", if enable { "set" } else { "clear" });
+pub fn single_instance() -> bool {
     true
 }
-
-pub fn wallpaper_path() -> Option<PathBuf> {
-    None
+pub fn activity() -> super::Activity {
+    super::Activity::Active(Some("Google Chrome".into()))
 }
-
-pub fn reduced_motion() -> bool {
+pub fn system_scale() -> f32 {
+    1.0
+}
+pub fn adopt(_raw: isize, _pinned: bool) {}
+pub fn keep_on_desktop() {}
+pub fn starts_with_windows() -> bool {
     false
 }
-
-pub fn configure_window(_raw: isize, _desktop_mode: bool) {}
-pub fn send_back(_raw: isize) {}
+pub fn set_starts_with_windows(_on: bool) {}
+pub fn message(text: &str) {
+    eprintln!("{text}");
+}
+pub fn start_drag(_raw: isize) -> bool {
+    false
+}
+pub fn is_foreground(_raw: isize) -> bool {
+    true
+}
 pub fn bring_front(_raw: isize) {}
-pub fn spawn_hotkey<F: Fn() + Send + 'static>(_on_press: F) {}
+pub fn spawn_hotkey<F, G>(_on_press: F, _on_ready: G)
+where
+    F: Fn() + Send + 'static,
+    G: FnOnce(&'static str) + Send + 'static,
+{
+}

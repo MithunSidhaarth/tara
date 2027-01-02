@@ -1,0 +1,119 @@
+// Claude usage, from the limits csage last saved on this PC (src/csage.rs). Read only.
+// S two rings, M and L two bars. With several accounts, M and L list them.
+
+import { CsageLimit, CsageAccount, T, Head, LimitBar } from "../kit.slint";
+import { Empty, Cap, RightCap } from "parts.slint";
+
+component Ring inherits Rectangle {
+    in property <CsageLimit> l;
+    in property <string> label;
+    property <float> f: l.known ? clamp(l.frac, 0, 0.999) : 0;
+    width: 40px;
+    height: 40px;
+    Rectangle { border-radius: 20px; border-width: 4px; border-color: T.lit(26 / 255); }
+    if f > 0: Path {
+        viewbox-width: 36;
+        viewbox-height: 36;
+        stroke: l.frac >= 0.9 ? T.warn : T.accent;
+        stroke-width: 4px;
+        MoveTo { x: 18; y: 0; }
+        ArcTo {
+            x: 18 + 18 * sin(360deg * root.f);
+            y: 18 - 18 * cos(360deg * root.f);
+            radius-x: 18;
+            radius-y: 18;
+            sweep: true;
+            large-arc: root.f > 0.5;
+        }
+    }
+    Cap {
+        x: (root.width - self.width) / 2;
+        y: 46px;
+        width: self.preferred-width + 4px;
+        horizontal-alignment: center;
+        font-size: 11px;
+        text: root.label + " " + (l.known ? l.text : "–");
+    }
+}
+
+component Limit inherits Rectangle {
+    in property <CsageLimit> l;
+    in property <string> label;
+    in property <bool> more; // L: how long is left, on a line of its own
+    height: 50px;
+    Cap { x: 0; y: 0; text: root.label; color: T.muted; }
+    RightCap { y: 0; right: root.width; text: !l.known ? "no figure" : more || l.resets == "" ? (l.resets == "" ? l.text : l.resets) : l.text + "  ·  " + l.resets; }
+    Rectangle {
+        x: 0;
+        y: 22px;
+        width: root.width;
+        height: 6px;
+        border-radius: 3px;
+        background: T.deep(112 / 255);
+        border-width: 1px;
+        border-color: T.lit(20 / 255);
+        if l.known && l.frac > 0: Rectangle {
+            x: 0;
+            width: max(6px, parent.width * min(1, l.frac));
+            border-radius: 3px;
+            background: l.frac >= 0.9 ? T.warn-bar : T.metal;
+        }
+    }
+    if more && l.known: Cap { x: 0; y: 36px; text: l.text + " used" + (l.left == "" ? "" : l.resets == "" ? "  ·  " + l.left : "  ·  " + l.left + " left"); }
+}
+
+export component ClaudeCard inherits Rectangle {
+    in property <int> size;
+    in property <[CsageAccount]> accounts;
+    in property <int> more;
+    property <CsageAccount> first: accounts[0];
+    property <bool> one: accounts.length == 1;
+    Head { text: "~/claude"; sup: accounts.length > 1 ? accounts.length + more : ""; }
+    if accounts.length == 0: Empty { text: size == 0 ? "No usage yet." : "No usage to show yet.\nIt appears here once csage\nhas saved it on this PC."; }
+    if accounts.length > 0 && (size == 0 || one) && first.problem != "": Empty { text: first.problem; }
+    if accounts.length > 0 && size == 0 && first.problem == "": Rectangle {
+        Ring { x: 46px; y: 44px; l: first.five; label: "5h"; }
+        Ring { x: 134px; y: 44px; l: first.week; label: "week"; }
+    }
+    if one && size > 0 && first.problem == "": Rectangle {
+        Limit { x: 22px; y: size == 2 ? 56px : 62px; width: root.width - 44px; label: "5 hour"; l: first.five; more: size == 2; }
+        Limit { x: 22px; y: size == 2 ? 130px : 122px; width: root.width - 44px; label: "week"; l: first.week; more: size == 2; }
+        if size == 2: Cap { x: 22px; y: 214px; text: "read only"; }
+    }
+    if accounts.length > 1 && size > 0: Rectangle {
+        for a[i] in accounts: Rectangle {
+            x: 12px;
+            y: 44px + i * 68px;
+            width: root.width - 24px;
+            height: 64px;
+            border-radius: 12px;
+            background: T.deep(48 / 255);
+            border-width: 1px;
+            border-color: T.line;
+            Text {
+                x: 10px;
+                y: 6px;
+                width: parent.width - 20px;
+                height: 20px;
+                vertical-alignment: center;
+                text: a.name;
+                color: T.ink;
+                font-family: T.ui;
+                font-size: 13px;
+                font-weight: 500;
+                overflow: elide;
+            }
+            if a.problem == "": LimitBar { x: 10px; y: 28px; width: parent.width - 20px; label: "5h"; l: a.five; }
+            if a.problem == "": LimitBar { x: 10px; y: 43px; width: parent.width - 20px; label: "wk"; l: a.week; }
+            if a.problem != "": Cap { x: 10px; y: 33px; width: parent.width - 20px; text: a.problem; font-size: 11px; color: T.muted; }
+        }
+        if more > 0: Cap {
+            x: 22px;
+            y: 46px + accounts.length * 68px;
+            width: root.width - 44px;
+            horizontal-alignment: center;
+            font-size: 11px;
+            text: "+ " + more + " more";
+        }
+    }
+}

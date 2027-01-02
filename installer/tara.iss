@@ -1,21 +1,16 @@
-; Tara — per-user Windows installer (Inno Setup 6)
+; Tara: per-user Windows installer (Inno Setup 6.3 or newer)
 ;
-; Build:  iscc installer\tara.iss        (build the exe first: cargo build --release)
+; Build:  cargo build --release, then  iscc /DAppVersion=<version in Cargo.toml> installer\tara.iss
 ; Output: target\installer\TaraSetup.exe
 ;
-; Design goals (see installer\README.md):
-;   - per-user: installs under %LOCALAPPDATA%, never prompts for admin
-;   - Start-menu shortcut; optional "start with Windows" (OFF by default)
-;   - clean uninstall that removes only what this installer put down
-;   - MIT license page shown during install
-;   - no telemetry, no network calls
-;   - optional autostart uses ONE mechanism: an HKCU ...\Run "Tara" value (the same
-;     value the in-app "Start with Windows" toggle writes), never a Startup-folder
-;     shortcut. Uninstall deletes that value unconditionally (see [Code]), so a Run
-;     entry can never outlive the app — closing the Reviewer's M-1.
+;   - per-user: installs under %LOCALAPPDATA%, never asks for admin
+;   - starting with Windows is off unless the user ticks it, here or in Tara's Settings.
+;     Both use ONE entry: the "Tara" value under HKCU ...\CurrentVersion\Run.
+;   - uninstall removes that entry whoever wrote it, keeps the settings, and offers to
+;     delete the screen time record
 
 #ifndef AppVersion
-  #define AppVersion "0.1.1"
+  #error Pass the version: iscc /DAppVersion=x.y.z installer\tara.iss
 #endif
 
 [Setup]
@@ -35,11 +30,13 @@ DefaultDirName={autopf}\Tara
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 
+; Setup would otherwise tick "start with Windows" again on every update, even after the
+; user switched it off inside Tara.
+UsePreviousTasks=no
+
 ; --- MIT license page (shown during install) ---
 LicenseFile=..\LICENSE
 
-; 'x64compatible' (native x64 + ARM64 able to run x64) needs Inno Setup 6.3 or newer.
-; On Inno 6.0-6.2, change both lines below to 'x64' (that drops ARM64-on-x64 support).
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
@@ -52,59 +49,65 @@ UninstallDisplayName=Tara
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-; Closing a running Tara: the Restart Manager (CloseApplications) asks tara.exe to close
-; gracefully, but Tara's window lives on the desktop (Progman) layer and HIDES instead of
-; exiting on a close request, so that graceful close times out and setup stops. So we also
-; force-close tara.exe in PrepareToInstall (and on uninstall) — see [Code]. That runs
-; before the Restart Manager acts, so by the time CloseApplications checks, nothing is
-; holding the files. CloseApplications stays on as a harmless backstop for any stray copy.
-; At PrivilegesRequired=lowest the taskkill is non-elevated, so it can only end THIS user's
-; own processes — it never touches another account's Tara.
+; Tara's windows live on the desktop layer and hide instead of closing when asked, so
+; PrepareToInstall ends tara.exe first. This is the backstop.
 CloseApplications=yes
 CloseApplicationsFilter=tara.exe
 RestartApplications=no
 
 [Tasks]
-; OFF by default: the user opts in to starting Tara with Windows.
-Name: "startup";     Description: "Start Tara when I sign in to Windows";   Flags: unchecked
+; Not offered when Tara already starts with Windows: that is switched off in Tara's Settings.
+Name: "startup";     Description: "Start Tara when I sign in to Windows";   Flags: unchecked; Check: not StartsWithWindows
 Name: "desktopicon"; Description: "Put a Tara shortcut on the desktop";    Flags: unchecked
 
 [InstallDelete]
-; Legacy cleanup: older installers put a Startup-folder shortcut. We no longer use one
-; (autostart is the HKCU Run value below), so remove any stale .lnk on install.
+; Older versions used a shortcut in the Startup folder. [Registry] carries it over, and with
+; both of them Tara would be started twice.
 Type: files; Name: "{userstartup}\Tara.lnk"
 
 [Registry]
-; Autostart = the SAME HKCU ...\Run "Tara" value the in-app toggle writes, so the two
-; can never disagree. Written only when the user ticks the task; uninsdeletevalue also
-; removes it on uninstall. The [Code] step below deletes it unconditionally as a
-; backstop (covers the case where the app, not the installer, wrote it).
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Tara"; ValueData: """{app}\tara.exe"""; Tasks: startup; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Tara"; ValueData: """{app}\tara.exe"""; Check: HadStartupShortcut; Flags: uninsdeletevalue
 
 [Files]
 Source: "..\target\release\tara.exe"; DestDir: "{app}"; Flags: ignoreversion
-; Fonts are embedded into tara.exe (app.slint imports the TTFs; Slint embeds them),
-; so no .ttf ships. But OFL 1.1 still requires each font's licence to travel with the
-; product, so the OFL texts install to {app}\licenses (Reviewer H1). Dev 1 keeps the
-; set under ui\fonts\ in sync with the final type system and also shows them in-app.
-Source: "..\ui\fonts\OFL-*.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
-; Third-party (Rust crate) licence summary — ships beside the font licences.
+; The fonts are inside tara.exe, and their licence has to travel with them.
+Source: "..\ui\fonts\LICENSE-*.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}\licenses"; DestName: "LICENSE-Tara.txt"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Tara"; Filename: "{app}\tara.exe"
 Name: "{autodesktop}\Tara";  Filename: "{app}\tara.exe"; Tasks: desktopicon
-; No {userstartup} shortcut: autostart is the HKCU Run value in [Registry] above.
 
 [Run]
 Filename: "{app}\tara.exe"; Description: "Open Tara now"; Flags: nowait postinstall skipifsilent
 
 [Code]
-// Force-close any running Tara so its files can be replaced/removed. The Restart Manager
-// (CloseApplications) can't do it on its own because Tara's window lives on the desktop
-// (Progman) layer and hides instead of exiting when asked to close, so its graceful close
-// times out and setup stops. taskkill is non-elevated here (PrivilegesRequired=lowest), so
-// it can only end THIS user's own tara.exe — never another account's.
+const
+  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+
+var
+  ShortcutFound: Boolean;
+
+// Read before [InstallDelete] removes the shortcut.
+function InitializeSetup: Boolean;
+begin
+  ShortcutFound := FileExists(ExpandConstant('{userstartup}\Tara.lnk'));
+  Result := True;
+end;
+
+function HadStartupShortcut: Boolean;
+begin
+  Result := ShortcutFound;
+end;
+
+function StartsWithWindows: Boolean;
+begin
+  Result := ShortcutFound or RegValueExists(HKEY_CURRENT_USER, RunKey, 'Tara');
+end;
+
+// Setup runs without admin rights, so this can only end the user's own Tara.
 procedure KillRunningTara;
 var
   ResultCode: Integer;
@@ -122,16 +125,34 @@ begin
   KillRunningTara;
 end;
 
+// The settings stay, so a reinstall finds them. Screen time is a record of which apps were
+// used and for how long, so the user is asked. A silent uninstall keeps it.
+procedure OfferToDeleteScreenTime;
+var
+  Data: String;
+begin
+  Data := ExpandConstant('{userappdata}\Tara\screentime');
+  if not (FileExists(Data + '.json') or FileExists(Data + '.bad.json')) then
+    Exit;
+  if SuppressibleMsgBox('Delete the screen time Tara recorded on this PC?' + #13#10#13#10 +
+       'Your other Tara settings are kept either way.',
+       mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
+  begin
+    DeleteFile(Data + '.json');
+    // .bad.json, .bad-2.json and so on: copies Tara kept of a damaged record
+    DelTree(Data + '.bad*.json', False, True, False);
+    DeleteFile(Data + '.json.tmp');
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
-    // Close the running copy first so the uninstaller can delete tara.exe.
     KillRunningTara;
-    // M-1 backstop: always remove the HKCU Run "Tara" value, whether the installer or the
-    // in-app toggle wrote it. Otherwise a Run entry could point at a deleted exe. User
-    // settings in %APPDATA%\Tara (config.json) are deliberately left in place so a
-    // reinstall keeps the user's layout/groups.
-    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Tara');
+    // also when Tara's own switch wrote it: it would point at a deleted program
+    RegDeleteValue(HKEY_CURRENT_USER, RunKey, 'Tara');
   end;
+  if CurUninstallStep = usPostUninstall then
+    OfferToDeleteScreenTime;
 end;

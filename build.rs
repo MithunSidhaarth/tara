@@ -7,7 +7,7 @@ fn main() {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/tara.ico");
         res.set("ProductName", "Tara");
-        res.set("FileDescription", "Tara — every app, always on display");
+        res.set("FileDescription", "Tara: desktop widgets and app drawer");
         if let Err(e) = res.compile() {
             println!("cargo:warning=could not embed the icon: {e}");
         }

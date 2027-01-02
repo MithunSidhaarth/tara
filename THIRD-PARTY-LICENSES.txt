@@ -28,13 +28,9 @@ Licence choice: OPTION B (MIT + Slint Royalty-free 2.0).
 ------------------------------------------------------------------------
 Bundled fonts (SIL Open Font License 1.1; OFL texts in ui/fonts/, shipped to
 {app}\licenses):
-  - Embedded by ui/app.slint: Geist, Geist Mono, and Bricolage Grotesque Condensed
-    ExtraBold. (Outfit was dropped; its OFL is no longer shipped.)
-  - OFL texts for all three are in ui/fonts/ (OFL-Geist.txt, OFL-GeistMono.txt,
-    OFL-BricolageGrotesque.txt) and install to {app}\licenses.
-  - None of the three declares a Reserved Font Name in its OFL copyright line, so a
-    trimmed/instanced build may keep the font's name. Geist here is a trimmed build
-    (~90 KB vs upstream ~126 KB).
+  - Embedded by ui/app.slint: Anton, Host Grotesk and JetBrains Mono.
+  - Their OFL texts are in ui/fonts/ (LICENSE-Anton.txt, LICENSE-HostGrotesk.txt,
+    LICENSE-JetBrainsMono.txt) and install to {app}\licenses.
 
 ========================================================================
 Upstream-fetched licence texts for the 17 crates with no bundled file
