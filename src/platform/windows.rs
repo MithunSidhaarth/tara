@@ -27,8 +27,11 @@ use windows::Win32::System::Registry::{
     RegCloseKey, RegDeleteKeyValueW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW, HKEY, HKEY_CURRENT_USER, KEY_READ,
     REG_ROUTINE_FLAGS, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ,
 };
+use windows::Win32::System::RemoteDesktop::{
+    WTSRegisterSessionNotification, WTSUnRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION,
+};
 use windows::Win32::Graphics::Gdi::{
-    DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    DeleteObject, GetDC, GetDIBits, GetObjectW, InvalidateRect, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
     DIB_RGB_COLORS, HBITMAP, HGDIOBJ,
 };
 use windows::Win32::System::Com::{
@@ -53,6 +56,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SPI_GETWORKAREA, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
     SW_SHOWNORMAL, SET_WINDOW_POS_FLAGS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOWPOS, WM_EXITSIZEMOVE, WM_HOTKEY, WM_LBUTTONUP,
     WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_NCPAINT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
+    KillTimer, SetTimer, PBT_APMRESUMEAUTOMATIC, WM_DISPLAYCHANGE, WM_POWERBROADCAST, WM_TIMER, WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK,
     WNDPROC, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE,
     WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
@@ -363,7 +367,12 @@ struct Win {
     /// temporarily on top, because "Show desktop" put the desktop over everything
     raised: bool,
     dragging: bool,
+    /// drawn again after a wake-up or an unlock, and due once more when its timer goes off
+    redraw_due: bool,
 }
+
+/// The id of the one-shot timer behind `redraw_due`.
+const REDRAW_TIMER: usize = 0x7A7A;
 
 thread_local! {
     // Only ever touched from the UI thread. Borrows are kept short, because
@@ -398,6 +407,17 @@ fn frameless(style: u32) -> u32 {
 /// Off the taskbar and out of Alt-Tab, with no raised edge.
 fn frameless_ex(style: u32) -> u32 {
     (style | WS_EX_TOOLWINDOW.0) & !(WS_EX_APPWINDOW.0 | WS_EX_WINDOWEDGE.0)
+}
+
+/// The PC was unlocked, woke up, or its display changed. What a widget drew last may be gone
+/// from the screen then, and most widgets have no reason of their own to draw again.
+fn may_have_lost_its_picture(msg: u32, wp: WPARAM) -> bool {
+    match msg {
+        WM_WTSSESSION_CHANGE => wp.0 as u32 == WTS_SESSION_UNLOCK,
+        WM_POWERBROADCAST => wp.0 as u32 == PBT_APMRESUMEAUTOMATIC,
+        WM_DISPLAYCHANGE => true,
+        _ => false,
+    }
 }
 
 unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -438,7 +458,25 @@ unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             let _ = PostMessageW(h, WM_LBUTTONUP, WPARAM(0), LPARAM(0));
             return out;
         }
+        _ if win.pinned && may_have_lost_its_picture(msg, wp) => {
+            // Draw now, and once more 2 seconds after the last of these messages. They often come
+            // in a bunch, so only the first one draws and the rest just start the 2 seconds again.
+            if !win.redraw_due {
+                let _ = InvalidateRect(h, None, false);
+            }
+            let due = SetTimer(h, REDRAW_TIMER, 2000, None) != 0;
+            update(raw, |w| w.redraw_due = due);
+        }
+        WM_TIMER if wp.0 == REDRAW_TIMER => {
+            let _ = KillTimer(h, REDRAW_TIMER);
+            update(raw, |w| w.redraw_due = false);
+            let _ = InvalidateRect(h, None, false);
+            return LRESULT(0);
+        }
         WM_NCDESTROY => {
+            if win.pinned {
+                let _ = WTSUnRegisterSessionNotification(h);
+            }
             WINS.with(|m| m.borrow_mut().remove(&raw));
         }
         _ => {}
@@ -457,7 +495,7 @@ pub fn adopt(raw: isize, pinned: bool) {
         if prev == 0 {
             return;
         }
-        WINS.with(|m| m.borrow_mut().insert(raw, Win { prev, pinned, raised: false, dragging: false }));
+        WINS.with(|m| m.borrow_mut().insert(raw, Win { prev, pinned, raised: false, dragging: false, redraw_due: false }));
         SetWindowLongPtrW(h, GWLP_WNDPROC, window_proc as *const () as usize as isize);
         let style = GetWindowLongPtrW(h, GWL_STYLE);
         SetWindowLongPtrW(h, GWL_STYLE, frameless(style as u32) as isize);
@@ -465,6 +503,7 @@ pub fn adopt(raw: isize, pinned: bool) {
         SetWindowLongPtrW(h, GWL_EXSTYLE, frameless_ex(ex as u32) as isize);
         let _ = SetWindowPos(h, HWND::default(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         if pinned {
+            let _ = WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION); // for the unlock
             pin(h);
         }
     }
@@ -806,6 +845,18 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{WM_PAINT, WTS_SESSION_LOCK};
+
+    #[test]
+    fn unlock_wake_and_display_change_ask_for_a_redraw() {
+        let asks = |msg: u32, wp: u32| may_have_lost_its_picture(msg, WPARAM(wp as usize));
+        assert!(asks(WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK));
+        assert!(asks(WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC));
+        assert!(asks(WM_DISPLAYCHANGE, 32));
+        assert!(!asks(WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK));
+        assert!(!asks(WM_POWERBROADCAST, 4)); // going to sleep
+        assert!(!asks(WM_PAINT, 0));
+    }
     use windows::Win32::System::Registry::REG_BINARY;
 
     /// Uses the real "Tara" startup entry, so it only runs on GitHub's throwaway machines.
