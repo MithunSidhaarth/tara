@@ -225,11 +225,17 @@ pub fn arrange(items: &mut [Item], sw: f32, sh: f32) -> Vec<Rect> {
 
     let mut out = vec![Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }; items.len()];
     let mut taken = Vec::new();
-    for (i, item) in items.iter().enumerate() {
+    for (i, item) in items.iter_mut().enumerate() {
         if let Some((x, y)) = item.spot {
-            let (w, h) = item.wh();
-            out[i] = nearest_free(Rect { x, y, w, h }, &taken, sw, sh);
-            taken.push(out[i]);
+            let place = |(w, h): (f32, f32)| nearest_free(Rect { x, y, w, h }, &taken, sw, sh);
+            let mut at = place(item.wh());
+            // Folders grow when more are chosen, so they may have to get smaller to fit.
+            while item.id == "folders" && item.zoom > ZOOM.0 + 0.05 && (at.h > sh || taken.iter().any(|t| overlaps(&at, t))) {
+                item.zoom = (item.zoom - 0.1).max(ZOOM.0);
+                at = place(item.wh());
+            }
+            out[i] = at;
+            taken.push(at);
         }
     }
     for (i, item) in items.iter().enumerate().filter(|(_, i)| i.spot.is_none()) {
@@ -383,6 +389,30 @@ mod tests {
                 check(&now, &out, sw, sh);
                 assert_eq!(out[..5], home[..], "the others stay where the user put them");
             }
+        }
+    }
+
+    #[test]
+    fn placed_folders_get_smaller_when_more_are_chosen() {
+        for (sw, sh) in [(1920.0, 1032.0), (1536.0, 816.0), (1366.0, 720.0), (1280.0, 672.0), (1093.0, 566.0)] {
+            let mut items: Vec<Item> = ["find", "clock", "favs", "used", "cal", "folders"].iter().map(|id| item(id)).collect();
+            items[5].sizes = [(372.0, 204.0); 3]; // two folders
+            let home = arrange(&mut items, sw, sh);
+            for (i, r) in items.iter_mut().zip(&home) {
+                i.spot = Some((r.x, r.y));
+                i.own_size = true;
+            }
+            for count in 2..=6 {
+                let rows = (count as f32 / 2.0).ceil();
+                items[5].sizes = [(372.0, rows * 216.0 - 12.0); 3];
+                let mut more = items.clone();
+                let out = arrange(&mut more, sw, sh);
+                check(&more, &out, sw, sh);
+                assert_eq!(out[..5], home[..5], "the others stay where the user put them");
+            }
+            // back to two, and they are as big as before
+            items[5].sizes = [(372.0, 204.0); 3];
+            assert_eq!(arrange(&mut items, sw, sh), home);
         }
     }
 
